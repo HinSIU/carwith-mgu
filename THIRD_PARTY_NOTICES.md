@@ -1,0 +1,27 @@
+# Third-Party Notices
+
+CarWith MGU Bridge is licensed under GPL-3.0-only. See `LICENSE`.
+
+This project is an independent implementation and does not include or modify
+the source tree of `mgu-carlife-plus`, `idrive-apps` or `idrive7-cockpit-plus`.
+
+## Protocol and design references
+
+- **JackieZ123430/mgu-carlife-plus** (GPL-3.0-only): prior protocol
+  observations and deployment context for the P18 MGU baseline. No source files
+  from that repository are copied into this project in WP0/WP1; any future
+  adapted code will carry its copyright notice and GPL-3.0-only terms.
+- **robertnisipeanu/idrive-apps** (MPL-2.0 for `cluster_render_client.js` and
+  related protocol documentation): reference for the `cluster-render` service
+  protocol and MGU packaging patterns. The MPL-2.0 client file is not included
+  yet; if reused later, keep its MPL-2.0 notice and source availability.
+- **Hyperionism/idrive7-cockpit-plus** (GPL-3.0-only): design reference for
+  instrument-cluster/HUD layout, `cluster-render` layer usage and navigation
+  rendering. No source files are copied in WP0/WP1.
+
+## Runtime dependencies
+
+- MGU Python 3 environment (provided by `mgu-python` on the head unit)
+- Node.js 8.16.2 / ES2017 compatibility is required for future MGU app code
+- Existing optional MGU components (`mgu-uplink`, `cluster-render`) are runtime
+  dependencies of specific modes/features and are not bundled here.

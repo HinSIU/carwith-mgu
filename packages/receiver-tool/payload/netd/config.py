@@ -1,0 +1,114 @@
+"""Configuration handling for carwith-netd."""
+
+import copy
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+
+MODES = ("auto", "direct", "phone_hotspot", "car_hotspot")
+INTERFACE_CONFIG_RE = re.compile(r"^(?:auto|wlan[0-9]+)$")
+GROUP_PREFIX_RE = re.compile(r"^p2p$")
+
+DEFAULT_CONFIG = {
+    "version": 1,
+    "mode": "auto",
+    "direct": {
+        "enabled": True,
+        "controlInterface": "auto",
+        "groupPrefix": "p2p",
+    },
+    "hotspot": {
+        "requireDirect": False,
+    },
+    "debug": {
+        "capture": False,
+        "logRawFrames": False,
+    },
+}
+
+
+class ConfigError(ValueError):
+    """Invalid configuration."""
+
+
+def _merge(base, value):
+    if not isinstance(value, dict):
+        raise ConfigError("config must be an object")
+    unknown = set(value) - set(base)
+    if unknown:
+        raise ConfigError("unknown config key: " + sorted(unknown)[0])
+    result = copy.deepcopy(base)
+    for key, item in value.items():
+        if isinstance(base[key], dict):
+            result[key] = _merge(base[key], item)
+        else:
+            result[key] = item
+    return result
+
+
+def validate_config(data):
+    if not isinstance(data, dict):
+        raise ConfigError("config must be an object")
+    result = _merge(DEFAULT_CONFIG, data)
+    if result["version"] != 1:
+        raise ConfigError("unsupported config version")
+    if result["mode"] not in MODES:
+        raise ConfigError("invalid mode")
+    for section in ("direct", "hotspot", "debug"):
+        if not isinstance(result[section], dict):
+            raise ConfigError(section + " must be an object")
+    if not isinstance(result["direct"]["enabled"], bool):
+        raise ConfigError("direct.enabled must be boolean")
+    if not isinstance(result["direct"]["controlInterface"], str) or not INTERFACE_CONFIG_RE.fullmatch(
+        result["direct"]["controlInterface"]
+    ):
+        raise ConfigError("direct.controlInterface must be auto or wlanN")
+    if not isinstance(result["direct"]["groupPrefix"], str) or not GROUP_PREFIX_RE.fullmatch(
+        result["direct"]["groupPrefix"]
+    ):
+        raise ConfigError("direct.groupPrefix must be p2p")
+    if not isinstance(result["hotspot"]["requireDirect"], bool):
+        raise ConfigError("hotspot.requireDirect must be boolean")
+    if not isinstance(result["debug"]["capture"], bool):
+        raise ConfigError("debug.capture must be boolean")
+    if not isinstance(result["debug"]["logRawFrames"], bool):
+        raise ConfigError("debug.logRawFrames must be boolean")
+    return result
+
+
+def load_config(path):
+    path = Path(path)
+    if not path.exists():
+        return copy.deepcopy(DEFAULT_CONFIG)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ConfigError("cannot read config: " + str(exc)) from None
+    return validate_config(data)
+
+
+def save_config(path, data):
+    path = Path(path)
+    validated = validate_config(data)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = (json.dumps(validated, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    fd, temporary = tempfile.mkstemp(prefix=".config-", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            os.chmod(temporary, 0o600)
+        except OSError:
+            pass
+        os.replace(temporary, str(path))
+    finally:
+        try:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        except OSError:
+            pass
+    return validated

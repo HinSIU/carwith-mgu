@@ -1,0 +1,83 @@
+# CarWith MGU Bridge
+
+独立的 BMW MGU / iDrive 7 CarWith 无线接收与导航投影项目。新项目不修改原 `mgu-carlife-plus` 项目，也不修改原厂 CarLife 文件。
+
+- 第一阶段实施方案：[docs/phase1-implementation-plan.md](docs/phase1-implementation-plan.md)
+- 当前进度：[docs/progress.md](docs/progress.md)
+- 协议笔记：[docs/carlife-protocol-notes.md](docs/carlife-protocol-notes.md)
+
+## 当前范围
+
+第一阶段 MVP：独立接收器 + CarWith 无线连接 + 中控投屏/音频 + 高德导航数据采集为 `NavState`。
+
+当前仓库处于第一阶段开发初期：
+
+- 已完成项目骨架、协议帧/Protobuf 基础库、实验抓包/回放/导航解码工具；
+- 已实现 `netd` 的配置、状态机、会话级 nft 规则、发现解析/快照和本地控制核心；
+- `transport`、真实 WLAN Direct/热点驱动、中控显示后端、OAP 应用和安装包尚在后续工作包中。
+
+## 目录结构
+
+```text
+packages/
+├── receiver-tool/payload/
+│   ├── common/              # CarLife 帧格式、Protobuf 工具
+│   ├── netd/                # 网络守护进程逻辑（配置/状态机/防火墙/发现）
+│   └── navd/                # NavState 候选解析与生命周期
+├── lab-tools/               # 抓包代理、回放、导航解码、脱敏
+└── projection-app/          # 应用骨架（WP5）
+tests/
+└── python/                  # 离线单元测试
+docs/                        # 实施方案、协议笔记、进度
+tools/                       # 本地检查脚本
+```
+
+## 本地检查
+
+```sh
+python tools/run-checks.py
+```
+
+或单独运行测试：
+
+```sh
+python -m unittest discover -s tests/python -p "test_*.py" -v
+```
+
+## 实验室工具
+
+抓包代理（把车机接收器对手机的连接经由本机转发并记录）：
+
+```sh
+python packages/lab-tools/carlife_proxy.py \
+  --phone 192.168.43.2 \
+  --out captures/session.ndjson
+```
+
+解码导航候选字段：
+
+```sh
+python packages/lab-tools/decode_nav.py \
+  --capture captures/session.ndjson --track
+```
+
+回放捕获的 `phone->car` 帧：
+
+```sh
+python packages/lab-tools/carlife_replay.py \
+  --capture captures/session.ndjson --bind 127.0.0.1
+```
+
+抓包文件可能包含位置、设备名和蓝牙地址；对外分享前使用 `packages/lab-tools/sanitize.py` 脱敏，并且不要提交真实抓包到仓库。
+
+## 待完成的关键验证
+
+1. 真机 CarWith 4.0.25/4.1 抓包，确认 `0x10030/0x10035/0x10036/0x10026` 与高德导航字段的真实语义；
+2. WLAN Direct 蓝牙/P2P/DHCP 真机链路；
+3. 中控显示后端选型（独立 OAP 视频 surface 或独立 OEM CarLife 适配层）；
+4. MGU Store 安装包和专用 UID `61010` 的部署验证；
+5. 真车断开/重连/卸载后的资源清理验证。
+
+## 许可证
+
+本项目采用 GPL-3.0-only。参考项目与第三方说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
