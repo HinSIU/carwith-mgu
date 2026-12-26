@@ -288,6 +288,10 @@ class TransportDaemon:
                 "videoFrames": active["videoFrames"] if active else 0,
                 "videoBytes": active["videoBytes"] if active else 0,
                 "controlFrames": active["controlFrames"] if active else 0,
+                "bridge": active.get("bridge", {}) if active else {},
+                "bridgeUpdates": active.get("bridgeUpdates", 0) if active else 0,
+                "phoneName": active.get("phoneName", "") if active else "",
+                "bluetoothAddress": active.get("bluetoothAddress", "") if active else "",
                 "rawDiscoveryPackets": getattr(self.listener, "raw_packets", 0) if self.listener else 0,
                 "carlifeDiscoveryPackets": getattr(self.listener, "carlife_packets", 0) if self.listener else 0,
                 "lastError": self.last_error,
@@ -418,6 +422,10 @@ class TransportDaemon:
             "videoFrames": 0,
             "videoBytes": 0,
             "controlFrames": 0,
+            "bridge": {},
+            "bridgeUpdates": 0,
+            "phoneName": "",
+            "bluetoothAddress": "",
             "message": "starting worker",
             "ended": False,
         }
@@ -506,6 +514,33 @@ class TransportDaemon:
         elif kind == "audio":
             log("session {} audio {} packets={} bytes={}".format(
                 active["session"], event.get("channel"), event.get("packets"), event.get("bytes")))
+        elif kind == "bridge":
+            status = event.get("status")
+            if isinstance(status, dict):
+                active["bridge"] = dict(status)
+                active["bridgeUpdates"] = active.get("bridgeUpdates", 0) + 1
+                key = tuple(status.get(name) for name in (
+                    "audioBridge", "projectionInfoBridge", "nativeReady", "active",
+                    "musicRouteState", "musicConfigured", "musicFocusRequested",
+                    "musicPaused", "musicAnnounced", "musicLastDrop",
+                ))
+                if key != active.get("bridgeKey"):
+                    active["bridgeKey"] = key
+                    log("session {} bridge audioBridge={} projection={} nativeReady={} active={} "
+                        "musicRoute={} configured={} focus={} paused={} announced={} lastDrop={}".format(
+                            active["session"], status.get("audioBridge"), status.get("projectionInfoBridge"),
+                            status.get("nativeReady"), status.get("active"),
+                            status.get("musicRouteState"), status.get("musicConfigured"),
+                            status.get("musicFocusRequested"), status.get("musicPaused"),
+                            status.get("musicAnnounced"), status.get("musicLastDrop")))
+                self._write_status(state="running", message=active["message"])
+        elif kind == "phone":
+            active["phoneName"] = event.get("name") or active.get("phoneName", "")
+            active["bluetoothAddress"] = event.get("bluetoothAddress") or active.get("bluetoothAddress", "")
+            if active["phoneName"] or active["bluetoothAddress"]:
+                log("session {} phone name={!r} bluetooth={}".format(
+                    active["session"], active["phoneName"], active["bluetoothAddress"]))
+            self._write_status(state="running", message=active["message"])
         elif kind == "done":
             error = event.get("error")
             active["message"] = "worker done: " + str(error)

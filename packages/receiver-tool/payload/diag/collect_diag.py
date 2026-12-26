@@ -32,10 +32,10 @@ DEFAULT_COMMANDS = (
     ("ip-route", ["ip", "-4", "route", "show", "table", "all"]),
     ("nft-mgu-uplink", ["nft", "list", "table", "inet", "mgu_uplink"]),
     ("nft-filter-output", ["nft", "-a", "list", "chain", "ip", "filter", "output"]),
-    ("systemctl-status", ["systemctl", "status", "--no-pager", "carwith-netd", "carwith-navd", "carwith-transport"]),
+    ("systemctl-status", ["systemctl", "status", "--no-pager", "carwith-netd", "carwith-navd", "carwith-transport", "carwith-mediasource"]),
     ("systemctl-status-carlife", ["systemctl", "status", "--no-pager", "carlife.service"]),
     ("journal-carwith", ["journalctl", "-u", "carwith-netd", "-u", "carwith-navd", "-u", "carwith-transport",
-                         "-n", "1200", "--no-pager", "-o", "short-iso"]),
+                         "-u", "carwith-mediasource", "-n", "1200", "--no-pager", "-o", "short-iso"]),
     ("journal-carlife", ["journalctl", "-u", "carlife.service", "-n", "300", "--no-pager", "-o", "short-iso"]),
     ("journal-uplink", ["journalctl", "-u", "mgu-uplink", "-n", "200", "--no-pager", "-o", "short-iso"]),
 )

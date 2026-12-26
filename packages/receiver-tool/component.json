@@ -1,7 +1,7 @@
 {
   "id": "carwith-receiver",
   "kind": "tool",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "title": "CarWith Receiver",
   "description": "CarWith wireless receiver, discovery and navigation state service",
   "mguHmi": [
@@ -25,6 +25,9 @@
     },
     {
       "name": "carwith-transport.service"
+    },
+    {
+      "name": "carwith-mediasource.service"
     }
   ],
   "enable": [
@@ -39,17 +42,23 @@
     {
       "unit": "carwith-transport.service",
       "target": "multi-user.target"
+    },
+    {
+      "unit": "carwith-mediasource.service",
+      "target": "multi-user.target"
     }
   ],
   "recmgr": [
     "carwith-netd",
     "carwith-navd",
-    "carwith-transport"
+    "carwith-transport",
+    "carwith-mediasource"
   ],
   "restart": [
     "carwith-netd.service",
     "carwith-navd.service",
-    "carwith-transport.service"
+    "carwith-transport.service",
+    "carwith-mediasource.service"
   ],
   "activate": [
     "node",

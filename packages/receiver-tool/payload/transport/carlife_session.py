@@ -71,6 +71,43 @@ def pcm_features():
     ])
 
 
+def phone_identity(payload):
+    if not isinstance(payload, (bytes, bytearray)) or not payload or len(payload) > 4096:
+        return {}
+    try:
+        fields = decode_protobuf(payload)
+    except ProtobufError:
+        return {}
+    strings = {}
+    for item in fields:
+        if item.wire != 2:
+            continue
+        raw = bytes(item.value)
+        if item.field in (13, 14, 23) and 0 < len(raw) <= 64:
+            try:
+                value = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            if item.field == 23:
+                address = value.strip().upper()
+                if (
+                    len(address) == 17 and address.count(":") == 5
+                    and all(part and all(ch in "0123456789ABCDEF" for ch in part) for part in address.split(":"))
+                    and address not in ("00:00:00:00:00:00", "02:00:00:00:00:00", "FF:FF:FF:FF:FF:FF")
+                ):
+                    strings[23] = address
+            else:
+                if value.strip() and all(ord(ch) < 128 for ch in value):
+                    strings[item.field] = value.strip()
+    result = {}
+    name = " ".join(value for value in (strings.get(13), strings.get(14)) if value)
+    if name:
+        result["name"] = name
+    if 23 in strings:
+        result["bluetoothAddress"] = strings[23]
+    return result
+
+
 def video_dimensions(payload):
     width, height = 1920, 720
     if not payload or len(payload) > 64:
@@ -280,6 +317,11 @@ class CarLifeSession:
             self._send(0, 0x18052, pcm_features())
         elif service == 0x10004:
             self._emit({"event": "status", "stage": "phone_information_received"})
+            identity = phone_identity(payload)
+            if identity:
+                event = {"event": "phone"}
+                event.update(identity)
+                self._emit(event)
             self._send(0, 0x18003, DEVICE_INFO)
             self._send(0, 0x18007, VIDEO_CONFIG)
         elif service == 0x10008:

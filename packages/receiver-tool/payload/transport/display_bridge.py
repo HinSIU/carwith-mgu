@@ -160,11 +160,12 @@ def audio_format(payload):
 
 
 class DisplayBridge:
-    def __init__(self, path, on_touch=None, on_key=None, on_error=None, logger=None):
+    def __init__(self, path, on_touch=None, on_key=None, on_error=None, on_status=None, logger=None):
         self.path = str(path)
         self.on_touch = on_touch
         self.on_key = on_key
         self.on_error = on_error
+        self.on_status = on_status
         self.logger = logger or (lambda message: None)
         self.socket = None
         self._send_lock = threading.Lock()
@@ -286,6 +287,11 @@ class DisplayBridge:
                 self._update_ready_locked()
                 self._condition.notify_all()
             self._flush_ready()
+            if self.on_status:
+                try:
+                    self.on_status(dict(value))
+                except Exception:
+                    pass
 
     def _update_ready_locked(self):
         active_ready = bool(self.status.get("nativeReady")) and bool(self.status.get("active"))

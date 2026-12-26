@@ -1,0 +1,14 @@
+[Unit]
+Description=CarWith Bluetooth media source selector
+After=carwith-transport.service carwith-netd.service carwith-navd.service local-fs.target
+Wants=carwith-transport.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/node /var/opt/carwith-receiver/current/payload/mediasource/mediasource.js
+Restart=on-failure
+RestartSec=5
+SyslogIdentifier=carwith-mediasource
+
+[Install]
+WantedBy=multi-user.target

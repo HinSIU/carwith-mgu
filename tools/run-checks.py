@@ -43,12 +43,26 @@ def check_javascript():
     print("checked", count, "JS files")
 
 
+def check_node_tests():
+    node = shutil.which("node")
+    if not node:
+        print("--- Node tests: node not found, skipped")
+        return 0
+    print("--- Node tests", flush=True)
+    count = 0
+    for path in sorted((ROOT / "tests" / "node").glob("*.test.js")):
+        subprocess.run([node, str(path)], cwd=str(ROOT), check=True)
+        count += 1
+    print("passed", count, "Node tests")
+
+
 def main():
     run([sys.executable, "-m", "compileall", "-q", "packages", "tests", "tools"], "Python compileall")
     run(
         [sys.executable, "-m", "unittest", "discover", "-s", "tests/python", "-p", "test_*.py", "-v"],
         "Python unit tests",
     )
+    check_node_tests()
     validate_json()
     check_javascript()
     print("PASS: offline checks")

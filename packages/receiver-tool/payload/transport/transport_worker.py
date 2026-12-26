@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 import sys
+import threading
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -23,9 +24,14 @@ from transport.display_bridge import DisplayBridge  # noqa: E402
 DEFAULT_BRIDGE_PATH = "/run/owner-carlife-wireless/bridge.sock"
 
 
+_WRITE_LOCK = threading.Lock()
+
+
 def emit(event):
-    sys.stdout.write(json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n")
-    sys.stdout.flush()
+    line = json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n"
+    with _WRITE_LOCK:
+        sys.stdout.write(line)
+        sys.stdout.flush()
 
 
 def log(message):
@@ -42,7 +48,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
     bridge = None
     try:
-        bridge = DisplayBridge(args.bridge, logger=log)
+        bridge = DisplayBridge(
+            args.bridge,
+            on_status=lambda status: emit({"event": "bridge", "status": status}),
+            logger=log,
+        )
         bridge.connect()
     except Exception as exc:
         emit({"event": "done", "error": "BRIDGE_UNAVAILABLE: " + str(exc)})

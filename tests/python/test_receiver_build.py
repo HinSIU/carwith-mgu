@@ -32,8 +32,8 @@ class ReceiverBuildTests(unittest.TestCase):
                 cwd=str(ROOT), capture_output=True, text=True, check=True,
             )
             summary = json.loads(result.stdout.strip().splitlines()[-1])
-            artifact = out / "carwith-receiver@0.3.0.tgz"
-            app_artifact = out / "carwith_projection@0.3.0.tgz"
+            artifact = out / "carwith-receiver@0.3.1.tgz"
+            app_artifact = out / "carwith_projection@0.3.1.tgz"
             self.assertTrue(artifact.is_file())
             self.assertTrue(app_artifact.is_file())
             self.assertEqual(summary["artifacts"], [app_artifact.name, artifact.name])
@@ -46,11 +46,13 @@ class ReceiverBuildTests(unittest.TestCase):
                 self.assertIn("units/carwith-netd.service", names)
                 self.assertIn("units/carwith-navd.service", names)
                 self.assertIn("units/carwith-transport.service", names)
+                self.assertIn("units/carwith-mediasource.service", names)
                 self.assertIn("files/install.js", names)
                 self.assertIn("files/payload/netd/config.py", names)
                 self.assertIn("files/payload/navd/navd.py", names)
                 self.assertIn("files/payload/transport/transportd.py", names)
                 self.assertIn("files/payload/display/factory-bridge.so", names)
+                self.assertIn("files/payload/mediasource/mediasource.js", names)
                 self.assertIn("files/payload/display/prepare.py", names)
                 self.assertNotIn("files/component.json", names)
                 component = json.loads(archive.extractfile("component.json").read().decode("utf-8"))
@@ -59,18 +61,18 @@ class ReceiverBuildTests(unittest.TestCase):
                     self.assertEqual(hashlib.sha256(data).hexdigest(), item["sha256"])
 
             self.assertEqual(component["id"], "carwith-receiver")
-            self.assertEqual(component["version"], "0.3.0")
+            self.assertEqual(component["version"], "0.3.1")
             self.assertEqual(component["mguHmi"], ["ID7"])
             self.assertIs(component["internet"], True)
             self.assertEqual(component["uids"], [61010])
             self.assertEqual(component["activate"], ["node", "install.js", "activate"])
             self.assertEqual(component["deactivate"], ["node", "install.js", "deactivate"])
             self.assertEqual(component["check"], ["install.js", "check"])
-            self.assertEqual(component["restart"], ["carwith-netd.service", "carwith-navd.service", "carwith-transport.service"])
-            self.assertEqual(component["recmgr"], ["carwith-netd", "carwith-navd", "carwith-transport"])
+            self.assertEqual(component["restart"], ["carwith-netd.service", "carwith-navd.service", "carwith-transport.service", "carwith-mediasource.service"])
+            self.assertEqual(component["recmgr"], ["carwith-netd", "carwith-navd", "carwith-transport", "carwith-mediasource"])
             self.assertEqual(
                 sorted(item["name"] for item in component["units"]),
-                ["carwith-navd.service", "carwith-netd.service", "carwith-transport.service"],
+                ["carwith-mediasource.service", "carwith-navd.service", "carwith-netd.service", "carwith-transport.service"],
             )
 
             with tarfile.open(app_artifact) as archive:
@@ -84,7 +86,7 @@ class ReceiverBuildTests(unittest.TestCase):
                 self.assertIn("rhmiData/uiDescriptions/ID7/uiDescription.json", app_names)
                 self.assertIn("rhmiData/variantGroups/Common/images/carwith.png", app_names)
                 self.assertEqual(app_package["name"], "carwith_projection")
-                self.assertEqual(app_package["version"], "0.3.0")
+                self.assertEqual(app_package["version"], "0.3.1")
                 self.assertEqual(app_package["mguHmi"], ["ID7"])
                 application = json.loads(archive.extractfile("rhmiData/application.json").read().decode("utf-8"))
                 self.assertEqual(application["application"]["name"], "carwith_projection")
@@ -97,10 +99,10 @@ class ReceiverBuildTests(unittest.TestCase):
             entry = entries["carwith-receiver"]
             self.assertEqual(entry["artifact"]["sha256"], summary["receiver"]["sha256"])
             self.assertTrue(entry["artifact"]["url"].startswith(
-                "https://github.com/HinSIU/carwith-mgu/releases/download/v0.3.0/"
+                "https://github.com/HinSIU/carwith-mgu/releases/download/v0.3.1/"
             ))
             app_entry = entries["carwith_projection"]
-            self.assertEqual(app_entry["requires"], {"carwith-receiver": "0.3.0"})
+            self.assertEqual(app_entry["requires"], {"carwith-receiver": "0.3.1"})
             self.assertEqual(app_entry["artifact"]["sha256"], summary["app"]["sha256"])
             self.assertEqual(app_entry["artifact"]["name"], app_artifact.name)
 

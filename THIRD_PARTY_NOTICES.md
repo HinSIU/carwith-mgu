@@ -11,7 +11,10 @@ the source tree of `mgu-carlife-plus`, `idrive-apps` or `idrive7-cockpit-plus`.
   observations and deployment context for the P18 MGU baseline. The display
   adapter source `packages/receiver-tool/display/factory-bridge.c` and prebuilt
   `payload/display/factory-bridge.so` are reused under GPL-3.0-only from that
-  project; see `packages/receiver-tool/display/NOTICE.md`.
+  project; see `packages/receiver-tool/display/NOTICE.md`. The Bluetooth media
+  source selector `payload/mediasource/carlife_media_source.js` and SOME/IP
+  interface config `payload/mediasource/native-menu-config.json` are adapted
+  from that GPL-3.0-only project.
 - **robertnisipeanu/idrive-apps** (MPL-2.0 for `cluster_render_client.js` and
   related protocol documentation): reference for the `cluster-render` service
   protocol and MGU packaging patterns. The MPL-2.0 client file is not included
