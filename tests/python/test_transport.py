@@ -1,5 +1,7 @@
+import ipaddress
 import json
 import socket
+import struct
 import sys
 import threading
 import time
@@ -15,6 +17,7 @@ from transport.transportd import (  # noqa: E402
     find_local_for_peer,
     parse_arp,
     parse_ip_addr_output,
+    parse_raw_discovery_packet,
 )
 
 
@@ -59,6 +62,23 @@ class TransportHelperTests(unittest.TestCase):
         resolved = find_local_for_peer(interfaces, "172.16.222.100")
         self.assertEqual(resolved["interface"], "wlan_bridge")
         self.assertIsNone(find_local_for_peer(interfaces, "192.168.49.2"))
+
+    def test_parse_raw_discovery_frame(self):
+        interfaces = parse_ip_addr_output(
+            "11: wlan0    inet 10.228.13.249/24 brd 10.228.13.255 scope global wlan0\n"
+        )
+        payload = b"CarlifeHost"
+        eth = b"\xff" * 6 + bytes.fromhex("d287906282d9") + b"\x08\x00"
+        total = 20 + 8 + len(payload)
+        ip = bytes([0x45, 0, 0, total, 0, 0, 0, 0, 64, 17, 0, 0])
+        ip += socket.inet_aton("10.228.13.191") + socket.inet_aton("10.228.13.255")
+        udp = struct.pack(">HHHH", 7999, 7999, 8 + len(payload), 0) + payload
+        parsed = parse_raw_discovery_packet(eth + ip + udp, "wlan0", interfaces)
+        self.assertEqual(parsed["address"], "10.228.13.191")
+        self.assertEqual(parsed["mac"], "d2:87:90:62:82:d9")
+        self.assertIsNone(parse_raw_discovery_packet(eth + ip + udp, "eth0", interfaces))
+        bad = eth[:-1] + b"\x01" + ip + udp
+        self.assertIsNone(parse_raw_discovery_packet(bad, "wlan0", interfaces))
 
 
 class TransportSessionTests(unittest.TestCase):

@@ -26,11 +26,9 @@ if str(PAYLOAD_ROOT) not in sys.path:
 from common.carlife_protocol import CARLIFE_PORTS, SERVICE_NAMES  # noqa: E402
 from netd.config import ConfigError, load_config  # noqa: E402
 from netd.core import write_json_atomic  # noqa: E402
-from netd.discovery import DiscoveryTable, write_snapshot  # noqa: E402
+from netd.discovery import DiscoveryTable, parse_broadcast_frame, write_snapshot  # noqa: E402
 from netd.firewall import FirewallError, FirewallGuard  # noqa: E402
 
-ANNOUNCEMENT = b"CarlifeHost"
-DISCOVERY_PORT = 7999
 TTL_MS = 8500
 HOTSPOT_INTERFACE_RE = re.compile(r"^(?:wlan[0-9]+|wlan_bridge)$")
 NAV_FORWARD_SERVICES = (0x10026, 0x10030, 0x10036)
@@ -164,34 +162,58 @@ def find_local_for_peer(interfaces, peer_address, required_interface=None):
     return matches[0]
 
 
-class DiscoveryListener(threading.Thread):
-    def __init__(self, on_packet):
+def parse_raw_discovery_packet(frame, interface, interfaces):
+    if not HOTSPOT_INTERFACE_RE.fullmatch(interface or ""):
+        return None
+    item = None
+    for candidate in interfaces:
+        if candidate.get("interface") == interface:
+            item = candidate
+            break
+    if item is None:
+        return None
+    try:
+        return parse_broadcast_frame(frame, item["interfaceObject"].network)
+    except Exception:
+        return None
+
+
+class RawDiscoveryListener(threading.Thread):
+    def __init__(self, on_packet, interfaces_reader):
         super().__init__(name="carwith-discovery", daemon=True)
         self.on_packet = on_packet
+        self.interfaces_reader = interfaces_reader
         self._stop = threading.Event()
-        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        except OSError:
-            pass
-        self.socket.bind(("", DISCOVERY_PORT))
+        self.raw_packets = 0
+        self.carlife_packets = 0
+        self.socket = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0003))
         self.socket.settimeout(0.5)
 
     def run(self):
         while not self._stop.is_set():
             try:
-                data, address = self.socket.recvfrom(256)
+                frame, address = self.socket.recvfrom(65535)
             except socket.timeout:
                 continue
             except OSError:
                 break
-            if data != ANNOUNCEMENT:
+            interface = address[0] if address else None
+            if not HOTSPOT_INTERFACE_RE.fullmatch(interface or ""):
                 continue
+            self.raw_packets += 1
             try:
-                self.on_packet(address[0])
+                interfaces = self.interfaces_reader()
+                parsed = parse_raw_discovery_packet(frame, interface, interfaces)
             except Exception as exc:
-                log("discovery callback failed: " + str(exc))
+                log("raw discovery parse failed: " + str(exc))
+                continue
+            if not parsed:
+                continue
+            self.carlife_packets += 1
+            try:
+                self.on_packet(parsed["address"], interface, parsed["mac"])
+            except Exception as exc:
+                log("raw discovery callback failed: " + str(exc))
 
     def stop(self):
         self._stop.set()
@@ -264,6 +286,8 @@ class TransportDaemon:
                 "videoFrames": active["videoFrames"] if active else 0,
                 "videoBytes": active["videoBytes"] if active else 0,
                 "controlFrames": active["controlFrames"] if active else 0,
+                "rawDiscoveryPackets": getattr(self.listener, "raw_packets", 0) if self.listener else 0,
+                "carlifeDiscoveryPackets": getattr(self.listener, "carlife_packets", 0) if self.listener else 0,
                 "lastError": self.last_error,
             }
         try:
@@ -272,14 +296,15 @@ class TransportDaemon:
             log("cannot write transport.json: " + str(exc))
         return data
 
-    def _on_discovery(self, peer_address):
+    def _on_discovery(self, peer_address, interface=None, mac=None):
         interfaces = self.interfaces_reader()
-        resolved = find_local_for_peer(interfaces, peer_address)
+        resolved = find_local_for_peer(interfaces, peer_address, interface)
         if not resolved:
             return
         now = self.clock()
-        arp = self.arp_reader()
-        mac = (arp.get(peer_address) or {}).get("mac")
+        if not mac:
+            arp = self.arp_reader()
+            mac = (arp.get(peer_address) or {}).get("mac")
         key = (resolved["interface"], peer_address)
         with self.lock:
             previous = self.sightings.get(key)
@@ -517,11 +542,12 @@ class TransportDaemon:
         (self.runtime_dir / "discovery").mkdir(parents=True, exist_ok=True)
         self._write_status(state="idle", message="starting")
         try:
-            self.listener = DiscoveryListener(self._on_discovery)
+            self.listener = RawDiscoveryListener(self._on_discovery, self.interfaces_reader)
             self.listener.start()
-        except OSError as exc:
+            log("raw discovery listener started")
+        except (OSError, AttributeError) as exc:
             self.last_error = "DISCOVERY_BIND_FAILED"
-            log("discovery listener failed: " + str(exc))
+            log("raw discovery listener failed: " + str(exc))
             self.listener = None
 
         def stop_handler(_signum, _frame):
