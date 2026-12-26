@@ -8,6 +8,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "packages" / "receiver-tool" / "payload"))
@@ -111,6 +112,31 @@ class ReceiverBuildTests(unittest.TestCase):
             self.assertEqual(app_entry["requires"], {"carwith-receiver": "0.4.0"})
             self.assertEqual(app_entry["artifact"]["sha256"], summary["app"]["sha256"])
             self.assertEqual(app_entry["artifact"]["name"], app_artifact.name)
+
+            usb_repo = out / "usb" / "mgu-repo" / "carwith-mgu"
+            self.assertEqual(summary["usb"]["repo"], str(usb_repo))
+            self.assertTrue((usb_repo / artifact.name).is_file())
+            self.assertTrue((usb_repo / app_artifact.name).is_file())
+            usb_catalog = json.loads((usb_repo / "catalog.json").read_text(encoding="utf-8"))
+            self.assertEqual(usb_catalog["schema"], 2)
+            usb_entries = {item["id"]: item for item in usb_catalog["components"]}
+            self.assertEqual(usb_entries["carwith_projection"]["artifact"]["url"], app_artifact.name)
+            self.assertEqual(usb_entries["carwith_projection"]["requires"], {"carwith-receiver": "0.4.0"})
+            self.assertEqual(usb_entries["carwith-receiver"]["artifact"]["url"], artifact.name)
+            self.assertEqual(
+                json.loads((usb_repo / "mgu-copy.json").read_text(encoding="utf-8")),
+                {"copyOf": "github:HinSIU/carwith-mgu"},
+            )
+            usb_zip = out / "carwith-mgu-usb.zip"
+            self.assertTrue(usb_zip.is_file())
+            self.assertEqual(summary["usb"]["zip"]["name"], usb_zip.name)
+            self.assertEqual(summary["usb"]["zip"]["sha256"], hashlib.sha256(usb_zip.read_bytes()).hexdigest())
+            with zipfile.ZipFile(usb_zip) as archive:
+                zip_names = set(archive.namelist())
+                self.assertIn("mgu-repo/carwith-mgu/catalog.json", zip_names)
+                self.assertIn("mgu-repo/carwith-mgu/mgu-copy.json", zip_names)
+                self.assertIn("mgu-repo/carwith-mgu/" + artifact.name, zip_names)
+                self.assertIn("mgu-repo/carwith-mgu/" + app_artifact.name, zip_names)
 
             stage = out / "receiver-fixture"
             self.assertTrue((stage / "component.json").is_file())

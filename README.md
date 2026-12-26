@@ -153,40 +153,41 @@ nft list table inet mgu_uplink | grep 65534 || echo "65534 cleaned"
 6. 只点击 **CarWith Bridge** 的安装/更新即可：MGU Store/updater 会按 `requires` 自动先安装或更新 **CarWith Receiver** 以及 `mgu-python`/`mgu-deploy` 依赖，不需要手动先点 Receiver；
 7. 新增 `carwith-mediasource.service` 等 systemd 服务后，按 Store 提示重启一次车机。
 
-#### 方式 B：U盘离线安装/更新
+#### 方式 B：U盘离线安装/更新（直接复制生成文件）
 
-适用于车机没有网络、不方便添加在线来源，或希望在电脑上先下载好再装到车机的情况。U盘方式同样只需要点击 **CarWith Bridge**，**CarWith Receiver** 会作为依赖自动安装/更新。
+适用于车机没有网络或希望离线安装/更新。后续每次更改由构建脚本直接生成 U盘目录，**不需要在电脑上执行安装，也不需要再运行 `mgu-install.js usb-repo`**。
 
-1. 在电脑上准备 U盘和 Node.js 18+，以及 MGU Store 的 `mgu-install.js`（来自 `robertnisipeanu/mgu-store` 仓库的 `deploy/mgu-install.js`，或你已有的副本）。
-2. 将 U盘插到电脑，按实际盘符执行（Windows PowerShell 示例，`E:\` 为 U盘根目录）：
-   ```powershell
-   node .\mgu-install.js usb-repo E:\ github:HinSIU/carwith-mgu
-   ```
-   macOS / Linux 将 `E:\` 换成 U盘挂载点（如 `/Volumes/STICK`）：
+1. 构建/发布时自动生成 U盘目录（本地构建命令只生成文件，不安装到任何设备）：
    ```sh
-   node ./mgu-install.js usb-repo /Volumes/STICK github:HinSIU/carwith-mgu
+   python tools/build-release.py --out dist --tag v0.4.0 --repo HinSIU/carwith-mgu
    ```
-   命令会从 GitHub 读取本项目最新 `catalog` Release，校验后写入 U盘：
+   生成：
    ```text
-   <U盘>/mgu-repo/carwith-mgu/
+   dist/usb/mgu-repo/carwith-mgu/
    ├── catalog.json
    ├── mgu-copy.json
-   ├── carwith_projection@0.4.0.tgz
-   └── carwith-receiver@0.4.0.tgz
+   ├── carwith_projection@<version>.tgz
+   └── carwith-receiver@<version>.tgz
    ```
-   - 输入必须使用 `github:HinSIU/carwith-mgu`，这样 U盘中的 `mgu-copy.json` 会记录它来自同一来源，之前通过在线来源安装的组件可以直接从 U盘更新；
-   - 更新到新版本时，用最新仓库/Release 重新执行一次 `usb-repo` 覆盖 U盘内容即可；
-   - 不要只复制 `catalog.json` 而不复制 `.tgz` 产物；`usb-repo` 会校验大小和 sha256。
+   同时生成 `dist/carwith-mgu-usb.zip`。
+   - `mgu-copy.json` 自动写入 `{"copyOf":"github:HinSIU/carwith-mgu"}`，与在线来源保持一致，因此之前通过在线来源安装的组件可以直接从 U盘更新；
+   - `catalog.json` 中的 `artifact.url` 使用同目录相对文件名，产物大小和 sha256 与发布包一致。
+2. 将 U盘插到电脑，把 `dist/usb/` 下的 `mgu-repo` 整个文件夹复制到 U盘根目录（或把 `dist/carwith-mgu-usb.zip` 解压到 U盘根目录），使 U盘包含：
+   ```text
+   <U盘>/mgu-repo/carwith-mgu/
+   ```
+   - 更新时用新生成的 `mgu-repo/carwith-mgu/` 覆盖旧文件夹即可；
+   - 不要只替换 `catalog.json`，`.tgz` 产物必须一起更新。
 3. 将 U盘插到车机 USB 接口，打开 MGU Store：
    - 等待 Store 识别 U盘；在 **Sources / 来源** 中应出现 USB 来源（如 `USB: <U盘标签>`）；
    - 在 **Store** 或该 USB 来源中只选择 **CarWith Bridge**，点击安装/更新；
    - Store/updater 会按 `requires` 自动从同一个 U盘安装或更新 **CarWith Receiver** 以及所需依赖；
    - 新增/更新 systemd 服务后，按 Store 提示重启一次车机。
-4. 安装完成后可拔掉 U盘；以后更新重复上述步骤。
+4. 安装完成后可拔掉 U盘；以后更新直接复制新生成的文件到 U盘即可。
 
 > 说明：`CarWith Receiver` 在商店中仍单独列出，便于查看状态或排查依赖；正常安装/更新只需要操作 `CarWith Bridge`。
 >
-> U盘方式依赖车机已安装 MGU Store/updater。如果车机还没有 MGU Store，需要先用同一工具在电脑执行 `node .\mgu-install.js usb-repo E:\ github:robertnisipeanu/mgu-store`，再按 MGU Store 文档通过 SSH 执行 `first-install --from E:\mgu-repo\mgu-store` 完成首次安装；这不属于本项目的常规更新步骤。
+> U盘方式前提是车机已安装 MGU Store/updater（含依赖解析）。如果车机还没有 MGU Store，需要先按 MGU Store 官方说明完成首次安装；本项目只提供组件包，不在电脑上执行安装。
 >
 > 如果之前不是从 `github:HinSIU/carwith-mgu` 来源安装的（例如手工 `mgu-deploy` 或其它来源），U盘来源可能不会被视为同一来源；建议先按在线方式添加来源，或卸载旧来源后安装。
 >
@@ -364,10 +365,12 @@ dist/
 ├── carwith-receiver@0.4.0.tgz
 ├── carwith_projection@0.4.0.tgz
 ├── catalog.json
+├── carwith-mgu-usb.zip              # 解压到 U盘根目录即可离线安装/更新
+├── usb/mgu-repo/carwith-mgu/        # 直接复制到 U盘根目录的 mgu-repo
 └── receiver-fixture/
 ```
 
-推送 `v*.*.*` tag 时，GitHub Actions 会自动运行检查、构建并发布版本 Release 以及 `catalog` Release：
+推送 `v*.*.*` tag 时，GitHub Actions 会自动运行检查、构建并发布版本 Release 以及 `catalog` Release（Release 同时附带 `carwith-mgu-usb.zip`）：
 
 ```sh
 git tag v0.4.0

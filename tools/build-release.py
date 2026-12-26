@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import shutil
 import tarfile
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 RECEIVER_ID = "carwith-receiver"
@@ -58,6 +59,50 @@ def load_component():
     if component.get("internet") is not True or not component.get("uids"):
         raise SystemExit("receiver must declare internet and dedicated uids")
     return component
+
+
+def stick_entry(entry, artifact_name, artifact_bytes):
+    result = copy.deepcopy(entry)
+    result["artifact"] = {
+        "name": artifact_name,
+        "size": len(artifact_bytes),
+        "sha256": sha(artifact_bytes),
+        "url": artifact_name,
+    }
+    return result
+
+
+def write_usb_repo(out_dir, repo, folder_name, artifact_name, artifact_bytes,
+                   app_artifact_name, app_artifact_bytes, app_entry, receiver_entry):
+    usb_root = out_dir / "usb"
+    usb_repo = usb_root / "mgu-repo" / folder_name
+    if usb_repo.exists():
+        shutil.rmtree(usb_repo)
+    usb_repo.mkdir(parents=True)
+    files = {
+        artifact_name: artifact_bytes,
+        app_artifact_name: app_artifact_bytes,
+    }
+    for name, data in files.items():
+        (usb_repo / name).write_bytes(data)
+    usb_catalog = {
+        "schema": 2,
+        "components": [
+            stick_entry(app_entry, app_artifact_name, app_artifact_bytes),
+            stick_entry(receiver_entry, artifact_name, artifact_bytes),
+        ],
+    }
+    (usb_repo / "catalog.json").write_bytes(encode(usb_catalog))
+    (usb_repo / "mgu-copy.json").write_bytes(encode({"copyOf": "github:" + repo}))
+    zip_path = out_dir / (folder_name + "-usb.zip")
+    with zipfile.ZipFile(str(zip_path), "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name in sorted(list(files) + ["catalog.json", "mgu-copy.json"]):
+            data = (usb_repo / name).read_bytes()
+            info = zipfile.ZipInfo("mgu-repo/" + folder_name + "/" + name, (2020, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            archive.writestr(info, data)
+    return usb_root, usb_repo, zip_path
 
 
 def load_app_builder():
@@ -208,12 +253,24 @@ def build(out_dir, tag, repo):
     catalog_path = out_dir / "catalog.json"
     catalog_path.write_bytes(encode(catalog))
 
+    folder_name = repo.split("/")[-1] or RECEIVER_ID
+    usb_root, usb_repo, usb_zip = write_usb_repo(
+        out_dir, repo, folder_name, artifact.name, artifact_bytes,
+        app_artifact_name, app_artifact_bytes, app_entry, receiver_entry,
+    )
+    zip_bytes = usb_zip.read_bytes()
+
     print(json.dumps({
         "version": version,
         "artifacts": [app_artifact.name, artifact.name],
         "app": {"name": app_artifact.name, "size": len(app_artifact_bytes), "sha256": sha(app_artifact_bytes)},
         "receiver": {"name": artifact.name, "size": len(artifact_bytes), "sha256": sha(artifact_bytes)},
         "catalog": str(catalog_path),
+        "usb": {
+            "root": str(usb_root),
+            "repo": str(usb_repo),
+            "zip": {"name": usb_zip.name, "size": len(zip_bytes), "sha256": sha(zip_bytes)},
+        },
         "stage": str(stage),
     }))
     return 0

@@ -268,12 +268,19 @@ class DirectWorkerTests(unittest.TestCase):
             candidate = daemon._take_pending_direct()
             self.assertIsNotNone(candidate)
             self.assertTrue(daemon._start_session(candidate))
+            status = {}
             deadline = time.time() + 10
-            while time.time() < deadline and daemon.active is not None:
+            while time.time() < deadline:
+                try:
+                    status = json.loads((daemon.runtime_dir / "transport.json").read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    status = {}
+                if daemon.active is None and status.get("message") == "session ended":
+                    break
                 time.sleep(0.05)
             self.assertIsNone(daemon.active)
             self.assertEqual(handoff.released, 1)
-            status = json.loads((daemon.runtime_dir / "transport.json").read_text(encoding="utf-8"))
+            self.assertEqual(status.get("message"), "session ended")
             self.assertEqual(status["state"], "idle")
             self.assertEqual(status["direct"]["state"], "idle")
 
