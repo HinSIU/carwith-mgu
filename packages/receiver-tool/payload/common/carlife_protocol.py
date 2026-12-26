@@ -38,7 +38,7 @@ SERVICE_NAMES = {
     0x10026: "projection_modules",
     0x10030: "navigation_candidate",
     0x10035: "media_record",
-    0x10036: "navigation_signal_candidate",
+    0x10036: "media_progress",
     0x1004B: "phone_auth",
     0x10051: "pcm_features",
     0x18001: "protocol_hello",
@@ -68,7 +68,7 @@ SERVICE_NAMES = {
     0x68008: "key",
 }
 
-NAVIGATION_CANDIDATE_SERVICES = (0x10030, 0x10035, 0x10036, 0x10026)
+NAVIGATION_CANDIDATE_SERVICES = (0x10026, 0x10030)
 
 
 class ProtocolError(ValueError):

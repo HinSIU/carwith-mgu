@@ -99,7 +99,7 @@ class DiagCollector:
     def _add_bytes(self, arcname, data):
         self.files[arcname] = data
 
-    def _add_file(self, logical, arcname=None, max_bytes=MAX_FILE_BYTES):
+    def _add_file(self, logical, arcname=None, max_bytes=MAX_FILE_BYTES, truncate=False):
         path = self._resolve(logical)
         try:
             info = path.lstat()
@@ -109,11 +109,15 @@ class DiagCollector:
         if not os.path.isfile(str(path)) or os.path.islink(str(path)):
             self.skipped.append(str(logical))
             return
-        if info.st_size > max_bytes:
+        if info.st_size > max_bytes and not truncate:
             self.skipped.append(str(logical) + " (too large)")
             return
         try:
-            data = path.read_bytes()
+            if info.st_size > max_bytes:
+                with path.open("rb") as stream:
+                    data = stream.read(max_bytes) + b"\n[truncated]\n"
+            else:
+                data = path.read_bytes()
         except OSError:
             self.skipped.append(str(logical))
             return
@@ -166,11 +170,11 @@ class DiagCollector:
                     size = path.stat().st_size
                 except OSError:
                     continue
-                if size > MAX_FILE_BYTES or total + size > MAX_CAPTURE_TOTAL:
+                if size > MAX_FILE_BYTES and not path.name.startswith("transport-"):
                     continue
                 logical = self.config_dir / "captures" / path.relative_to(captures)
-                self._add_file(logical, max_bytes=MAX_FILE_BYTES)
-                total += size
+                self._add_file(logical, max_bytes=MAX_FILE_BYTES, truncate=True)
+                total += min(size, MAX_FILE_BYTES)
 
     def _collect_commands(self):
         for name, args in self.commands:

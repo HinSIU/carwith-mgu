@@ -20,7 +20,7 @@ from common.carlife_protocol import (  # noqa: E402
     encode_frame,
 )
 
-NAV_SERVICES = (0x10026, 0x10030, 0x10035, 0x10036)
+NAV_SERVICES = (0x10026, 0x10030)
 
 
 def varint(value):

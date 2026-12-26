@@ -80,6 +80,8 @@ class NavStateTests(unittest.TestCase):
     def test_session_end_and_decode_record(self):
         tracker = NavTracker()
         tracker.observe(0x10026, nav_status(1), 1000)
+        # 0x10036 is media playback progress (milliseconds), not navigation.
+        self.assertEqual(tracker.observe(0x10036, bytes([8, 44]), 1500), [])
         events = tracker.session_ended(1500)
         self.assertEqual(events[0]["event"], "clear")
         self.assertEqual(events[0]["reason"], "session_ended")

@@ -13,7 +13,7 @@ from common.carlife_protocol import (
     printable_text,
 )
 
-NAV_CANDIDATE_SERVICES = (0x10030, 0x10035, 0x10036, 0x10026)
+NAV_CANDIDATE_SERVICES = (0x10026, 0x10030)
 MAPPING_VERSION = "candidate-v0"
 STALE_MS = 6000
 MAX_STRING = 256
@@ -250,21 +250,8 @@ class NavTracker:
             return events
 
         if service == 0x10036:
-            if not isinstance(payload, (bytes, bytearray)) or not payload or len(payload) > 64:
-                return events
-            try:
-                fields = decode_protobuf(payload)
-            except ProtobufError:
-                return events
-            value = _last_varint(fields, 1)
-            if value is None:
-                return events
-            self.state["raw"]["navigationSignal"] = value
-            if self.state["active"]:
-                self.state["timestamp"] = now_ms
-                self.state["stale"] = False
-                self.last_update_ms = now_ms
-                events.append({"event": "nav", "state": self.snapshot()})
+            # Media playback progress in milliseconds (confirmed by capture:
+            # values advance roughly by 1000 per second). Not navigation.
             return events
 
         return events

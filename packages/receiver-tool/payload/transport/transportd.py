@@ -28,10 +28,12 @@ from netd.config import ConfigError, load_config  # noqa: E402
 from netd.core import write_json_atomic  # noqa: E402
 from netd.discovery import DiscoveryTable, parse_broadcast_frame, write_snapshot  # noqa: E402
 from netd.firewall import FirewallError, FirewallGuard  # noqa: E402
+from navd.nav_state import decode_module_states, extract_turn_candidate  # noqa: E402
 
 TTL_MS = 8500
 HOTSPOT_INTERFACE_RE = re.compile(r"^(?:wlan[0-9]+|wlan_bridge)$")
-NAV_FORWARD_SERVICES = (0x10026, 0x10030, 0x10036)
+NAV_FORWARD_SERVICES = (0x10026, 0x10030)
+NOISY_CAPTURE_SERVICES = (0x10035, 0x10036)
 DEFAULT_CONFIG_DIR = Path("/var/opt/carwith")
 DEFAULT_RUNTIME_DIR = Path("/run/carwith")
 TRANSPORT_UID = 61010
@@ -430,6 +432,8 @@ class TransportDaemon:
         return True
 
     def _capture_frame(self, active, frame):
+        if int(frame.get("service") or 0) in NOISY_CAPTURE_SERVICES:
+            return
         stream = active.get("capture")
         if not stream or active["captureBytes"] >= MAX_CAPTURE_BYTES:
             if stream and active["captureBytes"] >= MAX_CAPTURE_BYTES:
@@ -471,12 +475,22 @@ class TransportDaemon:
             service = int(event.get("service") or 0)
             self._capture_frame(active, event)
             payload_hex = event.get("payloadHex") or ""
+            payload_bytes = bytes.fromhex(payload_hex) if payload_hex else b""
             if service in NAV_FORWARD_SERVICES and payload_hex:
                 self.nav_client.observe(service, payload_hex, now)
-                if service in (0x10030, 0x10036):
-                    log("session {} navigation frame 0x{:x} length={}".format(
-                        active["session"], service, event.get("length")))
-            elif service not in (0x10035,):
+                if service == 0x10026:
+                    modules = decode_module_states(payload_bytes)
+                    if modules is not None:
+                        log("session {} projection modules {}".format(
+                            active["session"], ",".join(
+                                "{}={}".format(key, modules[key]) for key in sorted(modules))))
+                elif service == 0x10030:
+                    candidate = extract_turn_candidate(payload_bytes)
+                    if candidate is not None:
+                        log("session {} nav 0x10030 action={} modifier={} distance={} road={!r}".format(
+                            active["session"], candidate["actionCode"], candidate["modifierCode"],
+                            candidate["distanceToManeuverMeters"], candidate["roadName"]))
+            elif service not in NOISY_CAPTURE_SERVICES:
                 log("session {} control service 0x{:x} length={}".format(
                     active["session"], service, event.get("length")))
             self._write_status(state="running", message=active["message"])
