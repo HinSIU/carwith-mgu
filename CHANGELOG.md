@@ -4,12 +4,15 @@
 
 ## 0.4.0 · WLAN Direct / P2P 实验性直连与依赖安装体验
 
-- 新增实验性 WLAN Direct / P2P 直连：`carwith-transport` 通过蓝牙 CarLife+ SPP 协商、wpa_supplicant P2P / 原厂 `wlan_bridge` 和直连辅助脚本发起 CarWith 直连，直连会话复用现有显示/音频/导航 worker。
-- 新增 `direct.phone`、`direct.requireFactoryBridge`、`direct.frequency` 配置；`auto` 模式在未发现手机热点广播时尝试直连，发现热点广播会取消直连协商；`phone_hotspot` / `car_hotspot` 模式不受影响。
-- `transport.json` 新增 `source`、`transport` 和 `direct` 状态，便于诊断直连协商、等待配对、错误码和会话来源。
-- 诊断包新增 `p2p-status` 只读探针、`ip -d link`、邻居/路由规则、`wlan_bridge` bridge port、`/tmp/spp` 端点以及 wpa/Bluetooth D-Bus 列表。
-- 明确 MGU Store 依赖关系：`CarWith Bridge`（`carwith_projection`）声明 `requires.carwith-receiver`，只点击 `CarWith Bridge` 时由 Store/updater 自动安装或更新 `CarWith Receiver` 及其 `mgu-python`/`mgu-deploy` 依赖。
-- 新增 WLAN Direct 风险与回滚说明 `docs/v0.4.0-wlan-direct.md`；本版本 WLAN Direct 仍需实车验证，手机热点上行模式保持可用。
+- 新增实验性 WLAN Direct / P2P 直连（`carwith-transport` 蓝牙协商 + wpa_supplicant P2P / 原厂 `wlan_bridge`，复用显示/音频/导航 worker）。
+- 新增 `direct.phone`、`direct.requireFactoryBridge`、`direct.frequency` 配置；`auto` 模式未发现手机热点广播时尝试直连，发现热点广播会取消直连协商。
+- `transport.json` 新增 `source`、`transport`、`direct` 状态；诊断包新增 `p2p-status` 等 WLAN Direct 诊断项。
+- `CarWith Bridge` 声明 `requires.carwith-receiver`，只点击 `CarWith Bridge` 时自动安装/更新 `CarWith Receiver` 及 `mgu-python`/`mgu-deploy` 依赖。
+- 风险与回滚：`docs/v0.4.0-wlan-direct.md`；WLAN Direct 仍需实车验证，手机热点上行模式保持可用。
+
+### U盘离线包
+
+- `carwith-mgu-usb-0.4.0.zip`：解压到 U盘根目录得到 `mgu-repo/carwith-mgu/`；在 MGU Store 的 USB 来源中只点击 CarWith Bridge，会自动安装/更新 CarWith Receiver。
 
 ## 0.3.1 · 自动蓝牙媒体源与音频修复
 
