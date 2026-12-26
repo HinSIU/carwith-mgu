@@ -29,9 +29,18 @@ from netd.core import write_json_atomic  # noqa: E402
 from netd.discovery import DiscoveryTable, parse_broadcast_frame, write_snapshot  # noqa: E402
 from netd.firewall import FirewallError, FirewallGuard  # noqa: E402
 from navd.nav_state import decode_module_states, extract_turn_candidate  # noqa: E402
+from transport.direct_handoff import DirectError, DirectHandoff, resolve_control_interface  # noqa: E402
 
 TTL_MS = 8500
-HOTSPOT_INTERFACE_RE = re.compile(r"^(?:wlan[0-9]+|wlan_bridge)$")
+NETWORK_INTERFACE_RE = re.compile(r"^(?:wlan[0-9]+|wlan_bridge|p2p[-a-z0-9]{1,12})$")
+HOTSPOT_INTERFACE_RE = NETWORK_INTERFACE_RE
+DIRECT_GROUP_INTERFACE_RE = re.compile(r"^p2p[-a-z0-9]{1,12}$")
+DIRECT_FACTORY_INTERFACE = "wlan_bridge"
+DIRECT_FACTORY_TRANSPORT = "factory-p2p-bridge"
+DIRECT_INITIAL_DELAY_MS = 12000
+DIRECT_WAITING_RETRY_MS = 15000
+DIRECT_RETRY_MS = 30000
+DIRECT_NEGOTIATION_TIMEOUT = 85
 NAV_FORWARD_SERVICES = (0x10026, 0x10030)
 NOISY_CAPTURE_SERVICES = (0x10035, 0x10036)
 DEFAULT_CONFIG_DIR = Path("/var/opt/carwith")
@@ -252,7 +261,7 @@ class NavdClient:
 class TransportDaemon:
     def __init__(self, config, runtime_dir=DEFAULT_RUNTIME_DIR, config_dir=DEFAULT_CONFIG_DIR,
                  worker_path=None, uid=TRANSPORT_UID, clock=None, nav_client=None,
-                 interfaces_reader=None, arp_reader=None):
+                 interfaces_reader=None, arp_reader=None, direct_handoff_factory=None):
         self.config = config
         self.runtime_dir = Path(runtime_dir)
         self.config_dir = Path(config_dir)
@@ -262,6 +271,9 @@ class TransportDaemon:
         self.nav_client = nav_client or NavdClient(self.runtime_dir / "nav.sock")
         self.interfaces_reader = interfaces_reader or read_ipv4_interfaces
         self.arp_reader = arp_reader or read_arp
+        self.direct_handoff_factory = direct_handoff_factory or DirectHandoff
+        self.direct_enabled = bool(config["direct"]["enabled"]) and config["mode"] in ("auto", "direct")
+        self.discovery_enabled = config["mode"] != "direct"
         self.discovery = DiscoveryTable()
         self.sightings = {}
         self.lock = threading.RLock()
@@ -271,14 +283,43 @@ class TransportDaemon:
         self.status_path = self.runtime_dir / "transport.json"
         self.stop_event = threading.Event()
         self.listener = None
+        self.direct_lock = threading.RLock()
+        self.direct_state = {
+            "state": "idle" if self.direct_enabled else "disabled",
+            "phone": None,
+            "error": None,
+            "updatedAt": self.clock(),
+        }
+        self.direct_handoff = None
+        self.direct_thread = None
+        self.pending_direct = None
+        self.direct_attempt = 0
+        self.direct_retry_at = self.clock() + DIRECT_INITIAL_DELAY_MS
+
+    def _set_direct_state(self, state, phone=None, error=None):
+        with self.direct_lock:
+            previous = self.direct_state.get("state")
+            self.direct_state["state"] = state
+            if phone is not None:
+                self.direct_state["phone"] = phone
+            self.direct_state["error"] = error
+            self.direct_state["updatedAt"] = self.clock()
+            changed = previous != state
+        if changed and state not in ("idle",):
+            log("direct state " + state + (" (" + str(error) + ")" if error else ""))
+        self._write_status()
 
     def _write_status(self, state=None, message=None):
         with self.lock:
             active = self.active
+            with self.direct_lock:
+                direct = dict(self.direct_state)
             data = {
                 "version": 1,
                 "state": state or ("running" if active else "idle"),
                 "message": message,
+                "source": active.get("source") if active else None,
+                "transport": active.get("transport") if active else None,
                 "session": active["session"] if active else None,
                 "interface": active["interface"] if active else None,
                 "local": active["local"] if active else None,
@@ -294,6 +335,7 @@ class TransportDaemon:
                 "bluetoothAddress": active.get("bluetoothAddress", "") if active else "",
                 "rawDiscoveryPackets": getattr(self.listener, "raw_packets", 0) if self.listener else 0,
                 "carlifeDiscoveryPackets": getattr(self.listener, "carlife_packets", 0) if self.listener else 0,
+                "direct": direct,
                 "lastError": self.last_error,
             }
         try:
@@ -303,6 +345,8 @@ class TransportDaemon:
         return data
 
     def _on_discovery(self, peer_address, interface=None, mac=None):
+        if not self.discovery_enabled:
+            return
         interfaces = self.interfaces_reader()
         resolved = find_local_for_peer(interfaces, peer_address, interface)
         if not resolved:
@@ -363,11 +407,162 @@ class TransportDaemon:
                 return resolved
         return None
 
+    def _has_recent_sighting(self, now):
+        with self.lock:
+            return any(now - value["seenAt"] <= TTL_MS for value in self.sightings.values())
+
+    def _direct_busy(self):
+        with self.direct_lock:
+            if self.direct_handoff is not None or self.pending_direct is not None:
+                return True
+            thread = self.direct_thread
+        return bool(thread is not None and thread.is_alive())
+
+    def _take_pending_direct(self):
+        with self.direct_lock:
+            candidate = self.pending_direct
+            self.pending_direct = None
+            return candidate
+
+    def _cancel_direct(self, reason=None):
+        with self.direct_lock:
+            self.direct_attempt += 1
+            handoff = self.direct_handoff
+            self.direct_handoff = None
+            pending = self.pending_direct
+            self.pending_direct = None
+            if pending and pending.get("handoff") is not None:
+                handoff = pending["handoff"]
+        if handoff is not None:
+            try:
+                handoff.release()
+            except Exception as exc:
+                log("direct cleanup failed: " + str(exc))
+        if pending is not None or handoff is not None:
+            log("direct attempt cancelled" + (": " + str(reason) if reason else ""))
+            self._set_direct_state("idle")
+
+    def _maybe_start_direct(self, now):
+        if not self.direct_enabled:
+            return
+        if self.config["mode"] == "auto" and self._has_recent_sighting(now):
+            return
+        with self.lock:
+            if self.active is not None:
+                return
+        if now < self.direct_retry_at:
+            return
+        with self.direct_lock:
+            if self.direct_handoff is not None or self.pending_direct is not None:
+                return
+            if self.direct_thread is not None and self.direct_thread.is_alive():
+                return
+            self.direct_attempt += 1
+            attempt = self.direct_attempt
+            self.direct_thread = threading.Thread(
+                target=self._direct_worker, args=(attempt,),
+                name="carwith-direct", daemon=True)
+            self.direct_thread.start()
+
+    def _direct_worker(self, attempt):
+        handoff = None
+        phone = None
+        try:
+            handoff = self.direct_handoff_factory(
+                PAYLOAD_ROOT, logger=lambda message: log("direct: " + str(message)))
+            self._set_direct_state("selecting")
+            configured_phone = self.config["direct"].get("phone") or None
+            require_factory = bool(self.config["direct"]["requireFactoryBridge"])
+            phone, woke = handoff.select_phone(configured_phone, wake_adapter=require_factory)
+            if woke:
+                log("direct: woke the factory Bluetooth adapter")
+            if not phone:
+                self._set_direct_state("waiting")
+                log("direct: waiting for an eligible paired phone")
+                with self.direct_lock:
+                    self.direct_retry_at = self.clock() + DIRECT_WAITING_RETRY_MS
+                handoff.release()
+                return
+            with self.direct_lock:
+                if attempt != self.direct_attempt or self.stop_event.is_set():
+                    raise DirectError("P2P_CANCELLED")
+                self.direct_handoff = handoff
+            self._set_direct_state("negotiating", phone=phone)
+            control = resolve_control_interface(self.config["direct"]["controlInterface"])
+            peer = handoff.start(
+                phone, control, self.config["direct"]["frequency"], require_factory,
+                name="", p2p_peer=None, timeout=DIRECT_NEGOTIATION_TIMEOUT,
+            )
+            address = peer["address"]
+            interface = peer["interface"]
+            transport = peer.get("transport") or ""
+            if transport == DIRECT_FACTORY_TRANSPORT:
+                if interface != DIRECT_FACTORY_INTERFACE:
+                    raise DirectError("P2P_INVALID_FACTORY_INTERFACE")
+            elif not DIRECT_GROUP_INTERFACE_RE.fullmatch(interface):
+                raise DirectError("P2P_INVALID_GROUP_INTERFACE")
+            if require_factory and transport != DIRECT_FACTORY_TRANSPORT:
+                raise DirectError("P2P_FACTORY_BRIDGE_NOT_USED")
+            resolved = find_local_for_peer(self.interfaces_reader(), address, interface)
+            if not resolved:
+                raise DirectError("P2P_LOCAL_ADDRESS_UNAVAILABLE")
+            candidate = {
+                "interface": interface,
+                "local": resolved["local"],
+                "peer": address,
+                "prefixlen": resolved["prefixlen"],
+                "mac": None,
+                "source": "direct",
+                "transport": transport,
+                "bluetoothAddress": phone,
+                "handoff": handoff,
+            }
+            with self.direct_lock:
+                if attempt != self.direct_attempt or self.stop_event.is_set():
+                    raise DirectError("P2P_CANCELLED")
+                self.direct_handoff = None
+                self.pending_direct = candidate
+            self._set_direct_state("peer_ready", phone=phone)
+            log("direct: peer ready {} on {} local {} transport={}".format(
+                address, interface, resolved["local"], transport or "group"))
+            return
+        except Exception as exc:
+            code = str(getattr(exc, "code", "") or exc)
+            if not re.fullmatch(r"[A-Z0-9_]{2,96}", code):
+                code = "P2P_FAILED"
+            if code != "P2P_CANCELLED":
+                self.last_error = code
+                log("direct: attempt failed: " + code)
+                with self.direct_lock:
+                    self.direct_retry_at = self.clock() + DIRECT_RETRY_MS
+                self._set_direct_state("error", phone=phone, error=code)
+            else:
+                log("direct: attempt cancelled")
+            if handoff is not None:
+                with self.direct_lock:
+                    if self.direct_handoff is handoff:
+                        self.direct_handoff = None
+                    pending = self.pending_direct
+                    if pending is not None and pending.get("handoff") is handoff:
+                        self.pending_direct = None
+                try:
+                    handoff.release()
+                except Exception:
+                    pass
+
     def _start_session(self, candidate):
         session_id = uuid.uuid4().hex[:12]
         interface = candidate["interface"]
+        source = candidate.get("source") or "discovery"
+        transport = candidate.get("transport") or ""
+        handoff = candidate.get("handoff")
+        if source != "direct":
+            self._cancel_direct("phone hotspot discovery")
         guard = None
-        if interface == "wlan_bridge":
+        # A factory-p2p-bridge direct session already installed its bounded
+        # egress lease inside the direct helper (owner_carlife_*). Owned P2P
+        # group interfaces do not pass through the car hotspot bridge rule.
+        if source != "direct" and interface == "wlan_bridge":
             guard = FirewallGuard(
                 interface, candidate["local"], candidate["peer"], self.uid,
                 session=session_id, timeout=45, ports=CARLIFE_PORTS,
@@ -378,6 +573,8 @@ class TransportDaemon:
                 self.last_error = "FIREWALL_LEASE_FAILED"
                 log("firewall lease failed: " + str(exc))
                 self.retry_at = self.clock() + 10000
+                if handoff is not None:
+                    handoff.release()
                 return False
         captures_dir = self.config_dir / "captures"
         capture_stream = None
@@ -407,10 +604,19 @@ class TransportDaemon:
                 guard.close()
             if capture_stream:
                 capture_stream.close()
+            if handoff is not None:
+                handoff.release()
+            if source == "direct":
+                with self.direct_lock:
+                    self.direct_retry_at = self.clock() + DIRECT_RETRY_MS
+                self._set_direct_state("error", error="WORKER_START_FAILED")
             self.retry_at = self.clock() + 10000
             return False
         active = {
             "session": session_id,
+            "source": source,
+            "transport": transport,
+            "handoff": handoff,
             "interface": interface,
             "local": candidate["local"],
             "peer": candidate["peer"],
@@ -425,14 +631,17 @@ class TransportDaemon:
             "bridge": {},
             "bridgeUpdates": 0,
             "phoneName": "",
-            "bluetoothAddress": "",
+            "bluetoothAddress": candidate.get("bluetoothAddress") or "",
             "message": "starting worker",
             "ended": False,
         }
         with self.lock:
             self.active = active
-        log("session {} starting {} -> {} via {}".format(
-            session_id, candidate["local"], candidate["peer"], interface))
+        if source == "direct":
+            self._set_direct_state("connected", phone=candidate.get("bluetoothAddress"))
+        log("session {} starting {} -> {} via {} source={} transport={}".format(
+            session_id, candidate["local"], candidate["peer"], interface, source,
+            transport or "discovery"))
         self._write_status(state="connecting", message="starting worker")
         thread = threading.Thread(target=self._read_worker, args=(active,),
                                   name="carwith-transport-reader", daemon=True)
@@ -567,6 +776,11 @@ class TransportDaemon:
             code = process.wait(timeout=5)
         except Exception:
             code = process.poll()
+        try:
+            if process.stdout is not None:
+                process.stdout.close()
+        except Exception:
+            pass
         if active.get("capture"):
             try:
                 active["capture"].close()
@@ -579,11 +793,21 @@ class TransportDaemon:
                     log("session {} firewall cleanup unconfirmed".format(active["session"]))
             except Exception as exc:
                 log("session {} firewall cleanup failed: {}".format(active["session"], exc))
+        handoff = active.get("handoff")
+        if handoff is not None:
+            try:
+                handoff.release()
+            except Exception as exc:
+                log("session {} direct handoff cleanup failed: {}".format(active["session"], exc))
         log("session {} ended exit={} error={}".format(active["session"], code, self.last_error))
         with self.lock:
             if self.active is active:
                 self.active = None
             self.retry_at = self.clock() + 5000
+        if active.get("source") == "direct":
+            with self.direct_lock:
+                self.direct_retry_at = self.clock() + DIRECT_RETRY_MS
+            self._set_direct_state("idle")
         self._write_status(state="idle", message="session ended")
 
     def run(self):
@@ -615,12 +839,24 @@ class TransportDaemon:
                 with self.lock:
                     active = self.active
                     retry_at = self.retry_at
-                if active is None and now >= retry_at:
-                    candidate = self._candidate(now)
-                    if candidate:
-                        self._start_session(candidate)
+                if active is None:
+                    pending = self._take_pending_direct()
+                    if pending is not None:
+                        self._start_session(pending)
+                    elif self._has_recent_sighting(now) and self._direct_busy():
+                        self._cancel_direct("phone hotspot discovery")
+                    elif now >= retry_at:
+                        candidate = self._candidate(now)
+                        if candidate:
+                            candidate["source"] = "discovery"
+                            self._start_session(candidate)
+                    with self.lock:
+                        active = self.active
+                    if active is None and not self.stop_event.is_set():
+                        self._maybe_start_direct(now)
                 self.stop_event.wait(0.2)
         finally:
+            self._cancel_direct("shutdown")
             if self.listener:
                 self.listener.stop()
             with self.lock:
@@ -644,6 +880,12 @@ class TransportDaemon:
                         pass
                 if active.get("guard"):
                     active["guard"].close()
+                handoff = active.get("handoff")
+                if handoff is not None:
+                    try:
+                        handoff.release()
+                    except Exception:
+                        pass
                 with self.lock:
                     if self.active is active:
                         self.active = None

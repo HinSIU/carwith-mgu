@@ -2,6 +2,15 @@
 
 本项目每次发布新版本都必须更新本文件和 GitHub Release 说明，写清改动内容、适用范围和已知限制。
 
+## 0.4.0 · WLAN Direct / P2P 实验性直连与依赖安装体验
+
+- 新增实验性 WLAN Direct / P2P 直连：`carwith-transport` 通过蓝牙 CarLife+ SPP 协商、wpa_supplicant P2P / 原厂 `wlan_bridge` 和直连辅助脚本发起 CarWith 直连，直连会话复用现有显示/音频/导航 worker。
+- 新增 `direct.phone`、`direct.requireFactoryBridge`、`direct.frequency` 配置；`auto` 模式在未发现手机热点广播时尝试直连，发现热点广播会取消直连协商；`phone_hotspot` / `car_hotspot` 模式不受影响。
+- `transport.json` 新增 `source`、`transport` 和 `direct` 状态，便于诊断直连协商、等待配对、错误码和会话来源。
+- 诊断包新增 `p2p-status` 只读探针、`ip -d link`、邻居/路由规则、`wlan_bridge` bridge port、`/tmp/spp` 端点以及 wpa/Bluetooth D-Bus 列表。
+- 明确 MGU Store 依赖关系：`CarWith Bridge`（`carwith_projection`）声明 `requires.carwith-receiver`，只点击 `CarWith Bridge` 时由 Store/updater 自动安装或更新 `CarWith Receiver` 及其 `mgu-python`/`mgu-deploy` 依赖。
+- 新增 WLAN Direct 风险与回滚说明 `docs/v0.4.0-wlan-direct.md`；本版本 WLAN Direct 仍需实车验证，手机热点上行模式保持可用。
+
 ## 0.3.1 · 自动蓝牙媒体源与音频修复
 
 - 新增 `carwith-mediasource.service`，通过原厂 `HmiMediaState`、`DevicePresentation`、`MediaPlayer` SOME/IP 接口自动选择已连接手机的蓝牙媒体源。

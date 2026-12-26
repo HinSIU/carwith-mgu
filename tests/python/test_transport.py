@@ -61,7 +61,9 @@ class TransportHelperTests(unittest.TestCase):
         self.assertEqual(resolved["local"], "10.228.13.249")
         resolved = find_local_for_peer(interfaces, "172.16.222.100")
         self.assertEqual(resolved["interface"], "wlan_bridge")
-        self.assertIsNone(find_local_for_peer(interfaces, "192.168.49.2"))
+        resolved = find_local_for_peer(interfaces, "192.168.49.2")
+        self.assertEqual(resolved["interface"], "p2p-wlan0-0")
+        self.assertEqual(resolved["local"], "192.168.49.1")
 
     def test_parse_raw_discovery_frame(self):
         interfaces = parse_ip_addr_output(

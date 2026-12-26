@@ -1,6 +1,6 @@
 # Receiver Tool
 
-MGU 工具 ID：`carwith-receiver`，当前版本：`0.3.1`。
+MGU 工具 ID：`carwith-receiver`，当前版本：`0.4.0`。
 
 ## 运行服务
 
@@ -8,7 +8,7 @@ MGU 工具 ID：`carwith-receiver`，当前版本：`0.3.1`。
 |---|---|
 | `carwith-netd.service` | 配置/状态文件、控制 socket、周期诊断收集 |
 | `carwith-navd.service` | 导航状态服务，提供 `/run/carwith/nav.sock` 与 `/run/carwith/nav.json` |
-| `carwith-transport.service` | raw AF_PACKET 发现、调度降权 worker、CarLife 会话、抓包 |
+| `carwith-transport.service` | raw AF_PACKET 发现、WLAN Direct 协商调度、降权 worker、CarLife 会话、抓包 |
 | `carwith-mediasource.service` | 自动切换原车媒体源到已连接手机蓝牙音频 |
 | `carlife.service`（原厂） | 通过独立 drop-in 加载显示/音频桥接适配层 |
 
@@ -19,7 +19,8 @@ payload/
 ├── common/carlife_protocol.py       # CarLife 帧格式、Protobuf 工具
 ├── netd/                            # 配置、状态机、防火墙、发现、控制核心
 ├── navd/                            # NavState 抽取、navd 服务
-├── transport/                       # 发现、CarLife 会话、显示桥接客户端
+├── transport/                       # 发现、WLAN Direct 调度、CarLife 会话、显示桥接客户端
+├── direct/                          # P18 蓝牙/wpa_supplicant 直连辅助脚本与 p2p 只读探针
 ├── display/                         # OEM CarLife 桥接适配层（factory-bridge.so、prepare.py、固件基线）
 ├── mediasource/                     # 自动蓝牙媒体源选择（Node）
 ├── diag/                            # 诊断包收集
@@ -47,18 +48,27 @@ payload/
 
 `payload/mediasource/mediasource.js` 读取 `/run/carwith/transport.json` 中的桥接音乐状态，通过原厂 SOME/IP 接口检查前排媒体菜单、设备列表和蓝牙播放器；在满足单一蓝牙手机/单一音源且无其他投影占用时自动切换到蓝牙媒体源。逻辑基于原项目 `carlife-media-source.js` 适配（GPL-3.0-only）。
 
+## WLAN Direct / P2P（实验性）
+
+- `transport/direct_handoff.py` 调度 `direct/p18_bluetooth.py`、`direct/carlife_wpa_dbus.py` 和 `direct/carlife_direct.py`；
+- 默认 `direct.requireFactoryBridge: true` 使用原厂 P2P bridge（`wlan_bridge`）；`false` 时允许创建临时 P2P group 与单地址 `dnsmasq`；
+- `auto` 模式在未发现手机热点广播时尝试直连，发现热点广播会取消直连协商；`phone_hotspot` / `car_hotspot` 模式不尝试直连；
+- `transport.json` 的 `source` / `transport` / `direct` 字段记录直连状态；诊断包中的 `commands/p2p-status.txt` 为只读 P2P 探针；
+- 风险与回滚见 `docs/v0.4.0-wlan-direct.md`。
+
 ## 构建与测试
 
 ```sh
 python tools/run-checks.py
-python tools/build-release.py --out dist --tag v0.3.1 --repo HinSIU/carwith-mgu
+python tools/build-release.py --out dist --tag v0.4.0 --repo HinSIU/carwith-mgu
 ```
 
-当前测试覆盖协议帧、配置、状态机、nft 规则、发现解析、诊断收集、`navd`、显示桥接记录、CarLife 会话转发、安装钩子/drop-in 还原以及媒体源选择。
+当前测试覆盖协议帧、配置、状态机、nft 规则、发现解析、诊断收集、WLAN Direct 配置/辅助脚本/调度、`navd`、显示桥接记录、CarLife 会话转发、安装钩子/drop-in 还原以及媒体源选择。
 
 ## 已知限制
 
-- 实车验证网络模式为手机热点上行；WLAN Direct/P2P 驱动尚未实现，`netd` 仍是基础控制核心；
+- 实车验证网络模式为手机热点上行；WLAN Direct 已接入但尚未实车验证；
+- `netd.sock` 手动连接控制仍是基础核心，直连自动调度由 `carwith-transport` 负责；
 - 车机热点模式保留代码路径但未作为主要验证模式；
 - 仅允许固件 `P18_23w44.2-1-3`；
 - 应用（`carwith_projection`）当前仅提供最小状态页。

@@ -10,6 +10,7 @@ import tempfile
 MODES = ("auto", "direct", "phone_hotspot", "car_hotspot")
 INTERFACE_CONFIG_RE = re.compile(r"^(?:auto|wlan[0-9]+)$")
 GROUP_PREFIX_RE = re.compile(r"^p2p$")
+PHONE_CONFIG_RE = re.compile(r"^(?:(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2})?$")
 
 DEFAULT_CONFIG = {
     "version": 1,
@@ -18,6 +19,9 @@ DEFAULT_CONFIG = {
         "enabled": True,
         "controlInterface": "auto",
         "groupPrefix": "p2p",
+        "phone": "",
+        "requireFactoryBridge": True,
+        "frequency": 0,
     },
     "hotspot": {
         "requireDirect": False,
@@ -69,6 +73,14 @@ def validate_config(data):
         result["direct"]["groupPrefix"]
     ):
         raise ConfigError("direct.groupPrefix must be p2p")
+    if not isinstance(result["direct"]["phone"], str) or not PHONE_CONFIG_RE.fullmatch(
+        result["direct"]["phone"]
+    ):
+        raise ConfigError("direct.phone must be empty or a Bluetooth MAC address")
+    if not isinstance(result["direct"]["requireFactoryBridge"], bool):
+        raise ConfigError("direct.requireFactoryBridge must be boolean")
+    if isinstance(result["direct"]["frequency"], bool) or result["direct"]["frequency"] not in (0, 1):
+        raise ConfigError("direct.frequency must be 0 or 1")
     if not isinstance(result["hotspot"]["requireDirect"], bool):
         raise ConfigError("hotspot.requireDirect must be boolean")
     if not isinstance(result["debug"]["capture"], bool):

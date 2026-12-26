@@ -1,9 +1,9 @@
 {
   "id": "carwith-receiver",
   "kind": "tool",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "title": "CarWith Receiver",
-  "description": "CarWith wireless receiver, discovery and navigation state service",
+  "description": "CarWith wireless receiver with WLAN Direct handoff, discovery and navigation state service",
   "mguHmi": [
     "ID7"
   ],

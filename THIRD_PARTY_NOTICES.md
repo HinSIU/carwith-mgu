@@ -14,7 +14,10 @@ the source tree of `mgu-carlife-plus`, `idrive-apps` or `idrive7-cockpit-plus`.
   project; see `packages/receiver-tool/display/NOTICE.md`. The Bluetooth media
   source selector `payload/mediasource/carlife_media_source.js` and SOME/IP
   interface config `payload/mediasource/native-menu-config.json` are adapted
-  from that GPL-3.0-only project.
+  from that GPL-3.0-only project. The P18 Bluetooth/wpa_supplicant Wi-Fi Direct
+  helpers `payload/direct/p18_bluetooth.py`, `payload/direct/carlife_wpa_dbus.py`
+  and `payload/direct/carlife_direct.py` are adapted from the same project;
+  see `packages/receiver-tool/direct_source_notice.md`.
 - **robertnisipeanu/idrive-apps** (MPL-2.0 for `cluster_render_client.js` and
   related protocol documentation): reference for the `cluster-render` service
   protocol and MGU packaging patterns. The MPL-2.0 client file is not included

@@ -1,6 +1,6 @@
 # Projection App
 
-OAP 应用 ID：`carwith_projection`，当前版本：`0.3.1`。
+OAP 应用 ID：`carwith_projection`，当前版本：`0.4.0`。
 
 当前实现：
 
@@ -9,7 +9,8 @@ OAP 应用 ID：`carwith_projection`，当前版本：`0.3.1`。
 - `build.py` 生成扁平 OAP 包，由 `tools/build-release.py` 打包为 `carwith_projection@<version>.tgz`；
 - `platform/manifest.json` 与 `platform/permissions.json` 使用 OAP 平台接口清单；
 - 不包含 `node_modules/oap-sdk`，由车机 MGU Store 从原厂 donor 生成；
-- 应用本身不接管连接/投屏；连接由 `carwith-receiver` 服务自动完成，中控画面由原厂 CarLife 显示桥接呈现。
+- 应用本身不接管连接/投屏；连接由 `carwith-receiver` 服务自动完成，中控画面由原厂 CarLife 显示桥接呈现；
+- catalog 中应用条目声明 `requires: {"carwith-receiver": "<version>"}`，在 MGU Store 中只点击 `CarWith Bridge` 安装/更新时会自动安装或更新接收器依赖。
 
 后续工作：
 

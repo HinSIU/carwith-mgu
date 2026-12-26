@@ -24,12 +24,22 @@ DEFAULT_TOOL_DIR = Path("/var/opt/carwith-receiver/current")
 MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_CAPTURE_TOTAL = 6 * 1024 * 1024
 MAX_COMMAND_OUTPUT = 512 * 1024
+P2P_PROBE = [sys.executable, str(Path(__file__).resolve().parents[1] / "direct" / "p2p_probe.py")]
 
 DEFAULT_COMMANDS = (
     ("uname", ["uname", "-a"]),
     ("ip-link", ["ip", "link", "show"]),
+    ("ip-link-detail", ["ip", "-d", "link", "show"]),
     ("ip-addr", ["ip", "-4", "addr", "show"]),
     ("ip-route", ["ip", "-4", "route", "show", "table", "all"]),
+    ("ip-neigh", ["ip", "-4", "neigh", "show"]),
+    ("ip-rule", ["ip", "-4", "rule", "show"]),
+    ("p2p-bridge-ports", ["ls", "-l", "/sys/class/net/wlan_bridge/brif"]),
+    ("spp-endpoints", ["ls", "-la", "/tmp/spp"]),
+    ("p2p-status", P2P_PROBE),
+    ("wpa-bus", ["busctl", "--timeout=2", "--no-pager", "list"]),
+    ("bluetooth-bus", ["busctl", "--address=unix:path=/var/run/dbus/connectivity_socket",
+                       "--timeout=2", "--no-pager", "list"]),
     ("nft-mgu-uplink", ["nft", "list", "table", "inet", "mgu_uplink"]),
     ("nft-filter-output", ["nft", "-a", "list", "chain", "ip", "filter", "output"]),
     ("systemctl-status", ["systemctl", "status", "--no-pager", "carwith-netd", "carwith-navd", "carwith-transport", "carwith-mediasource"]),

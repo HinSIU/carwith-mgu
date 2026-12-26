@@ -4,7 +4,10 @@
   "direct": {
     "enabled": true,
     "controlInterface": "auto",
-    "groupPrefix": "p2p"
+    "groupPrefix": "p2p",
+    "phone": "",
+    "requireFactoryBridge": true,
+    "frequency": 0
   },
   "hotspot": {
     "requireDirect": false
