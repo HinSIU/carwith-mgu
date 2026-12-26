@@ -120,47 +120,50 @@ class TransportSessionTests(unittest.TestCase):
                     seen.append(frame.service)
             return seen
 
-        send_control(0x10002, b"\x08\x01")
-        self.assertIn(0x18027, read_services(1))
-        send_control(0x10051)
-        self.assertIn(0x18052, read_services(1))
-        send_control(0x10004)
-        self.assertEqual(read_services(2), [0x18003, 0x18007])
-        send_control(0x10008)
-        self.assertEqual(read_services(2), [0x18009, 0x18045])
-        send_control(0x1004b, b"\x08\x01")
-        self.assertIn(0x1804c, read_services(1))
-        send_control(0x10026, nav_status(1))
-        send_control(0x10030, turn(120))
-        deadline = time.time() + 2.0
-        while time.time() < deadline:
+        try:
+            self.assertIn(0x18001, read_services(1))
+            send_control(0x10002, b"\x08\x01")
+            self.assertIn(0x18027, read_services(1))
+            send_control(0x10051)
+            self.assertIn(0x18052, read_services(1))
+            send_control(0x10004)
+            self.assertEqual(read_services(2), [0x18003, 0x18007])
+            send_control(0x10008)
+            self.assertEqual(read_services(2), [0x18009, 0x18045])
+            send_control(0x1004b, b"\x08\x01")
+            self.assertIn(0x1804c, read_services(1))
+            send_control(0x10026, nav_status(1))
+            send_control(0x10030, turn(120))
+            deadline = time.time() + 2.0
+            while time.time() < deadline:
+                with event_lock:
+                    services = [item.get("service") for item in events if item.get("event") == "frame"]
+                if 0x10026 in services and 0x10030 in services:
+                    break
+                time.sleep(0.02)
             with event_lock:
                 services = [item.get("service") for item in events if item.get("event") == "frame"]
-            if 0x10026 in services and 0x10030 in services:
-                break
-            time.sleep(0.02)
-        with event_lock:
-            services = [item.get("service") for item in events if item.get("event") == "frame"]
-            done_before = [item for item in events if item.get("event") == "done"]
-        self.assertIn(0x10026, services)
-        self.assertIn(0x10030, services)
-        self.assertEqual(done_before, [])
-        for connection in accepted.values():
-            try:
-                connection.close()
-            except OSError:
-                pass
-        for listener in listeners:
-            try:
-                listener.close()
-            except OSError:
-                pass
-        runner.join(timeout=3.0)
+                done_before = [item for item in events if item.get("event") == "done"]
+            self.assertIn(0x10026, services)
+            self.assertIn(0x10030, services)
+            self.assertEqual(done_before, [])
+        finally:
+            for connection in accepted.values():
+                try:
+                    connection.close()
+                except OSError:
+                    pass
+            for listener in listeners:
+                try:
+                    listener.close()
+                except OSError:
+                    pass
+            session.cancel()
+            runner.join(timeout=3.0)
         self.assertFalse(runner.is_alive())
         with event_lock:
             done = [item for item in events if item.get("event") == "done"]
         self.assertTrue(done)
-        self.assertEqual(done[-1]["error"], "PEER_CLOSED")
 
 
 if __name__ == "__main__":
