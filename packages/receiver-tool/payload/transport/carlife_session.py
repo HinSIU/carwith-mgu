@@ -1,7 +1,8 @@
-"""Minimal CarLife protocol client session used for connectivity and capture."""
+"""Minimal CarLife protocol client session with optional OEM display bridge."""
 
 import json
 import socket
+import struct
 import sys
 import threading
 import time
@@ -19,8 +20,25 @@ from common.carlife_protocol import (  # noqa: E402
     decode_protobuf,
     encode_frame,
 )
+from navd.nav_state import decode_module_states  # noqa: E402
+from transport.display_bridge import (  # noqa: E402
+    MUSIC_INIT,
+    MUSIC_PCM,
+    MUSIC_STATE,
+    NAVIGATION_INIT,
+    NAVIGATION_PCM,
+    NAVIGATION_STATE,
+    SPEECH_INIT,
+    SPEECH_PCM,
+    SPEECH_STATE,
+    audio_format,
+    navigation_module_info,
+    projection_info,
+    word,
+)
 
-NAV_SERVICES = (0x10026, 0x10030)
+NOISY_BRIDGE_LOG_SERVICES = (0x10035, 0x10036)
+CAPTURE_CONTROL_SERVICES = None  # None means all except NOISY_CONTROL_SERVICES
 
 
 def varint(value):
@@ -53,6 +71,24 @@ def pcm_features():
     ])
 
 
+def video_dimensions(payload):
+    width, height = 1920, 720
+    if not payload or len(payload) > 64:
+        return width, height
+    try:
+        fields = decode_protobuf(payload)
+    except ProtobufError:
+        return width, height
+    for item in fields:
+        if item.wire != 0:
+            continue
+        if item.field == 1 and 640 <= item.value <= 4096:
+            width = item.value
+        elif item.field == 2 and 360 <= item.value <= 2160:
+            height = item.value
+    return width, height
+
+
 DEVICE_INFO = bytes.fromhex(
     "0a054c696e75782203424d572a067838365f363452034d47556a064861726d616e7203503138"
     "c2010a56332e33342e305f4d4c"
@@ -68,12 +104,11 @@ CLIENT_INFO = b"".join([
 ])
 VIDEO_CONFIG = b"".join([integer(1, 1920), integer(2, 720), integer(3, 30)])
 PROJECTION_SUBSCRIBE = bytes([8, 2, 18, 2, 8, 0, 18, 2, 8, 2])
-TELEMETRY_HZ = 1.0
 
 
 class CarLifeSession:
     def __init__(self, local_address, peer_address, ports=CARLIFE_PORTS, drop_uid=None,
-                 emit=None, connect_timeout=5.0, heartbeat_interval=1.0):
+                 emit=None, connect_timeout=5.0, heartbeat_interval=1.0, bridge=None):
         self.local_address = local_address
         self.peer_address = peer_address
         self.ports = tuple(ports)
@@ -81,6 +116,7 @@ class CarLifeSession:
         self.emit = emit or (lambda event: print(json.dumps(event, separators=(",", ":")), flush=True))
         self.connect_timeout = float(connect_timeout)
         self.heartbeat_interval = float(heartbeat_interval)
+        self.bridge = bridge
         self._sockets = []
         self._threads = []
         self._send_locks = []
@@ -93,9 +129,20 @@ class CarLifeSession:
         self._heartbeat_started = False
         self._video_frames = 0
         self._video_bytes = 0
+        self._video_width = 1920
+        self._video_height = 720
+        self._video_clock = None
+        self._last_video_ts = -1
         self._audio = {"music": [0, 0], "navigation": [0, 0], "speech": [0, 0]}
         self._control_frames = 0
         self._error = None
+        self._start_timer = None
+        self._prompt_format = None
+        self._prompt_open = False
+        self._prompt_until = 0.0
+        self._prompt_timer = None
+        self._navigation_module_active = None
+        self._music_module_active = None
 
     def _emit(self, event):
         try:
@@ -191,9 +238,36 @@ class CarLifeSession:
             if not self._finished and not self._stop.is_set():
                 self._finish("PEER_CLOSED")
 
+    def _send_video_start(self):
+        if self._stop.is_set() or self._finished:
+            return
+        self._send(0, 0x18009, b"")
+        self._send(0, 0x18045, PROJECTION_SUBSCRIBE)
+        self._emit({"event": "status", "stage": "video_start_requested"})
+
+    def _handle_projection(self, service, payload):
+        if not self.bridge:
+            return
+        if service == 0x10026:
+            modules = decode_module_states(payload)
+            if not modules:
+                return
+            if 2 in modules and modules[2] != self._navigation_module_active:
+                self._navigation_module_active = modules[2]
+                self.bridge.send_projection(0x10026, word(modules[2]))
+            if 3 in modules and modules[3] != self._music_module_active:
+                self._music_module_active = modules[3]
+                self.bridge.send_audio(0x10026, word(modules[3]), 0, is_sample=False)
+            return
+        record = projection_info(service, payload)
+        if record is not None:
+            self.bridge.send_projection(service, record)
+
     def _handle_control(self, frame):
         service = frame.service
         payload = frame.payload
+        if service in (0x10026, 0x10030, 0x10035, 0x10036):
+            self._handle_projection(service, payload)
         if service == 0x10002:
             if len(payload) >= 2 and payload[0] == 8 and payload[1] == 1:
                 self._version_matched = True
@@ -211,47 +285,148 @@ class CarLifeSession:
         elif service == 0x10008:
             if not self._configured:
                 self._configured = True
+                self._video_width, self._video_height = video_dimensions(payload)
                 self._emit({"event": "status", "stage": "video_encoder_initialized"})
-                self._send(0, 0x18009, b"")
-                self._send(0, 0x18045, PROJECTION_SUBSCRIBE)
-                self._emit({"event": "status", "stage": "video_start_requested"})
+                if self.bridge:
+                    try:
+                        self.bridge.begin(self._video_width, self._video_height)
+                    except Exception as exc:
+                        self._finish("DISPLAY_BRIDGE_BEGIN_FAILED: " + str(exc))
+                        return
+                    timer = threading.Timer(1.5, self._send_video_start)
+                    timer.daemon = True
+                    self._start_timer = timer
+                    timer.start()
+                else:
+                    self._send_video_start()
         elif service == 0x1004b:
             if len(payload) >= 2 and payload[0] == 8 and payload[1] == 1:
                 self._send(0, 0x1804c, b"")
             else:
                 self._finish("PHONE_AUTH_REJECTED")
 
+    def _schedule_prompt_end(self):
+        if self._prompt_timer is not None:
+            self._prompt_timer.cancel()
+        delay = max(0.0, self._prompt_until - time.monotonic()) + 1.8
+        timer = threading.Timer(delay, self._close_prompt)
+        timer.daemon = True
+        self._prompt_timer = timer
+        timer.start()
+
+    def _close_prompt(self):
+        if self._finished or not self._prompt_open:
+            return
+        self._prompt_open = False
+        if self.bridge:
+            self.bridge.send_audio(NAVIGATION_STATE, b"", 0, is_sample=False)
+
+    def _handle_audio(self, index, frame):
+        service = frame.service
+        payload = frame.payload
+        timestamp = frame.timestamp
+        channel = {2: "music", 3: "navigation", 4: "speech"}.get(index)
+        data_services = {2: (MUSIC_PCM, 0x30007), 3: (NAVIGATION_PCM,), 4: (SPEECH_PCM,)}
+        if channel and service in data_services[index] and payload:
+                stats = self._audio[channel]
+                stats[0] += 1
+                stats[1] += len(payload)
+                if stats[0] % 100 == 0:
+                    self._emit({"event": "audio", "channel": channel, "packets": stats[0], "bytes": stats[1]})
+        if not self.bridge:
+            return
+        if index == 2:
+            if service == MUSIC_INIT:
+                fmt = audio_format(payload)
+                if fmt:
+                    self.bridge.send_audio(service, fmt, timestamp, is_sample=False)
+            elif service == MUSIC_PCM and payload:
+                self.bridge.send_audio(service, payload, timestamp, is_sample=True)
+            elif service in MUSIC_STATE and not payload:
+                self.bridge.send_audio(service, b"", timestamp, is_sample=False)
+        elif index == 3:
+            if service == NAVIGATION_INIT:
+                fmt = audio_format(payload)
+                if fmt:
+                    self._prompt_format = fmt
+            elif service == NAVIGATION_PCM and payload and self._prompt_format:
+                if not self._prompt_open:
+                    self.bridge.send_audio(NAVIGATION_INIT, self._prompt_format, timestamp, is_sample=False)
+                    self._prompt_open = True
+                rate, channels, bits = struct.unpack(">III", self._prompt_format)
+                bytes_per_second = max(1, rate * channels * (bits // 8))
+                self._prompt_until = max(time.monotonic(), self._prompt_until) + len(payload) / bytes_per_second
+                self.bridge.send_audio(service, payload, timestamp, is_sample=True)
+                self._schedule_prompt_end()
+            elif service == NAVIGATION_STATE:
+                if self._prompt_timer is not None:
+                    self._prompt_timer.cancel()
+                    self._prompt_timer = None
+                self._prompt_format = None
+                if self._prompt_open:
+                    self._prompt_open = False
+                    self.bridge.send_audio(service, b"", timestamp, is_sample=False)
+        elif index == 4:
+            if service == SPEECH_INIT:
+                fmt = audio_format(payload)
+                if fmt:
+                    self.bridge.send_audio(service, fmt, timestamp, is_sample=False)
+            elif service == SPEECH_PCM and payload:
+                self.bridge.send_audio(service, payload, timestamp, is_sample=True)
+            elif service in SPEECH_STATE and not payload:
+                self.bridge.send_audio(service, b"", timestamp, is_sample=False)
+
     def _handle(self, index, frame):
         if index == 0:
             self._control_frames += 1
-            payload_hex = ""
-            if len(frame.payload) <= 65536:
-                payload_hex = frame.payload.hex()
-            self._emit({
-                "event": "frame",
-                "channel": 0,
-                "service": frame.service,
-                "length": len(frame.payload),
-                "timestamp": frame.timestamp,
-                "payloadHex": payload_hex,
-            })
+            if frame.service not in NOISY_BRIDGE_LOG_SERVICES:
+                payload_hex = frame.payload.hex() if len(frame.payload) <= 65536 else ""
+                self._emit({
+                    "event": "frame",
+                    "channel": 0,
+                    "service": frame.service,
+                    "length": len(frame.payload),
+                    "timestamp": frame.timestamp,
+                    "payloadHex": payload_hex,
+                })
             self._handle_control(frame)
             return
         if index == 1 and frame.service == 0x20001 and frame.payload:
             self._video_frames += 1
             self._video_bytes += len(frame.payload)
+            if self.bridge:
+                if self._video_clock is None:
+                    self._video_clock = time.monotonic()
+                elapsed = int((time.monotonic() - self._video_clock) * 1000)
+                self._last_video_ts = max(self._last_video_ts + 1, elapsed) & 0xFFFFFFFF
+                try:
+                    self.bridge.send_video(frame.payload, self._last_video_ts)
+                except Exception as exc:
+                    self._finish("DISPLAY_BRIDGE_VIDEO_FAILED: " + str(exc))
+                    return
             if self._video_frames == 1:
                 self._emit({"event": "video", "stage": "first_frame", "frames": 1, "bytes": self._video_bytes})
             elif self._video_frames % 60 == 0:
                 self._emit({"event": "video", "frames": self._video_frames, "bytes": self._video_bytes})
             return
-        channel = {2: "music", 3: "navigation", 4: "speech"}.get(index)
-        if channel and frame.service in (0x30006, 0x30007, 0x40003, 0x50003) and frame.payload:
-            stats = self._audio[channel]
-            stats[0] += 1
-            stats[1] += len(frame.payload)
-            if stats[0] % 100 == 0:
-                self._emit({"event": "audio", "channel": channel, "packets": stats[0], "bytes": stats[1]})
+        if index in (2, 3, 4):
+            self._handle_audio(index, frame)
+
+    def send_touch(self, action, x, y):
+        if self._finished or not self._sockets:
+            return
+        if action not in (0, 1, 2) or not isinstance(x, int) or not isinstance(y, int) or x < 0 or y < 0:
+            return
+        x = min(self._video_width - 1, int(x * self._video_width / 1920))
+        y = min(self._video_height - 1, int(y * self._video_height / 720))
+        self._send(5, 0x68001, integer(1, action) + integer(2, x) + integer(3, y))
+
+    def send_key(self, code):
+        if self._finished or not self._sockets:
+            return
+        if not isinstance(code, int) or code < 1 or code > 255:
+            return
+        self._send(5, 0x68008, integer(1, code))
 
     def _finish(self, error=None):
         with self._lock:
@@ -261,6 +436,12 @@ class CarLifeSession:
             self._error = error
             self._stop.set()
             sockets = list(self._sockets)
+            timer = self._start_timer
+            prompt_timer = self._prompt_timer
+        if timer is not None:
+            timer.cancel()
+        if prompt_timer is not None:
+            prompt_timer.cancel()
         for sock in sockets:
             try:
                 sock.shutdown(socket.SHUT_RDWR)
@@ -269,6 +450,11 @@ class CarLifeSession:
             try:
                 sock.close()
             except OSError:
+                pass
+        if self.bridge is not None:
+            try:
+                self.bridge.close(send_stop=True)
+            except Exception:
                 pass
         self._emit({"event": "done", "error": error})
         self._done.set()

@@ -8,9 +8,10 @@ the source tree of `mgu-carlife-plus`, `idrive-apps` or `idrive7-cockpit-plus`.
 ## Protocol and design references
 
 - **JackieZ123430/mgu-carlife-plus** (GPL-3.0-only): prior protocol
-  observations and deployment context for the P18 MGU baseline. No source files
-  from that repository are copied into this project in WP0/WP1; any future
-  adapted code will carry its copyright notice and GPL-3.0-only terms.
+  observations and deployment context for the P18 MGU baseline. The display
+  adapter source `packages/receiver-tool/display/factory-bridge.c` and prebuilt
+  `payload/display/factory-bridge.so` are reused under GPL-3.0-only from that
+  project; see `packages/receiver-tool/display/NOTICE.md`.
 - **robertnisipeanu/idrive-apps** (MPL-2.0 for `cluster_render_client.js` and
   related protocol documentation): reference for the `cluster-render` service
   protocol and MGU packaging patterns. The MPL-2.0 client file is not included

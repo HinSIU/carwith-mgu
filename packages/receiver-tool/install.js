@@ -11,7 +11,18 @@ const root = process.env.CARWITH_TEST_ROOT || '';
 const target = p => path.join(root, p);
 const configPath = '/var/opt/carwith/config.json';
 const pythonPath = '/var/opt/mgu-python/current/bin/python3';
+const displayDropIn = '/etc/systemd/system/carlife.service.d/99-carwith-display.conf';
+const displayStatePath = '/var/opt/carwith/display-state.json';
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
+const displayDropInBytes = Buffer.from(
+    '[Service]\n' +
+    'ExecStartPre=\n' +
+    'ExecStartPre=-!/var/opt/mgu-python/current/bin/python3 ' +
+        '/var/opt/carwith-receiver/current/payload/display/prepare.py\n' +
+    'ExecStart=\n' +
+    'ExecStart=/usr/bin/env LD_PRELOAD=/usr/lib/libschedconfig.so.1:' +
+        '/var/opt/carwith-receiver/current/payload/display/factory-bridge.so /usr/bin/carlife\n' +
+    'ExecStartPost=\n', 'utf8');
 let phase = 'package';
 
 function read(p) {
@@ -44,6 +55,22 @@ function write(p, data, mode) {
     }
 }
 
+function systemctl(args) {
+    if (!root) cp.execFileSync('/bin/systemctl', args, {stdio: 'pipe'});
+}
+
+function rootWrite(action) {
+    if (root) return action();
+    const row = fs.readFileSync('/proc/mounts', 'utf8').split('\n').find(x => x.split(' ')[1] === '/');
+    const ro = row && row.split(' ')[3].split(',').includes('ro');
+    if (ro) cp.execFileSync('/bin/mount', ['-o', 'remount,rw', '/']);
+    try {
+        return action();
+    } finally {
+        if (ro) cp.execFileSync('/bin/mount', ['-o', 'remount,ro', '/']);
+    }
+}
+
 function safeManifestName(name) {
     if (typeof name !== 'string' || !name || name.indexOf('\\') >= 0 || name.indexOf('\0') >= 0) return false;
     if (name.charAt(0) === '/' || name.split('/').some(part => !part || part === '.' || part === '..')) return false;
@@ -66,6 +93,27 @@ function verifyPayload() {
     return defaults;
 }
 
+function verifyFirmware() {
+    phase = 'firmware';
+    const baseline = require('./payload/display/firmware-baseline.json');
+    if (!baseline || !baseline.files) throw Error('Missing OEM firmware baseline');
+    Object.keys(baseline.files).forEach(name => {
+        const data = read(name);
+        if (!data) throw Error('Missing OEM CarLife file: ' + name);
+        if (sha(data) !== baseline.files[name]) {
+            throw Error('Unsupported OEM CarLife firmware: ' + name);
+        }
+    });
+    if (!read('/usr/lib/libschedconfig.so.1')) throw Error('Missing /usr/lib/libschedconfig.so.1');
+    const userLine = cp.execFileSync('/bin/systemctl', ['show', 'carlife.service', '-p', 'User'],
+        {encoding: 'utf8'}).trim().replace(/^User=/, '');
+    const account = fs.readFileSync('/etc/passwd', 'utf8').split('\n')
+        .find(line => line.split(':')[0] === userLine);
+    if (userLine !== '13005' && (!account || account.split(':')[2] !== '13005')) {
+        throw Error('Unsupported CarLife service identity: ' + userLine);
+    }
+}
+
 function preflight() {
     const defaults = verifyPayload();
     phase = 'python';
@@ -75,6 +123,7 @@ function preflight() {
         if (process.getuid() !== 0) throw Error('Receiver installer requires root');
         if (process.arch !== 'x64' || process.platform !== 'linux') throw Error('Requires x86-64 MGU Linux');
         if (!read('/bin/systemctl')) throw Error('Missing /bin/systemctl');
+        verifyFirmware();
     }
     phase = 'config';
     const existing = read(target(configPath));
@@ -88,6 +137,72 @@ function preflight() {
     return defaults;
 }
 
+function readDisplayState() {
+    const data = read(target(displayStatePath));
+    if (!data) return null;
+    try {
+        const value = JSON.parse(data.toString('utf8'));
+        if (!value || value.schema !== 1 || value.path !== displayDropIn) throw Error('bad schema');
+        return value;
+    } catch (_) {
+        throw Error('Invalid display state: ' + displayStatePath);
+    }
+}
+
+function writeDisplayState(state) {
+    write(target(displayStatePath), Buffer.from(JSON.stringify(state) + '\n'), 0o600);
+}
+
+function restoreDisplayDropIn(record) {
+    const targetPath = target(displayDropIn);
+    if (record.before === null) {
+        if (fs.existsSync(targetPath)) fs.unlinkSync(targetPath);
+    } else {
+        write(targetPath, Buffer.from(record.before, 'base64'), record.mode || 0o644);
+    }
+}
+
+function activateDisplay() {
+    const dropTarget = target(displayDropIn);
+    const current = read(dropTarget);
+    const previousStateBytes = read(target(displayStatePath));
+    const state = readDisplayState();
+    if (state && current && sha(current) !== state.installed) {
+        throw Error('Display drop-in was modified: ' + displayDropIn);
+    }
+    const installedSha = sha(displayDropInBytes);
+    const before = state ? state.before : (current ? current.toString('base64') : null);
+    const mode = state ? state.mode : (current ? fs.lstatSync(dropTarget).mode & 0o777 : 0o644);
+    const record = {schema: 1, path: displayDropIn, installed: installedSha, before, mode};
+    writeDisplayState(record);
+    try {
+        rootWrite(() => write(dropTarget, displayDropInBytes, 0o644));
+        systemctl(['daemon-reload']);
+        systemctl(['restart', 'carlife.service']);
+    } catch (error) {
+        try {
+            rootWrite(() => restoreDisplayDropIn(record));
+            if (previousStateBytes === null) {
+                if (fs.existsSync(target(displayStatePath))) fs.unlinkSync(target(displayStatePath));
+            } else {
+                write(target(displayStatePath), previousStateBytes, 0o600);
+            }
+            systemctl(['daemon-reload']);
+            systemctl(['restart', 'carlife.service']);
+        } catch (_) {}
+        throw error;
+    }
+}
+
+function checkDisplayState() {
+    const state = readDisplayState();
+    if (!state) return;
+    const current = read(target(displayDropIn));
+    if (!current || sha(current) !== state.installed) {
+        throw Error('Display drop-in is missing or modified: ' + displayDropIn);
+    }
+}
+
 function activate() {
     const defaults = preflight();
     phase = 'activate';
@@ -97,15 +212,30 @@ function activate() {
     } else if (!fs.lstatSync(target(configPath)).isFile()) {
         throw Error('Unexpected config target: ' + configPath);
     }
-    if (!root) cp.execFileSync('/bin/systemctl', ['daemon-reload'], {stdio: 'pipe'});
+    phase = 'display';
+    activateDisplay();
     console.log(JSON.stringify({status: 'CarWith receiver activated; config preserved or initialized'}));
 }
 
 function deactivate() {
     phase = 'deactivate';
-    // The receiver only owns files under its version directory plus its
-    // config. mgu-deploy removes unit files and versions; keep user config.
     if (!root && process.getuid() !== 0) throw Error('Receiver installer requires root');
+    const saved = readDisplayState();
+    if (saved) {
+        const current = read(target(displayDropIn));
+        if (current && sha(current) !== saved.installed) {
+            throw Error('Display drop-in was modified: ' + displayDropIn);
+        }
+        phase = 'restore';
+        rootWrite(() => restoreDisplayDropIn(saved));
+        try {
+            fs.unlinkSync(target(displayStatePath));
+        } catch (error) {
+            if (error.code !== 'ENOENT') throw error;
+        }
+        systemctl(['daemon-reload']);
+        systemctl(['restart', 'carlife.service']);
+    }
     console.log(JSON.stringify({status: 'CarWith receiver deactivated; user config preserved'}));
 }
 
@@ -113,8 +243,10 @@ try {
     const command = process.argv[2];
     if (command === 'activate') activate();
     else if (command === 'deactivate') deactivate();
-    else if (command === 'check') preflight();
-    else throw Error('Expected activate, deactivate or check');
+    else if (command === 'check') {
+        preflight();
+        checkDisplayState();
+    } else throw Error('Expected activate, deactivate or check');
 } catch (error) {
     const message = String(error.message || error).split(/[\r\n]/)[0].slice(0, 160);
     console.error('CW_' + phase.toUpperCase() + ' ' + message);

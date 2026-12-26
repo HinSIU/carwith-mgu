@@ -33,8 +33,10 @@ DEFAULT_COMMANDS = (
     ("nft-mgu-uplink", ["nft", "list", "table", "inet", "mgu_uplink"]),
     ("nft-filter-output", ["nft", "-a", "list", "chain", "ip", "filter", "output"]),
     ("systemctl-status", ["systemctl", "status", "--no-pager", "carwith-netd", "carwith-navd", "carwith-transport"]),
+    ("systemctl-status-carlife", ["systemctl", "status", "--no-pager", "carlife.service"]),
     ("journal-carwith", ["journalctl", "-u", "carwith-netd", "-u", "carwith-navd", "-u", "carwith-transport",
                          "-n", "1200", "--no-pager", "-o", "short-iso"]),
+    ("journal-carlife", ["journalctl", "-u", "carlife.service", "-n", "300", "--no-pager", "-o", "short-iso"]),
     ("journal-uplink", ["journalctl", "-u", "mgu-uplink", "-n", "200", "--no-pager", "-o", "short-iso"]),
 )
 
@@ -149,6 +151,9 @@ class DiagCollector:
             self.runtime_dir / "status.json",
             self.runtime_dir / "nav.json",
             self.runtime_dir / "transport.json",
+            self.config_dir / "display-state.json",
+            Path("/etc/systemd/system/carlife.service.d/99-carwith-display.conf"),
+            Path("/run/owner-carlife-wireless/trace.log"),
             Path("/run/mgu-uplink/status.json"),
             Path("/proc/net/arp"),
             Path("/proc/net/dev"),

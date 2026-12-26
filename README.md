@@ -15,7 +15,8 @@
 - 已完成项目骨架、协议帧/Protobuf 基础库、实验抓包/回放/导航解码工具；
 - 已实现 `netd` 的配置、状态机、会话级 nft 规则、发现解析/快照和本地控制核心；
 - 已实现 `navd` 最小服务、默认 `nav.sock`/`nav.json` 状态持久化；
-- 已实现自动发现与最小 CarLife transport：UDP 7999 发现手机、7 通道握手、控制帧抓包、导航候选帧转发给 `navd`；
+- 已实现自动发现与最小 CarLife transport：raw AF_PACKET 发现手机、7 通道握手、控制帧抓包、导航候选帧转发给 `navd`；
+- 已实现 OEM CarLife 显示桥接适配层：`display/factory-bridge.so`、`prepare.py`、`install.js` drop-in 管理（高风险阶段，见 `docs/v0.3.0-display-adapter.md`）；
 - 已实现内置诊断收集：`netd` 每 60 秒生成诊断包，也可手动立即生成；
 - 已实现接收器工具与最小 OAP 应用打包：`component.json`、`install.js`、systemd units、`tools/build-release.py`、`catalog.json` 和 GitHub Actions 自动发布；
 - `transport`、真实 WLAN Direct/热点驱动、中控显示后端和导航投影渲染尚在后续工作包中。
@@ -58,8 +59,8 @@ python tools/build-release.py --out dist
 
 ```text
 dist/
-├── carwith_projection@0.2.1.tgz
-├── carwith-receiver@0.2.1.tgz
+├── carwith_projection@0.3.0.tgz
+├── carwith-receiver@0.3.0.tgz
 ├── catalog.json
 └── receiver-fixture/       # 解包校验用的本地目录
 ```

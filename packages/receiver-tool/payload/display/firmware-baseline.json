@@ -1,0 +1,8 @@
+{
+  "firmware": "P18_23w44.2-1-3",
+  "files": {
+    "/usr/bin/carlife": "d7cc64e5df9d22f3a3df2b28620d8e581af13e886d04d36819fea7b87082cf9d",
+    "/usr/lib/libCarLife.so": "df73adb749e3ce458ceb0791fe2c7be5ff21dc4ea7de8544ce7df316a1ce21c1",
+    "/usr/lib/libCarLifeMedia.so": "e8db2bcb8dc4421a0534b783aa4ff0e6d049716dc086717aee9472f1b01a6288"
+  }
+}
