@@ -5,11 +5,38 @@ without wpa_supplicant, Bluetooth or nftables present.
 """
 
 import copy
+import json
+import os
+from pathlib import Path
+import tempfile
 import time
 
 from .config import MODES, validate_config
 from .discovery import DiscoveryTable
 from .state_machine import Session, StateError
+
+
+def write_json_atomic(path, data, mode=0o644):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    fd, temporary = tempfile.mkstemp(prefix="." + path.name + "-", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            os.chmod(temporary, mode)
+        except OSError:
+            pass
+        os.replace(temporary, str(path))
+    finally:
+        try:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        except OSError:
+            pass
 
 
 class DriverError(RuntimeError):
@@ -29,18 +56,20 @@ class NullDriver:
 
 
 class DaemonCore:
-    def __init__(self, config, driver=None, discovery=None, clock=None):
+    def __init__(self, config, driver=None, discovery=None, clock=None, status_path=None, logger=None):
         self.config = validate_config(config)
         self.driver = driver or NullDriver()
         self.discovery = discovery or DiscoveryTable()
         self.clock = clock or (lambda: int(time.time() * 1000))
         self.session = None
         self.last_error = None
+        self.status_path = Path(status_path) if status_path else None
+        self.logger = logger or (lambda message: None)
 
     def _now(self):
         return int(self.clock())
 
-    def status(self):
+    def _status_dict(self):
         now = self._now()
         return {
             "version": 1,
@@ -50,6 +79,18 @@ class DaemonCore:
             "sessionDetail": self.session.to_dict() if self.session else None,
             "updatedAt": now,
         }
+
+    def write_status(self):
+        data = self._status_dict()
+        if self.status_path:
+            try:
+                write_json_atomic(self.status_path, data)
+            except OSError as exc:
+                self.logger("cannot write status.json: " + str(exc))
+        return data
+
+    def status(self):
+        return self._status_dict()
 
     def discover(self, interfaces=None):
         now = self._now()
@@ -135,4 +176,8 @@ class DaemonCore:
             response = {"ok": False, "error": "UNKNOWN_COMMAND"}
         if request_id is not None:
             response["id"] = request_id
+        try:
+            self.write_status()
+        except Exception:
+            pass
         return response

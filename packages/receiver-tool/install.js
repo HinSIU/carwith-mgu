@@ -97,6 +97,7 @@ function activate() {
     } else if (!fs.lstatSync(target(configPath)).isFile()) {
         throw Error('Unexpected config target: ' + configPath);
     }
+    if (!root) cp.execFileSync('/bin/systemctl', ['daemon-reload'], {stdio: 'pipe'});
     console.log(JSON.stringify({status: 'CarWith receiver activated; config preserved or initialized'}));
 }
 

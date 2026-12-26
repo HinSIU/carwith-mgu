@@ -27,10 +27,11 @@ MAX_COMMAND_OUTPUT = 512 * 1024
 
 DEFAULT_COMMANDS = (
     ("uname", ["uname", "-a"]),
+    ("ip-link", ["ip", "link", "show"]),
     ("ip-addr", ["ip", "-4", "addr", "show"]),
     ("ip-route", ["ip", "-4", "route", "show", "table", "all"]),
-    ("ip-rule", ["ip", "-4", "rule", "show"]),
-    ("ip-neigh", ["ip", "-4", "neigh", "show"]),
+    ("ip-route-110", ["ip", "-4", "route", "show", "table", "110"]),
+    ("busctl-wpa-tree", ["busctl", "--no-pager", "tree", "fi.w1.wpa_supplicant1"]),
     ("nft-mgu-uplink", ["nft", "list", "table", "inet", "mgu_uplink"]),
     ("nft-filter-output", ["nft", "-a", "list", "chain", "ip", "filter", "output"]),
     ("systemctl-status", ["systemctl", "status", "--no-pager", "carwith-netd", "carwith-navd"]),

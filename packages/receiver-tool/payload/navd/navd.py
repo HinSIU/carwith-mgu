@@ -21,6 +21,10 @@ def _now_ms():
     return int(time.time() * 1000)
 
 
+def log(message):
+    print("carwith-navd: " + str(message), file=sys.stderr, flush=True)
+
+
 class NavStateService:
     def __init__(self, runtime_dir, stale_ms=6000, clock=None):
         self.runtime_dir = Path(runtime_dir)
@@ -136,6 +140,8 @@ def serve_unix(service, socket_path):
                     except Exception:
                         response = {"ok": False, "error": "INVALID_JSON"}
                     else:
+                        if isinstance(request, dict) and request.get("cmd") != "status":
+                            log("command " + str(request.get("cmd")))
                         response = self.server.service.handle(request)
                 self.wfile.write((json.dumps(response, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8"))
                 self.wfile.flush()
@@ -171,6 +177,7 @@ def main(argv=None):
         print("carwith-navd: POSIX required", file=sys.stderr)
         return 2
     socket_path = args.socket or service.socket_path
+    log("starting navigation socket " + str(socket_path))
     serve_unix(service, socket_path)
     return 0
 

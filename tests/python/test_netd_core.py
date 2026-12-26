@@ -216,6 +216,17 @@ class DaemonCoreTests(unittest.TestCase):
         self.assertEqual(response["snapshots"][0]["interface"], "wlan1")
         self.assertEqual(response["snapshots"][0]["devices"][0]["address"], "192.168.43.2")
 
+    def test_status_file_written(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "status.json"
+            core = DaemonCore(self.config, clock=lambda: self.clock[0], status_path=path)
+            core.handle({"cmd": "status"})
+            self.assertTrue(path.is_file())
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(data["state"], "IDLE")
+            self.assertEqual(data["mode"], "direct")
+
 
 if __name__ == "__main__":
     unittest.main()

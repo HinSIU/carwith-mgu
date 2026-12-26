@@ -21,6 +21,10 @@ from netd.config import ConfigError, load_config  # noqa: E402
 from netd.core import DaemonCore  # noqa: E402
 
 
+def log(message):
+    print("carwith-netd: " + str(message), file=sys.stderr, flush=True)
+
+
 class _Handler(socketserver.StreamRequestHandler):
     def handle(self):
         core = self.server.core
@@ -30,6 +34,8 @@ class _Handler(socketserver.StreamRequestHandler):
             except Exception:
                 response = {"ok": False, "error": "INVALID_JSON"}
             else:
+                if isinstance(request, dict) and request.get("cmd") in ("connect", "cancel", "disconnect"):
+                    log("command " + str(request.get("cmd")))
                 response = core.handle(request)
             self.wfile.write((json.dumps(response, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8"))
             self.wfile.flush()
@@ -97,16 +103,16 @@ def main(argv=None):
     except ConfigError as exc:
         print("carwith-netd: " + str(exc), file=sys.stderr)
         return 2
-    core = DaemonCore(config)
+    core = DaemonCore(config, logger=log)
+    core.status_path = args.runtime_dir / "status.json"
+    core.write_status()
     if not args.no_diag_auto and args.diag_interval > 0:
-        start_autocollect(
-            args.diag_interval,
-            logger=lambda message: print("carwith-netd: " + message, file=sys.stderr, flush=True),
-        )
+        start_autocollect(args.diag_interval, logger=log)
     socket_path = args.socket or (args.runtime_dir / "netd.sock")
     if not hasattr(socket, "AF_UNIX"):
         print("carwith-netd: AF_UNIX sockets are unavailable on this platform", file=sys.stderr)
         return 2
+    log("starting control socket " + str(socket_path))
     serve(socket_path, core)
     return 0
 
