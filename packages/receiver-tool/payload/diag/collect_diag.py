@@ -22,7 +22,7 @@ DEFAULT_CONFIG_DIR = Path("/var/opt/carwith")
 DEFAULT_TOOL_DIR = Path("/var/opt/carwith-receiver/current")
 
 MAX_FILE_BYTES = 2 * 1024 * 1024
-MAX_CAPTURE_TOTAL = 4 * 1024 * 1024
+MAX_CAPTURE_TOTAL = 6 * 1024 * 1024
 MAX_COMMAND_OUTPUT = 512 * 1024
 
 DEFAULT_COMMANDS = (
@@ -34,9 +34,9 @@ DEFAULT_COMMANDS = (
     ("busctl-wpa-tree", ["busctl", "--no-pager", "tree", "fi.w1.wpa_supplicant1"]),
     ("nft-mgu-uplink", ["nft", "list", "table", "inet", "mgu_uplink"]),
     ("nft-filter-output", ["nft", "-a", "list", "chain", "ip", "filter", "output"]),
-    ("systemctl-status", ["systemctl", "status", "--no-pager", "carwith-netd", "carwith-navd"]),
-    ("journal-carwith", ["journalctl", "-u", "carwith-netd", "-u", "carwith-navd",
-                         "-n", "800", "--no-pager", "-o", "short-iso"]),
+    ("systemctl-status", ["systemctl", "status", "--no-pager", "carwith-netd", "carwith-navd", "carwith-transport"]),
+    ("journal-carwith", ["journalctl", "-u", "carwith-netd", "-u", "carwith-navd", "-u", "carwith-transport",
+                         "-n", "1200", "--no-pager", "-o", "short-iso"]),
     ("journal-uplink", ["journalctl", "-u", "mgu-uplink", "-n", "200", "--no-pager", "-o", "short-iso"]),
 )
 
@@ -146,6 +146,7 @@ class DiagCollector:
             self.config_dir / "layout.json",
             self.runtime_dir / "status.json",
             self.runtime_dir / "nav.json",
+            self.runtime_dir / "transport.json",
             Path("/run/mgu-uplink/status.json"),
             Path("/proc/net/arp"),
             Path("/proc/net/dev"),
@@ -167,10 +168,10 @@ class DiagCollector:
                     size = path.stat().st_size
                 except OSError:
                     continue
-                if size > 512 * 1024 or total + size > MAX_CAPTURE_TOTAL:
+                if size > MAX_FILE_BYTES or total + size > MAX_CAPTURE_TOTAL:
                     continue
                 logical = self.config_dir / "captures" / path.relative_to(captures)
-                self._add_file(logical, max_bytes=512 * 1024)
+                self._add_file(logical, max_bytes=MAX_FILE_BYTES)
                 total += size
 
     def _collect_commands(self):

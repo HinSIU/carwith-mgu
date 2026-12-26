@@ -1,6 +1,6 @@
 # Receiver Tool（payload 开发中）
 
-计划中的 MGU 工具 ID：`carwith-receiver`，当前版本 `0.1.2`。
+计划中的 MGU 工具 ID：`carwith-receiver`，当前版本 `0.2.0`。
 
 ## 当前已实现的 Python 组件
 
@@ -32,10 +32,11 @@ payload/
 - `install.js`：payload 校验、平台/Python 检查、默认配置初始化（保留已有配置）；
 - `units/carwith-netd.service`：启动 `/var/opt/mgu-python/current/bin/python3 .../payload/netd/netd.py`；
 - `units/carwith-navd.service`：启动 `/var/opt/mgu-python/current/bin/python3 .../payload/navd/navd.py`；
-- `tools/build-release.py`：生成 `carwith-receiver@0.1.2.tgz`、`carwith_projection@0.1.2.tgz`、`catalog.json` 和 `receiver-fixture/`；
+- `units/carwith-transport.service`：启动发现与 CarLife transport 监督进程，worker 降权到 UID 61010；
+- `tools/build-release.py`：生成 `carwith-receiver@0.2.0.tgz`、`carwith_projection@0.2.0.tgz`、`catalog.json` 和 `receiver-fixture/`；
 - 安装钩子与产物结构由 `tests/python/test_receiver_build.py`、`tests/python/test_navd.py` 覆盖。
 
-`transport` 和中控显示后端尚未加入该工具包，后续工作包会继续补充。
+`transport` 已包含发现、握手和协议捕获的最小实现；中控显示后端和音频路由尚未加入该工具包。
 
 ## 关键设计
 

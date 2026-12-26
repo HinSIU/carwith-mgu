@@ -1,0 +1,17 @@
+[Unit]
+Description=CarWith CarLife transport
+After=carwith-netd.service carwith-navd.service local-fs.target
+Wants=carwith-netd.service carwith-navd.service
+
+[Service]
+Type=simple
+RuntimeDirectory=carwith
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+ExecStart=/var/opt/mgu-python/current/bin/python3 /var/opt/carwith-receiver/current/payload/transport/transportd.py --config /var/opt/carwith/config.json --runtime-dir /run/carwith --config-dir /var/opt/carwith
+Restart=on-failure
+RestartSec=5
+SyslogIdentifier=carwith-transport
+
+[Install]
+WantedBy=multi-user.target
