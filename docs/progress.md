@@ -1,26 +1,30 @@
 # 第一阶段进度
 
-更新时间：2026-12-26
+更新时间：2026-12-27
+
+当前发布版本：`v0.3.1`
 
 | 工作包 | 状态 | 已完成 | 待完成 |
 |---|---|---|---|
-| WP0 项目初始化 | 基本完成 | 目录骨架、LICENSE、README、CI、检查脚本、实施方案 | 仓库远程/发布配置、版本号约定 |
-| WP1 实验工具与基线抓包 | 进行中 | 帧/Protobuf 基础库、代理抓包、回放、候选导航解码、脱敏工具和测试 | 真机 CarWith/高德抓包、真实 fixture、字段确认 |
-| WP2 netd 与 WLAN Direct | 进行中 | 配置、状态机、会话 nft 规则、发现解析/快照、本地控制核心/socket 骨架 | 真实 wpa_supplicant/蓝牙/DHCP 驱动、手机热点/车机热点驱动、真机验证 |
-| WP3 transport ????? | ??? | raw AF_PACKET ???CarLife 7 ????????? worker?????/???????? OEM ????????v0.3.1??????? | ????????/??????????? |
-| WP4 navd 与导航解析 | 进行中 | 候选 `NavState`、`0x10026` 模块状态、`0x10030` 候选字段、stale/clear、最小 `navd` 服务与 `nav.sock`/`nav.json`；已修正 0x10035/0x10036 媒体语义 | 真实导航字段映射、导航结束/线路重算、需要中控显示后端进入导航流程 |
-| WP5 应用与 MGU Store 打包 | 进行中 | 接收器工具 `component.json`、`install.js`、systemd units（netd/navd）、最小 OAP 应用 `carwith_projection`、内置诊断收集、`tools/build-release.py`、`catalog.json` 和 GitHub Actions 自动发布 | 真机安装/卸载测试、应用页面后续连接控制 |
-| WP6 集成与实车验收 | 未开始 | — | 真车测试矩阵、验收报告、演示记录 |
+| WP0 项目初始化 | 完成 | 目录骨架、GPL-3.0-only 许可、README、CHANGELOG、CI、检查脚本、实施方案 | 持续维护文档 |
+| WP1 实验工具与基线抓包 | 完成 | 帧/Protobuf 基础库、抓包代理、回放、导航解码、脱敏工具；真机媒体/导航抓包；确认 `0x10035` 媒体记录、`0x10036` 播放进度 | 更多 CarWith 版本/手机的兼容性抓包 |
+| WP2 netd 与网络模式 | 进行中 | 配置、状态机、会话 nft 规则、发现解析、本地控制核心；手机热点上行模式已实车验证 | WLAN Direct / P2P 蓝牙 + wpa_supplicant + DHCP 驱动；车机热点模式实车验证 |
+| WP3 transport 与中控投屏 | 完成（手机热点 + OEM 桥接） | raw AF_PACKET 自动发现、CarLife 7 通道握手、UID 61010 降权、视频/音频/触控/按键转发、原厂 CarLife 显示桥接；实车验证中控出画 | WLAN Direct 传输接入 |
+| WP3 音频路由 | 完成 | `carwith-mediasource.service` 自动切换到蓝牙媒体源；实车验证自动出声 | 多手机/多音源场景细化 |
+| WP4 navd 与导航解析 | 进行中 | `NavState` 生命周期；实车确认 `0x10026` module 2 与 `0x10030` 转向/距离/路名数据；已送入原厂桥接 guidance | 完整字段枚举/车道/ETA 映射、独立仪表/HUD 渲染 |
+| WP5 应用与 MGU Store 打包 | 进行中 | 接收器工具/最小 OAP 应用打包、GitHub Actions Release 与 catalog 自动发布、诊断收集 | 应用连接控制页、导航调试页、设置页 |
+| WP6 集成与实车验收 | 进行中 | 实车验证安装、手机热点连接、中控显示、自动蓝牙音频、导航数据采集 | 完整验收测试矩阵、WLAN Direct 实车验收、长时间道路测试 |
 
-## 当前可运行的离线检查
+## 当前可运行检查
 
 ```sh
 python tools/run-checks.py
 ```
 
-## 已知阻塞与决策点
+## 当前限制
 
-1. **中控显示后端**：需要在真车验证独立 OAP 应用视频 surface；失败则采用独立 OEM CarLife 适配层。
-2. **WLAN Direct**：需要真车确认蓝牙协商、P2P group、DHCP、防火墙各阶段耗时和失败点。
-3. **高德导航元数据**：需要真实 CarWith 抓包确认导航消息字段和活动状态；当前解析器为 `candidate-v0`。
-4. **临时放通清理**：部署新项目前删除旧手工文件 `/var/opt/mgu-uplink/uids.d/jackiez-carlife-receiver`（内含 `65534`），由新项目 `uids.d/carwith-receiver` 自动生成 `61010`。
+1. **WLAN Direct / P2P 尚未实现**：当前实车可用链路是车机通过 `mgu-uplink` 连接手机热点，再由 raw discovery 自动连接 CarWith；P2P 直连驱动尚未接入。
+2. **独立仪表/HUD 渲染尚未实现**：已采集 `0x10030` 导航数据并转发到原厂 CarLife 桥接层，但使用 `cluster-render` 的 Cockpit+ 风格仪表卡片/HUD 矢量导航和全屏地图仍在后续。
+3. **应用界面**：`carwith_projection` 目前是 Store 安装与状态占位页面，连接控制/调试界面待完善。
+4. **固件限制**：仅允许 `P18_23w44.2-1-3`，固件文件指纹不匹配时拒绝安装。
+5. **发布规则**：每次新版本必须同步更新 `CHANGELOG.md` 和 GitHub Release 说明。

@@ -27,6 +27,21 @@ jobs:
         run: python tools/run-checks.py
       - name: Build release artifacts
         run: python tools/build-release.py --out dist --tag "${{ github.ref_name }}" --repo "${{ github.repository }}"
+      - name: Extract release notes from CHANGELOG
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import re
+          tag = os.environ["GITHUB_REF_NAME"]
+          version = tag.lstrip("v")
+          text = Path("CHANGELOG.md").read_text(encoding="utf-8")
+          pattern = re.compile(rf"^## {re.escape(version)}[^\n]*\n.*?(?=^## |\Z)", re.M | re.S)
+          match = pattern.search(text)
+          notes = match.group(0).strip() if match else "CarWith MGU Bridge " + version
+          Path("dist/release-notes.md").write_text(notes + "\n", encoding="utf-8")
+          print(notes)
+          PY
       - name: Publish GitHub release and Store catalog
         env:
           GH_TOKEN: ${{ github.token }}
@@ -35,8 +50,9 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/*.tgz --clobber
+            gh release edit "$TAG" --notes-file dist/release-notes.md
           else
-            gh release create "$TAG" dist/*.tgz --title "$TAG" --notes "CarWith MGU Bridge $TAG"
+            gh release create "$TAG" dist/*.tgz --title "$TAG" --notes-file dist/release-notes.md
           fi
           if gh release view catalog >/dev/null 2>&1; then
             gh release upload catalog dist/catalog.json --clobber

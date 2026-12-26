@@ -1,47 +1,64 @@
-# Receiver Tool（payload 开发中）
+# Receiver Tool
 
-计划中的 MGU 工具 ID：`carwith-receiver`，当前版本 `0.3.1`。
+MGU 工具 ID：`carwith-receiver`，当前版本：`0.3.1`。
 
-## 当前已实现的 Python 组件
+## 运行服务
+
+| systemd unit | 作用 |
+|---|---|
+| `carwith-netd.service` | 配置/状态文件、控制 socket、周期诊断收集 |
+| `carwith-navd.service` | 导航状态服务，提供 `/run/carwith/nav.sock` 与 `/run/carwith/nav.json` |
+| `carwith-transport.service` | raw AF_PACKET 发现、调度降权 worker、CarLife 会话、抓包 |
+| `carwith-mediasource.service` | 自动切换原车媒体源到已连接手机蓝牙音频 |
+| `carlife.service`（原厂） | 通过独立 drop-in 加载显示/音频桥接适配层 |
+
+## payload 结构
 
 ```text
 payload/
-├── common/carlife_protocol.py   # 帧格式、protobuf 工具
-├── netd/
-│   ├── config.py                # /var/opt/carwith/config.json 校验与原子写入
-│   ├── state_machine.py         # 会话状态机
-│   ├── firewall.py              # 限定 peer/端口/UID 的 nft 租约
-│   ├── discovery.py             # CarlifeHost 广播解析与快照
-│   ├── core.py                  # 控制命令与会话核心
-│   └── netd.py                  # 本地 NDJSON Unix socket 入口
-└── navd/nav_state.py            # 候选 NavState 解析与生命周期
+├── common/carlife_protocol.py       # CarLife 帧格式、Protobuf 工具
+├── netd/                            # 配置、状态机、防火墙、发现、控制核心
+├── navd/                            # NavState 抽取、navd 服务
+├── transport/                       # 发现、CarLife 会话、显示桥接客户端
+├── display/                         # OEM CarLife 桥接适配层（factory-bridge.so、prepare.py、固件基线）
+├── mediasource/                     # 自动蓝牙媒体源选择（Node）
+├── diag/                            # 诊断包收集
+└── config-default.json
 ```
 
 ## 运行约束
 
-- 目标运行时：MGU 自带 `/usr/bin/node` 8.16.2（ES2017）与 mgu-python Python 3；
-- 当前 Python 代码只用标准库，不依赖第三方包；
-- `netd`、`navd` 需要 root 权限；`transport` 后续将降权到专用 UID `61010`；
-- 已提供 `carwith-netd.service` 与 `carwith-navd.service`。
+- 目标运行时：MGU 自带 `/usr/bin/node` 8.16.2（ES2017）与 `mgu-python` Python 3；
+- Python 代码只使用标准库；
+- `netd`、`navd`、`transport` 父进程、`mediasource` 和 OEM bridge 运行在 root/systemd 环境；
+- 手机 TCP 连接由 `transport_worker.py` 在降权到 UID `61010` 后创建；
+- 接收器 `component.json` 声明 `internet: true`、`uids: [61010]`，由 MGU Store 自动生成 `uids.d/carwith-receiver`。
 
-## 打包骨架
+## 中控显示/音频桥接
 
-已实现：
+- `display/factory-bridge.so` 在 `carlife.service` 中加载，内部 socket 为 `/run/owner-carlife-wireless/bridge.sock`；
+- `payload/display/prepare.py` 在 `carlife.service` 启动前准备运行目录；
+- `install.js` 会校验原厂 `carlife`/`libCarLife.so`/`libCarLifeMedia.so` 指纹、写入 `/etc/systemd/system/carlife.service.d/99-carwith-display.conf`、重启 `carlife.service`；
+- 卸载/停用时恢复 drop-in 并重启 `carlife.service`；
+- `transport_worker.py` 在降权前连接桥接 socket，转发视频、音频、触控、按键和投影/导航信息；
+- 高风险说明和回滚步骤见 `docs/v0.3.0-display-adapter.md`。
 
-- `component.json`：`carwith-receiver`、`mguHmi: ["ID7"]`、`internet: true`、`uids: [61010]`；
-- `install.js`：payload 校验、平台/Python 检查、默认配置初始化（保留已有配置）；
-- `units/carwith-netd.service`：启动 `/var/opt/mgu-python/current/bin/python3 .../payload/netd/netd.py`；
-- `units/carwith-navd.service`：启动 `/var/opt/mgu-python/current/bin/python3 .../payload/navd/navd.py`；
-- `units/carwith-transport.service`：启动发现与 CarLife transport 监督进程，worker 降权到 UID 61010；
-- `units/carwith-mediasource.service`：自动选择已连接手机的蓝牙媒体源；
-- `tools/build-release.py`：生成 `carwith-receiver@0.3.1.tgz`、`carwith_projection@0.3.1.tgz`、`catalog.json` 和 `receiver-fixture/`；
-- 安装钩子与产物结构由 `tests/python/test_receiver_build.py`、`tests/python/test_navd.py` 覆盖。
+## 自动蓝牙媒体源
 
-`transport` 已包含发现、握手和协议捕获的最小实现；中控显示后端和音频路由尚未加入该工具包。
+`payload/mediasource/mediasource.js` 读取 `/run/carwith/transport.json` 中的桥接音乐状态，通过原厂 SOME/IP 接口检查前排媒体菜单、设备列表和蓝牙播放器；在满足单一蓝牙手机/单一音源且无其他投影占用时自动切换到蓝牙媒体源。逻辑基于原项目 `carlife-media-source.js` 适配（GPL-3.0-only）。
 
-## 关键设计
+## 构建与测试
 
-- `FirewallGuard` 仅对指定接口、目标 peer、目标端口、UID `61010` 和 45 秒会话租约放行；
-- `DiscoveryTable` 严格执行 8.5 秒存在窗口、最多 16 个设备、接口白名单和 MAC/地址校验；
-- `NavTracker` 的字段语义当前为 `candidate-v0`，需要真机 CarWith/高德抓包确认后再冻结；
-- `NullDriver` 是 WP2 的占位实现，真实 WLAN Direct/热点驱动在 `netd/drivers/` 中加入并注入 `DaemonCore`。
+```sh
+python tools/run-checks.py
+python tools/build-release.py --out dist --tag v0.3.1 --repo HinSIU/carwith-mgu
+```
+
+当前测试覆盖协议帧、配置、状态机、nft 规则、发现解析、诊断收集、`navd`、显示桥接记录、CarLife 会话转发、安装钩子/drop-in 还原以及媒体源选择。
+
+## 已知限制
+
+- 实车验证网络模式为手机热点上行；WLAN Direct/P2P 驱动尚未实现，`netd` 仍是基础控制核心；
+- 车机热点模式保留代码路径但未作为主要验证模式；
+- 仅允许固件 `P18_23w44.2-1-3`；
+- 应用（`carwith_projection`）当前仅提供最小状态页。
