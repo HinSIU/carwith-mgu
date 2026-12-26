@@ -72,7 +72,7 @@ def stick_entry(entry, artifact_name, artifact_bytes):
     return result
 
 
-def write_usb_repo(out_dir, repo, folder_name, artifact_name, artifact_bytes,
+def write_usb_repo(out_dir, repo, folder_name, version, artifact_name, artifact_bytes,
                    app_artifact_name, app_artifact_bytes, app_entry, receiver_entry):
     usb_root = out_dir / "usb"
     usb_repo = usb_root / "mgu-repo" / folder_name
@@ -94,7 +94,7 @@ def write_usb_repo(out_dir, repo, folder_name, artifact_name, artifact_bytes,
     }
     (usb_repo / "catalog.json").write_bytes(encode(usb_catalog))
     (usb_repo / "mgu-copy.json").write_bytes(encode({"copyOf": "github:" + repo}))
-    zip_path = out_dir / (folder_name + "-usb.zip")
+    zip_path = out_dir / (folder_name + "-usb-" + version + ".zip")
     with zipfile.ZipFile(str(zip_path), "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name in sorted(list(files) + ["catalog.json", "mgu-copy.json"]):
             data = (usb_repo / name).read_bytes()
@@ -255,7 +255,7 @@ def build(out_dir, tag, repo):
 
     folder_name = repo.split("/")[-1] or RECEIVER_ID
     usb_root, usb_repo, usb_zip = write_usb_repo(
-        out_dir, repo, folder_name, artifact.name, artifact_bytes,
+        out_dir, repo, folder_name, version, artifact.name, artifact_bytes,
         app_artifact_name, app_artifact_bytes, app_entry, receiver_entry,
     )
     zip_bytes = usb_zip.read_bytes()

@@ -169,10 +169,11 @@ nft list table inet mgu_uplink | grep 65534 || echo "65534 cleaned"
    ├── carwith_projection@<version>.tgz
    └── carwith-receiver@<version>.tgz
    ```
-   同时生成 `dist/carwith-mgu-usb.zip`。
+   同时生成带版本号的压缩包 `dist/carwith-mgu-usb-<version>.zip`（当前为 `dist/carwith-mgu-usb-0.4.0.zip`）。
    - `mgu-copy.json` 自动写入 `{"copyOf":"github:HinSIU/carwith-mgu"}`，与在线来源保持一致，因此之前通过在线来源安装的组件可以直接从 U盘更新；
-   - `catalog.json` 中的 `artifact.url` 使用同目录相对文件名，产物大小和 sha256 与发布包一致。
-2. 将 U盘插到电脑，把 `dist/usb/` 下的 `mgu-repo` 整个文件夹复制到 U盘根目录（或把 `dist/carwith-mgu-usb.zip` 解压到 U盘根目录），使 U盘包含：
+   - `catalog.json` 中的 `artifact.url` 使用同目录相对文件名，产物大小和 sha256 与发布包一致；
+   - U盘内目录名保持 `mgu-repo/carwith-mgu/` 不带版本号，避免升级后新旧目录并存；版本号只体现在发布压缩包文件名和内部 `catalog.json` 的组件版本中。
+2. 将 U盘插到电脑，把 `dist/usb/` 下的 `mgu-repo` 整个文件夹复制到 U盘根目录（或把 `dist/carwith-mgu-usb-<version>.zip` 解压到 U盘根目录），使 U盘包含：
    ```text
    <U盘>/mgu-repo/carwith-mgu/
    ```
@@ -365,12 +366,12 @@ dist/
 ├── carwith-receiver@0.4.0.tgz
 ├── carwith_projection@0.4.0.tgz
 ├── catalog.json
-├── carwith-mgu-usb.zip              # 解压到 U盘根目录即可离线安装/更新
+├── carwith-mgu-usb-0.4.0.zip        # 解压到 U盘根目录即可离线安装/更新
 ├── usb/mgu-repo/carwith-mgu/        # 直接复制到 U盘根目录的 mgu-repo
 └── receiver-fixture/
 ```
 
-推送 `v*.*.*` tag 时，GitHub Actions 会自动运行检查、构建并发布版本 Release 以及 `catalog` Release（Release 同时附带 `carwith-mgu-usb.zip`）：
+推送 `v*.*.*` tag 时，GitHub Actions 会自动运行检查、构建并发布版本 Release 以及 `catalog` Release（Release 同时附带带版本号的 `carwith-mgu-usb-<version>.zip`）：
 
 ```sh
 git tag v0.4.0

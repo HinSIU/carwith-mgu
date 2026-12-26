@@ -49,10 +49,10 @@ jobs:
           set -e
           TAG="${GITHUB_REF_NAME}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.tgz dist/*-usb.zip --clobber
+            gh release upload "$TAG" dist/*.tgz dist/*-usb-*.zip --clobber
             gh release edit "$TAG" --notes-file dist/release-notes.md
           else
-            gh release create "$TAG" dist/*.tgz dist/*-usb.zip --title "$TAG" --notes-file dist/release-notes.md
+            gh release create "$TAG" dist/*.tgz dist/*-usb-*.zip --title "$TAG" --notes-file dist/release-notes.md
           fi
           if gh release view catalog >/dev/null 2>&1; then
             gh release upload catalog dist/catalog.json --clobber

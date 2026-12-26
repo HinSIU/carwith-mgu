@@ -127,7 +127,7 @@ class ReceiverBuildTests(unittest.TestCase):
                 json.loads((usb_repo / "mgu-copy.json").read_text(encoding="utf-8")),
                 {"copyOf": "github:HinSIU/carwith-mgu"},
             )
-            usb_zip = out / "carwith-mgu-usb.zip"
+            usb_zip = out / "carwith-mgu-usb-0.4.0.zip"
             self.assertTrue(usb_zip.is_file())
             self.assertEqual(summary["usb"]["zip"]["name"], usb_zip.name)
             self.assertEqual(summary["usb"]["zip"]["sha256"], hashlib.sha256(usb_zip.read_bytes()).hexdigest())
