@@ -21,8 +21,8 @@ payload/
 
 - 目标运行时：MGU 自带 `/usr/bin/node` 8.16.2（ES2017）与 mgu-python Python 3；
 - 当前 Python 代码只用标准库，不依赖第三方包；
-- `netd` 需要 root 权限；`transport` 后续将降权到专用 UID `61010`；
-- `component.json`、`install.js`、systemd units 和 `transport` 在后续工作包补齐。
+- `netd`、`navd` 需要 root 权限；`transport` 后续将降权到专用 UID `61010`；
+- 已提供 `carwith-netd.service` 与 `carwith-navd.service`。
 
 ## 打包骨架
 
@@ -31,10 +31,11 @@ payload/
 - `component.json`：`carwith-receiver`、`mguHmi: ["ID7"]`、`internet: true`、`uids: [61010]`；
 - `install.js`：payload 校验、平台/Python 检查、默认配置初始化（保留已有配置）；
 - `units/carwith-netd.service`：启动 `/var/opt/mgu-python/current/bin/python3 .../payload/netd/netd.py`；
-- `tools/build-release.py`：生成 `carwith-receiver@0.1.0.tgz`、`catalog.json` 和 `receiver-fixture/`；
-- 安装钩子与产物结构由 `tests/python/test_receiver_build.py` 覆盖。
+- `units/carwith-navd.service`：启动 `/var/opt/mgu-python/current/bin/python3 .../payload/navd/navd.py`；
+- `tools/build-release.py`：生成 `carwith-receiver@0.1.0.tgz`、`carwith_projection@0.1.0.tgz`、`catalog.json` 和 `receiver-fixture/`；
+- 安装钩子与产物结构由 `tests/python/test_receiver_build.py`、`tests/python/test_navd.py` 覆盖。
 
-`navd`、`transport` 和 OAP 应用包尚未加入该工具包，后续工作包会继续补充。
+`transport` 和中控显示后端尚未加入该工具包，后续工作包会继续补充。
 
 ## 关键设计
 

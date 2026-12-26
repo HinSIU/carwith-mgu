@@ -19,19 +19,28 @@
   "units": [
     {
       "name": "carwith-netd.service"
+    },
+    {
+      "name": "carwith-navd.service"
     }
   ],
   "enable": [
     {
       "unit": "carwith-netd.service",
       "target": "multi-user.target"
+    },
+    {
+      "unit": "carwith-navd.service",
+      "target": "multi-user.target"
     }
   ],
   "recmgr": [
-    "carwith-netd"
+    "carwith-netd",
+    "carwith-navd"
   ],
   "restart": [
-    "carwith-netd.service"
+    "carwith-netd.service",
+    "carwith-navd.service"
   ],
   "activate": [
     "node",

@@ -14,8 +14,9 @@
 
 - 已完成项目骨架、协议帧/Protobuf 基础库、实验抓包/回放/导航解码工具；
 - 已实现 `netd` 的配置、状态机、会话级 nft 规则、发现解析/快照和本地控制核心；
-- 已实现接收器工具打包骨架：`component.json`、`install.js`、`carwith-netd.service`、`tools/build-release.py` 和 `catalog.json` 生成；
-- `transport`、真实 WLAN Direct/热点驱动、中控显示后端、OAP 应用和安装包尚在后续工作包中。
+- 已实现 `navd` 最小服务、默认 `nav.sock`/`nav.json` 状态持久化；
+- 已实现接收器工具与最小 OAP 应用打包：`component.json`、`install.js`、systemd units、`tools/build-release.py`、`catalog.json` 和 GitHub Actions 自动发布；
+- `transport`、真实 WLAN Direct/热点驱动、中控显示后端和导航投影渲染尚在后续工作包中。
 
 ## 目录结构
 
@@ -55,10 +56,13 @@ python tools/build-release.py --out dist
 
 ```text
 dist/
+├── carwith_projection@0.1.0.tgz
 ├── carwith-receiver@0.1.0.tgz
 ├── catalog.json
 └── receiver-fixture/       # 解包校验用的本地目录
 ```
+
+推送 `v*.*.*` tag 时，`.github/workflows/release.yml` 会运行检查、构建并发布版本 Release 以及 `catalog` Release。
 
 ## 实验室工具
 

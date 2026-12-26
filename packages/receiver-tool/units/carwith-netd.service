@@ -7,6 +7,7 @@ Wants=local-fs.target
 Type=simple
 RuntimeDirectory=carwith
 RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
 ExecStart=/var/opt/mgu-python/current/bin/python3 /var/opt/carwith-receiver/current/payload/netd/netd.py --config /var/opt/carwith/config.json --runtime-dir /run/carwith
 Restart=on-failure
 RestartSec=3

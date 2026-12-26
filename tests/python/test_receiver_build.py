@@ -33,16 +33,21 @@ class ReceiverBuildTests(unittest.TestCase):
             )
             summary = json.loads(result.stdout.strip().splitlines()[-1])
             artifact = out / "carwith-receiver@0.1.0.tgz"
+            app_artifact = out / "carwith_projection@0.1.0.tgz"
             self.assertTrue(artifact.is_file())
-            self.assertEqual(summary["artifact"], artifact.name)
-            self.assertEqual(summary["sha256"], hashlib.sha256(artifact.read_bytes()).hexdigest())
+            self.assertTrue(app_artifact.is_file())
+            self.assertEqual(summary["artifacts"], [app_artifact.name, artifact.name])
+            self.assertEqual(summary["receiver"]["sha256"], hashlib.sha256(artifact.read_bytes()).hexdigest())
+            self.assertEqual(summary["app"]["sha256"], hashlib.sha256(app_artifact.read_bytes()).hexdigest())
 
             with tarfile.open(artifact) as archive:
                 names = set(archive.getnames())
                 self.assertIn("component.json", names)
                 self.assertIn("units/carwith-netd.service", names)
+                self.assertIn("units/carwith-navd.service", names)
                 self.assertIn("files/install.js", names)
                 self.assertIn("files/payload/netd/config.py", names)
+                self.assertIn("files/payload/navd/navd.py", names)
                 self.assertNotIn("files/component.json", names)
                 component = json.loads(archive.extractfile("component.json").read().decode("utf-8"))
                 for item in component["files"]:
@@ -57,18 +62,43 @@ class ReceiverBuildTests(unittest.TestCase):
             self.assertEqual(component["activate"], ["node", "install.js", "activate"])
             self.assertEqual(component["deactivate"], ["node", "install.js", "deactivate"])
             self.assertEqual(component["check"], ["node", "install.js", "check"])
-            self.assertEqual(component["restart"], ["carwith-netd.service"])
-            self.assertEqual(component["recmgr"], ["carwith-netd"])
-            self.assertIn("carwith-netd.service", [item["name"] for item in component["units"]])
+            self.assertEqual(component["restart"], ["carwith-netd.service", "carwith-navd.service"])
+            self.assertEqual(component["recmgr"], ["carwith-netd", "carwith-navd"])
+            self.assertEqual(
+                sorted(item["name"] for item in component["units"]),
+                ["carwith-navd.service", "carwith-netd.service"],
+            )
+
+            with tarfile.open(app_artifact) as archive:
+                app_names = set(archive.getnames())
+                app_package = json.loads(archive.extractfile("package.json").read().decode("utf-8"))
+                self.assertIn("javascript/app.js", app_names)
+                self.assertIn("manifest.json", app_names)
+                self.assertIn("permissions.json", app_names)
+                self.assertIn("rhmiData/application.json", app_names)
+                self.assertIn("rhmiData/uiDescriptions/ID7/application.xml", app_names)
+                self.assertIn("rhmiData/uiDescriptions/ID7/uiDescription.json", app_names)
+                self.assertIn("rhmiData/variantGroups/Common/images/carwith.png", app_names)
+                self.assertEqual(app_package["name"], "carwith_projection")
+                self.assertEqual(app_package["version"], "0.1.0")
+                self.assertEqual(app_package["mguHmi"], ["ID7"])
+                application = json.loads(archive.extractfile("rhmiData/application.json").read().decode("utf-8"))
+                self.assertEqual(application["application"]["name"], "carwith_projection")
+                self.assertEqual(application["application"]["uiDescriptions"][0]["hmi"], ["ID7"])
 
             catalog = json.loads((out / "catalog.json").read_text(encoding="utf-8"))
-            entry = catalog["components"][0]
             self.assertEqual(catalog["schema"], 2)
-            self.assertEqual(entry["id"], "carwith-receiver")
-            self.assertEqual(entry["artifact"]["sha256"], summary["sha256"])
+            entries = {item["id"]: item for item in catalog["components"]}
+            self.assertEqual(sorted(entries), ["carwith-receiver", "carwith_projection"])
+            entry = entries["carwith-receiver"]
+            self.assertEqual(entry["artifact"]["sha256"], summary["receiver"]["sha256"])
             self.assertTrue(entry["artifact"]["url"].startswith(
                 "https://github.com/HinSIU/carwith-mgu/releases/download/v0.1.0/"
             ))
+            app_entry = entries["carwith_projection"]
+            self.assertEqual(app_entry["requires"], {"carwith-receiver": "0.1.0"})
+            self.assertEqual(app_entry["artifact"]["sha256"], summary["app"]["sha256"])
+            self.assertEqual(app_entry["artifact"]["name"], app_artifact.name)
 
             stage = out / "receiver-fixture"
             self.assertTrue((stage / "component.json").is_file())

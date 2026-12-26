@@ -1,0 +1,17 @@
+[Unit]
+Description=CarWith navigation state daemon
+After=local-fs.target
+Wants=local-fs.target
+
+[Service]
+Type=simple
+RuntimeDirectory=carwith
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+ExecStart=/var/opt/mgu-python/current/bin/python3 /var/opt/carwith-receiver/current/payload/navd/navd.py --runtime-dir /run/carwith
+Restart=on-failure
+RestartSec=3
+SyslogIdentifier=carwith-navd
+
+[Install]
+WantedBy=multi-user.target

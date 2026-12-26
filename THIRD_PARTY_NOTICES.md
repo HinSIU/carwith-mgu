@@ -14,7 +14,10 @@ the source tree of `mgu-carlife-plus`, `idrive-apps` or `idrive7-cockpit-plus`.
 - **robertnisipeanu/idrive-apps** (MPL-2.0 for `cluster_render_client.js` and
   related protocol documentation): reference for the `cluster-render` service
   protocol and MGU packaging patterns. The MPL-2.0 client file is not included
-  yet; if reused later, keep its MPL-2.0 notice and source availability.
+  yet; if reused later, keep its MPL-2.0 notice and source availability. OAP
+  platform interface metadata (`packages/projection-app/platform/manifest.json`
+  and `permissions.json`) is derived from the idrive7-apps kit/platform data
+  used by the MGU app packages.
 - **Hyperionism/idrive7-cockpit-plus** (GPL-3.0-only): design reference for
   instrument-cluster/HUD layout, `cluster-render` layer usage and navigation
   rendering. No source files are copied in WP0/WP1.

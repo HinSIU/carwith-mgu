@@ -40,10 +40,15 @@ class _UnixServer(socketserver.ThreadingUnixStreamServer):
 
 
 def serve(socket_path, core):
+    import stat
+
     socket_path = Path(socket_path)
     socket_path.parent.mkdir(parents=True, exist_ok=True)
-    if socket_path.exists():
-        raise SystemExit("socket path already exists: " + str(socket_path))
+    if socket_path.exists() or socket_path.is_symlink():
+        info = socket_path.lstat()
+        if not stat.S_ISSOCK(info.st_mode):
+            raise SystemExit("socket path exists and is not a socket: " + str(socket_path))
+        socket_path.unlink()
     server = _UnixServer(str(socket_path), _Handler)
     server.core = core
     try:

@@ -4,6 +4,7 @@ import argparse
 import copy
 import gzip
 import hashlib
+import importlib.util
 import io
 import json
 from pathlib import Path
@@ -12,8 +13,9 @@ import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 RECEIVER_ID = "carwith-receiver"
+APP_ID = "carwith_projection"
 DEFAULT_REPO = "HinSIU/carwith-mgu"
-TEXT_SUFFIXES = (".js", ".py", ".json", ".md", ".service", ".conf", ".txt")
+TEXT_SUFFIXES = (".js", ".py", ".json", ".md", ".xml", ".service", ".conf", ".txt")
 TEXT_NAMES = ("LICENSE", "THIRD_PARTY_NOTICES.md")
 
 
@@ -34,6 +36,8 @@ def pack(files):
     with gzip.GzipFile(fileobj=out, mode="wb", mtime=0) as gz:
         with tarfile.open(fileobj=gz, mode="w", format=tarfile.USTAR_FORMAT) as archive:
             for name, data in sorted(files.items()):
+                if name.endswith(TEXT_SUFFIXES) or name in TEXT_NAMES:
+                    data = text_bytes(data)
                 info = tarfile.TarInfo(name)
                 info.size = len(data)
                 info.mode = 0o644
@@ -54,6 +58,16 @@ def load_component():
     if component.get("internet") is not True or not component.get("uids"):
         raise SystemExit("receiver must declare internet and dedicated uids")
     return component
+
+
+def load_app_builder():
+    path = ROOT / "packages" / "projection-app" / "build.py"
+    spec = importlib.util.spec_from_file_location("carwith_app_build", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    if module.ID != APP_ID:
+        raise SystemExit("unexpected app id: " + str(module.ID))
+    return module
 
 
 def payload_files():
@@ -92,7 +106,10 @@ def unit_files():
 
 def build(out_dir, tag, repo):
     component_source = load_component()
+    app_builder = load_app_builder()
     version = component_source["version"]
+    if app_builder.VERSION != version:
+        raise SystemExit("version mismatch: app %s vs receiver %s" % (app_builder.VERSION, version))
     payload, manifest_bytes = payload_files()
     units = unit_files()
 
@@ -145,7 +162,15 @@ def build(out_dir, tag, repo):
 
     tag = tag or ("v" + version)
     base_url = "https://github.com/{}/releases/download/{}/".format(repo, tag)
-    catalog_entry = {
+
+    app_files = app_builder.package()
+    app_manifest = json.loads(app_files["package.json"].decode("utf-8"))
+    app_artifact_name = APP_ID + "@" + version + ".tgz"
+    app_artifact = out_dir / app_artifact_name
+    app_artifact_bytes = pack(app_files)
+    app_artifact.write_bytes(app_artifact_bytes)
+
+    receiver_entry = {
         "id": RECEIVER_ID,
         "kind": "tool",
         "version": version,
@@ -162,15 +187,32 @@ def build(out_dir, tag, repo):
             "url": base_url + artifact.name,
         },
     }
-    catalog = {"schema": 2, "components": [catalog_entry]}
+    app_entry = {
+        "id": APP_ID,
+        "kind": "app",
+        "version": version,
+        "title": app_manifest["productName"],
+        "description": app_manifest["description"],
+        "author": "HinSIU",
+        "mguHmi": component_source["mguHmi"],
+        "uninstallable": True,
+        "requires": {RECEIVER_ID: version},
+        "artifact": {
+            "name": app_artifact.name,
+            "size": len(app_artifact_bytes),
+            "sha256": sha(app_artifact_bytes),
+            "url": base_url + app_artifact.name,
+        },
+    }
+    catalog = {"schema": 2, "components": [app_entry, receiver_entry]}
     catalog_path = out_dir / "catalog.json"
     catalog_path.write_bytes(encode(catalog))
 
     print(json.dumps({
         "version": version,
-        "artifact": artifact.name,
-        "size": len(artifact_bytes),
-        "sha256": sha(artifact_bytes),
+        "artifacts": [app_artifact.name, artifact.name],
+        "app": {"name": app_artifact.name, "size": len(app_artifact_bytes), "sha256": sha(app_artifact_bytes)},
+        "receiver": {"name": artifact.name, "size": len(artifact_bytes), "sha256": sha(artifact_bytes)},
         "catalog": str(catalog_path),
         "stage": str(stage),
     }))

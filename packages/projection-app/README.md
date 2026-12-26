@@ -1,13 +1,18 @@
-# Projection App（WP5 待实现）
+# Projection App
 
-计划中的 OAP 应用 ID：`carwith_projection`。
+OAP 应用 ID：`carwith_projection`，当前版本 `0.1.0`。
 
-第一阶段界面规划：
+第一阶段当前实现：
 
-1. 连接页：模式选择、手机列表、连接/取消/断开、错误提示；
-2. 导航调试页：显示 `NavState` 的候选字段（动作、距离、路名、车道、剩余距离、ETA）；
-3. 调试设置页：抓包开关、日志位置、清理会话。
+- 最小 OAP 入口 `src/app.js`，使用 MGU Store 生成的 `oap-sdk`；
+- ID7 RHMI 页面 `src/wireless.xml`：标题、安装状态、提示、作者和仓库信息；
+- `build.py` 生成扁平 OAP 包，供 `tools/build-release.py` 打成 `carwith_projection@<version>.tgz`；
+- `platform/manifest.json` 与 `platform/permissions.json` 来自 OAP 平台接口清单；
+- 应用包不包含 `node_modules/oap-sdk`，由车机 MGU Store 从原厂 donor 生成。
 
-应用不直接实现 P2P、蓝牙、防火墙或 CarLife 协议；它通过 `/run/carwith/netd.sock` 和 `/run/carwith/nav.sock` 与接收器通信。
+后续工作：
 
-中控视频显示后端按实施方案 M0-T3 选型后再决定由独立应用 surface 还是独立 OEM CarLife 适配层承载。
+1. 连接控制页：模式选择、手机列表、连接/取消/断开；
+2. 导航调试页：显示 `NavState`；
+3. 调试设置页：抓包开关、日志位置、清理会话；
+4. 中控显示后端选型完成后的投屏集成。
