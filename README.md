@@ -57,8 +57,8 @@ python tools/build-release.py --out dist
 
 ```text
 dist/
-├── carwith_projection@0.1.1.tgz
-├── carwith-receiver@0.1.1.tgz
+├── carwith_projection@0.1.2.tgz
+├── carwith-receiver@0.1.2.tgz
 ├── catalog.json
 └── receiver-fixture/       # 解包校验用的本地目录
 ```

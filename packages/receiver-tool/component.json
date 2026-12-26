@@ -1,7 +1,7 @@
 {
   "id": "carwith-receiver",
   "kind": "tool",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "title": "CarWith Receiver",
   "description": "CarWith wireless receiver, discovery and navigation state service",
   "mguHmi": [
@@ -53,7 +53,6 @@
     "deactivate"
   ],
   "check": [
-    "node",
     "install.js",
     "check"
   ]
