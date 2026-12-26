@@ -11,6 +11,7 @@ from pathlib import Path
 import socket
 import socketserver
 import sys
+import threading
 
 PAYLOAD_ROOT = Path(__file__).resolve().parents[1]
 if str(PAYLOAD_ROOT) not in sys.path:
@@ -37,6 +38,24 @@ class _Handler(socketserver.StreamRequestHandler):
 class _UnixServer(socketserver.ThreadingUnixStreamServer):
     allow_reuse_address = True
     daemon_threads = True
+
+
+def start_autocollect(interval=60, logger=None):
+    stop = threading.Event()
+
+    def loop():
+        while not stop.is_set():
+            try:
+                from diag.collect_diag import collect_bundle
+                collect_bundle(quiet=True)
+            except Exception as exc:
+                if logger:
+                    logger("diagnostics collection failed: " + str(exc))
+            stop.wait(max(5, int(interval)))
+
+    thread = threading.Thread(target=loop, name="carwith-diag", daemon=True)
+    thread.start()
+    return stop
 
 
 def serve(socket_path, core):
@@ -70,6 +89,8 @@ def main(argv=None):
     parser.add_argument("--config", type=Path, default=Path("/var/opt/carwith/config.json"))
     parser.add_argument("--runtime-dir", type=Path, default=Path("/run/carwith"))
     parser.add_argument("--socket", type=Path)
+    parser.add_argument("--diag-interval", type=int, default=60, help="seconds between diagnostics bundles; 0 disables")
+    parser.add_argument("--no-diag-auto", action="store_true")
     args = parser.parse_args(argv)
     try:
         config = load_config(args.config)
@@ -77,6 +98,11 @@ def main(argv=None):
         print("carwith-netd: " + str(exc), file=sys.stderr)
         return 2
     core = DaemonCore(config)
+    if not args.no_diag_auto and args.diag_interval > 0:
+        start_autocollect(
+            args.diag_interval,
+            logger=lambda message: print("carwith-netd: " + message, file=sys.stderr, flush=True),
+        )
     socket_path = args.socket or (args.runtime_dir / "netd.sock")
     if not hasattr(socket, "AF_UNIX"):
         print("carwith-netd: AF_UNIX sockets are unavailable on this platform", file=sys.stderr)
