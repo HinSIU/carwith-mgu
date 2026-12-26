@@ -14,6 +14,7 @@
 
 - 已完成项目骨架、协议帧/Protobuf 基础库、实验抓包/回放/导航解码工具；
 - 已实现 `netd` 的配置、状态机、会话级 nft 规则、发现解析/快照和本地控制核心；
+- 已实现接收器工具打包骨架：`component.json`、`install.js`、`carwith-netd.service`、`tools/build-release.py` 和 `catalog.json` 生成；
 - `transport`、真实 WLAN Direct/热点驱动、中控显示后端、OAP 应用和安装包尚在后续工作包中。
 
 ## 目录结构
@@ -42,6 +43,21 @@ python tools/run-checks.py
 
 ```sh
 python -m unittest discover -s tests/python -p "test_*.py" -v
+```
+
+生成接收器工具包和 Store 目录：
+
+```sh
+python tools/build-release.py --out dist
+```
+
+产物：
+
+```text
+dist/
+├── carwith-receiver@0.1.0.tgz
+├── catalog.json
+└── receiver-fixture/       # 解包校验用的本地目录
 ```
 
 ## 实验室工具

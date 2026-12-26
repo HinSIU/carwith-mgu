@@ -9,7 +9,7 @@
 | WP2 netd 与 WLAN Direct | 进行中 | 配置、状态机、会话 nft 规则、发现解析/快照、本地控制核心/socket 骨架 | 真实 wpa_supplicant/蓝牙/DHCP 驱动、手机热点/车机热点驱动、真机验证 |
 | WP3 transport 与中控投屏 | 未开始 | — | CarLife TCP/握手/媒体路由、显示后端选型与实现、音频/输入 |
 | WP4 navd 与导航解析 | 进行中 | 候选 `NavState`、`0x10026` 模块状态、`0x10030` 候选字段、stale/clear | 真实字段映射、导航结束/线路重算、`nav.sock` 服务 |
-| WP5 应用与 MGU Store 打包 | 未开始 | 应用占位说明 | OAP 应用、`install.js`、`component.json`、打包与安装测试 |
+| WP5 应用与 MGU Store 打包 | 进行中 | 接收器工具 `component.json`、`install.js`、`carwith-netd.service`、`tools/build-release.py`、`catalog.json` 生成与安装钩子测试 | OAP 应用、GitHub Release 自动发布、应用包与真机安装/卸载测试 |
 | WP6 集成与实车验收 | 未开始 | — | 真车测试矩阵、验收报告、演示记录 |
 
 ## 当前可运行的离线检查

@@ -1,0 +1,16 @@
+[Unit]
+Description=CarWith network daemon
+After=local-fs.target
+Wants=local-fs.target
+
+[Service]
+Type=simple
+RuntimeDirectory=carwith
+RuntimeDirectoryMode=0750
+ExecStart=/var/opt/mgu-python/current/bin/python3 /var/opt/carwith-receiver/current/payload/netd/netd.py --config /var/opt/carwith/config.json --runtime-dir /run/carwith
+Restart=on-failure
+RestartSec=3
+SyslogIdentifier=carwith-netd
+
+[Install]
+WantedBy=multi-user.target

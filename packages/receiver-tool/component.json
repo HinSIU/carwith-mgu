@@ -1,0 +1,51 @@
+{
+  "id": "carwith-receiver",
+  "kind": "tool",
+  "version": "0.1.0",
+  "title": "CarWith Receiver",
+  "description": "CarWith wireless receiver, discovery and navigation state service",
+  "mguHmi": [
+    "ID7"
+  ],
+  "requires": {
+    "mgu-python": "1.0.2",
+    "mgu-deploy": "0.8.2"
+  },
+  "internet": true,
+  "uids": [
+    61010
+  ],
+  "files": [],
+  "units": [
+    {
+      "name": "carwith-netd.service"
+    }
+  ],
+  "enable": [
+    {
+      "unit": "carwith-netd.service",
+      "target": "multi-user.target"
+    }
+  ],
+  "recmgr": [
+    "carwith-netd"
+  ],
+  "restart": [
+    "carwith-netd.service"
+  ],
+  "activate": [
+    "node",
+    "install.js",
+    "activate"
+  ],
+  "deactivate": [
+    "node",
+    "install.js",
+    "deactivate"
+  ],
+  "check": [
+    "node",
+    "install.js",
+    "check"
+  ]
+}

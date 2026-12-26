@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "mode": "auto",
+  "direct": {
+    "enabled": true,
+    "controlInterface": "auto",
+    "groupPrefix": "p2p"
+  },
+  "hotspot": {
+    "requireDirect": false
+  },
+  "debug": {
+    "capture": false,
+    "logRawFrames": false
+  }
+}
