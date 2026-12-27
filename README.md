@@ -11,10 +11,13 @@
 - 断连自动清理说明：[docs/v0.4.1-disconnect-fix.md](docs/v0.4.1-disconnect-fix.md)
 - 仪表盘媒体卡片与需求方向（v0.5.0）：[docs/v0.5.0-cluster-media.md](docs/v0.5.0-cluster-media.md)
 - 仪表盘媒体展示/日期天气/多功能 BC 实现与风险（v0.6.0）：[docs/v0.6.0-cluster-overlay.md](docs/v0.6.0-cluster-overlay.md)
+- **项目计划与路线图（v0.6.0 后）：[docs/project-plan.md](docs/project-plan.md)**
 - 设计确认稿：[docs/idrive7-cluster-design.md](docs/idrive7-cluster-design.md)
+- 第一阶段实施方案（历史）：[docs/phase1-implementation-plan.md](docs/phase1-implementation-plan.md)
+- 项目进度：[docs/progress.md](docs/progress.md)
 - 版本变更记录：[CHANGELOG.md](CHANGELOG.md)
 
-## 目前已经实现并实车验证的功能
+## 目前已经实现的功能与验证状态
 
 目标环境为 2023 BMW G32 630GT、MGU / iDrive 7、固件 `P18_23w44.2-1-3`，手机为小米 CarWith `4.0.25-20261125` / CarLife+ `8.8.5`。
 
@@ -71,17 +74,37 @@
      - `0x10030` 包含转向类型、modifier、距离和中文路名等导航字段
      - `0x10035` 为媒体/歌词记录，`0x10036` 为播放进度（毫秒）和可选歌词，均不是导航数据
    - 导航数据已转发到原厂 CarLife 桥接层（`trace.log` 可见 `wireless guidance active` 与 `wireless turn ...`）
-   - 独立仪表盘媒体卡片已实现；HUD 渲染、Cockpit+ 风格全屏地图投屏尚未实现
+   - `v0.6.0` 已实现仪表盘中央媒体展示、顶部日期/天气和右侧多功能 BC（待实车验证）；HUD 独立渲染尚未实现，后续将主要展示导航相关数据，具体展示内容与布局待确认（见 [项目计划](docs/project-plan.md)）
 
 7. **诊断收集**
    - `carwith-netd` 每 60 秒自动生成诊断包
    - 可手动立即收集
-   - 诊断包包含服务日志、网络/防火墙状态、CarLife 桥接日志、`transport.json`、导航状态、`media.json`/媒体封面、控制帧抓包和媒体源服务日志
+   - 诊断包包含服务日志、网络/防火墙状态、CarLife 桥接日志、`transport.json`、导航状态、`media.json`/媒体封面、`weather.json`、`vehicle.json`、控制帧抓包和媒体源服务日志
 
 8. **实验与开发工具**
    - 协议帧/Protobuf 解析
    - 抓包代理、回放、脱敏、导航候选解码
    - 离线单元测试、Node 测试、GitHub Actions 检查和自动发布
+
+## 展示设计
+
+以下为 `v0.6.0` 仪表盘展示的设计确认稿，均以原厂 iDrive 7 / 1920×720 仪表为基准叠加显示。
+
+| 中央媒体展示 + BC 第 1 页（胎压/胎温） | BC 第 2 页（油耗/功率/扭矩） |
+|---|---|
+| ![仪表盘中央媒体展示与 BC 第 1 页](docs/idrive7-cluster-media.png) | ![仪表盘 BC 第 2 页](docs/idrive7-cluster-media-bc2.png) |
+
+![右侧多功能 BC 两页对比](docs/idrive7-bc-pages.png)
+
+![中央媒体展示区与叠加层标注布局](docs/idrive7-cluster-media-layout.png)
+
+![中央媒体展示独立图层（1088×480）](docs/idrive7-media-display.png)
+
+- 中央屏替换 `map` target（slot `0x100`，1088×480 @ 416,120）：封面模糊背景、大括号轮廓羽化、侧置封面、标题/歌手/专辑、两行歌词、底部进度条；均衡条、封面光环和进度圆点使用独立小图层动效。
+- 顶部日期/天气和右侧多功能 BC 使用 `panel` target（slot `0x203`）：顶部 `480×78 @ 720,22`，无底图/无边框/无竖线；右侧 `392×338 @ 1268,186`，全透明/无边框/无标题行。
+- 设计说明、坐标与动效规格：[docs/idrive7-cluster-design.md](docs/idrive7-cluster-design.md)；SVG 源文件：[docs/idrive7-cluster-media.svg](docs/idrive7-cluster-media.svg)、[docs/idrive7-cluster-media-bc2.svg](docs/idrive7-cluster-media-bc2.svg)、[docs/idrive7-cluster-media-layout.svg](docs/idrive7-cluster-media-layout.svg)、[docs/idrive7-media-display.svg](docs/idrive7-media-display.svg)、[docs/idrive7-cluster-factory.svg](docs/idrive7-cluster-factory.svg)。
+
+> HUD 展示尚未出设计稿：后续主要展示导航相关数据，具体展示内容、布局与视觉样式待确认后补充。
 
 ## 适用范围与当前限制
 
@@ -127,11 +150,11 @@
 - MGU Store / `mgu-deploy >= 0.8.2`
 - `mgu-python >= 1.0.2`（实车验证为 1.0.4）
 - `mgu-uplink`（实车验证为 0.7.34，用于手机热点上行）
-- `cluster-render >= 0.11.4`（仪表盘媒体卡片依赖，MGU Store 自动安装）
+- `cluster-render >= 0.11.4`（仪表盘展示依赖，MGU Store 自动安装）
 - 车机 Node.js `8.16.2`（ES2017）
 - 原厂 CarLife 文件处于 `P18_23w44.2-1-3` 基线
 - 原厂 `carlife.service` 用户为 UID `13005`，并存在 `/usr/lib/libschedconfig.so.1`
-- 不需要安装 Cockpit+；只需 `cluster-render` 服务即可绘制仪表盘媒体卡片
+- 不需要安装 Cockpit+；只需 `cluster-render` 服务即可绘制仪表盘中央展示、顶部日期/天气和多功能 BC
 
 ## 安装步骤
 
@@ -182,7 +205,7 @@ nft list table inet mgu_uplink | grep 65534 || echo "65534 cleaned"
    ├── carwith_projection@<version>.tgz
    └── carwith-receiver@<version>.tgz
    ```
-   同时生成带版本号的压缩包 `dist/carwith-mgu-usb-<version>.zip`（当前为 `dist/carwith-mgu-usb-0.6.0.zip`）；如果构建时能获取到 `cluster-render` 依赖，U盘目录和压缩包还会包含 `mgu-repo/idrive-apps/`（`cluster-render@0.11.4.tgz`），离线安装时自动满足仪表盘卡片依赖。
+   同时生成带版本号的压缩包 `dist/carwith-mgu-usb-<version>.zip`（当前为 `dist/carwith-mgu-usb-0.6.0.zip`）；如果构建时能获取到 `cluster-render` 依赖，U盘目录和压缩包还会包含 `mgu-repo/idrive-apps/`（`cluster-render@0.11.4.tgz`），离线安装时自动满足仪表盘展示依赖。
    - `mgu-copy.json` 自动写入 `{"copyOf":"github:HinSIU/carwith-mgu"}`，与在线来源保持一致，因此之前通过在线来源安装的组件可以直接从 U盘更新；
    - `catalog.json` 中的 `artifact.url` 使用同目录相对文件名，产物大小和 sha256 与发布包一致；
    - U盘内目录名保持 `mgu-repo/carwith-mgu/` 不带版本号，避免升级后新旧目录并存；版本号只体现在发布压缩包文件名和内部 `catalog.json` 的组件版本中。
@@ -250,17 +273,33 @@ cat /run/mgu-uplink/status.json
 - 通常等待约 5–10 秒即可有声音；
 - 如果自动切换没有触发，可在车机媒体菜单中手动切换到手机蓝牙音频。
 
-### 4. 仪表盘中央媒体卡片
+### 4. 仪表盘展示（中央屏 + BC 多功能卡）
 
-播放音乐/导航语音时，车机仪表盘中央区域（`map` target，1088x480）会显示媒体卡片：
+当前仪表盘修改集中在两块：**中央屏** 和 **右侧 BC 多功能卡**；顶部日期/天气作为中央展示区上方的附加信息层。
 
-- 音乐封面、歌名、歌手/专辑；
-- 两行歌词（上一行淡色、当前行高亮；手机未推送歌词时显示“暂无歌词”）；
-- 播放进度条。
+**中央屏（`map` target，1088×480 @ 416,120）**
 
-数据由 `carwith-transport` 写入 `/run/carwith/media.json` 和 `/run/carwith/media-cover.bin`，`carwith-cluster.service` 通过 `cluster-render` 绘制；媒体不活跃时自动隐藏并释放中央区域。
+- 播放音乐时显示沉浸式媒体展示：歌曲封面放大模糊背景、沿两侧大括号轮廓羽化；左侧封面、右侧歌名/歌手/专辑；两行歌词（第一行当前高亮、第二行下一句淡色；手机未推送歌词时显示“暂无歌词”）；底部进度条；
+- 均衡条、封面光环、旋转虚线环和进度圆点使用小尺寸独立图层动效；媒体不活跃时隐藏并释放中央区域，恢复原厂中央地图；
+- 顶部日期/天气（`panel` target，480×78 @ 720,22）：无底图、无边框、无竖线，单行显示天气图标 + 日期 + 天气；天气由 `weather_fetch.py` 通过 Open-Meteo 获取，默认上海坐标，30 分钟刷新，缺失显示 `--`。
 
-### 5. 高德导航
+**右侧 BC 多功能卡（`panel` target，392×338 @ 1268,186）**
+
+- 全透明底、无边框、无标题行，不遮挡右侧表盘刻度；
+- 第 1 页：俯视车辆、四轮胎压/胎温，底部 `12V`、机油温度、变速箱油温度；
+- 第 2 页：左列瞬时油耗 + 平均油耗，右列功率 + 扭矩，带进度条扫光、端点脉冲、标签竖条脉冲和背景光晕呼吸；
+- 每 12 秒自动切页（`--bc-cycle-sec` 可调）；后续可接入 BC 按键手动切页。
+
+数据来源与绘制：
+
+- 媒体/歌词：`carwith-transport` 写入 `/run/carwith/media.json`、`/run/carwith/media-cover.bin`；
+- 车辆数据：`carwith-vehicle.service` 读取 SOME/IP 信号写入 `/run/carwith/vehicle.json`，`/run/carwith/vehicle-extra.json` 可补充 `v12`、`instFuelL100`；
+- 天气：`carwith-cluster.service` 定时调用 `weather_fetch.py`，缓存到 `/run/carwith/weather.json`；
+- 绘制：`carwith-cluster.service` 通过 `cluster-render >= 0.11.4` 输出到 `map` 和 `panel` 图层。`panel 0x203` 显示时原厂 `0x200` BC 卡片会被隐藏，用于替换为多功能 BC。
+
+> 以上仪表盘展示均为 `v0.6.0` 首次实现，待实车验证；风险、回滚与验证清单见 [docs/v0.6.0-cluster-overlay.md](docs/v0.6.0-cluster-overlay.md)。
+
+### 5. 高德导航与 HUD
 
 在 CarWith 投屏中打开高德地图并开始导航。当前版本会：
 
@@ -274,9 +313,9 @@ cat /run/mgu-uplink/status.json
 /run/carwith/nav.json
 ```
 
-> 注意：当前版本已实现仪表盘中央媒体卡片，但 HUD 独立渲染、Cockpit+ 风格全屏地图投屏尚未实现。
+> 注意：HUD 独立渲染尚未实现，当前也不会向 HUD 直接投 CarLife 视频流。按 [项目计划](docs/project-plan.md)，HUD 是后续两条产品主线之一，主要展示导航相关数据；**具体展示内容、布局和视觉样式待确定**，确认后再补充 HUD 设计稿与实现说明。
 
-### 5. 断开与卸载/回滚
+### 6. 断开与卸载/回滚
 
 - 手机端断开 CarWith 或停止投屏后，会话自动结束；
 - 通过 MGU Store 卸载 `CarWith Bridge`，再卸载 `CarWith Receiver`；
@@ -289,8 +328,8 @@ cat /run/mgu-uplink/status.json
 `v0.5.x` / `v0.6.x` 包含原厂 CarLife 显示/音频适配层、仪表盘媒体展示、顶部日期/天气和多功能 BC 卡片：
 
 - 安装/激活时会校验原厂 CarLife 文件指纹、写入独立的 systemd drop-in `99-carwith-display.conf`、重启原厂 `carlife.service`；
-- 仪表盘媒体卡片依赖 `cluster-render >= 0.11.4`，占用 `map` target（slot 0x100），媒体活跃时会接管原厂仪表中央地图区域，媒体不活跃/会话结束后释放；
-- 媒体卡片内容来自手机 CarWith/CarLife 推送，可能出现延迟、缺失或与车机蓝牙媒体源不一致；
+- 仪表盘展示依赖 `cluster-render >= 0.11.4`：中央屏占用 `map` target（slot 0x100），媒体活跃时接管原厂中央地图区域，媒体不活跃/会话结束后释放；顶部日期/天气和右侧多功能 BC 使用 `panel` target（slot 0x203），显示时会隐藏原厂 `0x200` BC 卡片；
+- 媒体内容来自手机 CarWith/CarLife 推送，可能出现延迟、缺失或与车机蓝牙媒体源不一致；车辆数据来自 SOME/IP（首次实现，字段/单位待实车验证），天气来自 Open-Meteo（需车机通过手机热点访问外网）；
 - 若旧配置仍是 `mode: "auto"`，车机可能尝试 WLAN Direct 蓝牙连接；默认已改为 `phone_hotspot`，也可手动设置 `mode: "phone_hotspot"` 或 `direct.enabled: false`；
 - 适配层异常可能影响原厂 CarLife 的显示、音频或启动；
 - 安装/回滚期间原厂 CarLife 界面会短暂中断；
@@ -319,11 +358,11 @@ cat /run/mgu-uplink/status.json
 
 诊断包包含：
 
-- `systemctl` 状态和 journal 日志（carwith-netd / navd / transport / mediasource / cluster / carlife.service）
+- `systemctl` 状态和 journal 日志（carwith-netd / navd / transport / mediasource / cluster / vehicle / carlife.service）
 - `ip` 地址/路由/邻居/规则、`ip -d link`、`wlan_bridge` bridge port、`/tmp/spp` 端点、nftables 规则
 - `p2p-status`：只读读取 wpa_supplicant 接口、P2P role/group/peers、bridge port
 - `wpa-bus` / `bluetooth-bus`：wpa_supplicant 与原厂 connectivity D-Bus 服务列表
-- `/run/carwith/` 下的 `status.json`、`transport.json`、`nav.json`、`media.json`、`media-cover.bin`、发现快照
+- `/run/carwith/` 下的 `status.json`、`transport.json`、`nav.json`、`media.json`、`media-cover.bin`、`weather.json`、`vehicle.json`、`vehicle-extra.json`、发现快照
 - 显示桥接 `trace.log`、`display-state.json`、`carlife.service` drop-in
 - 控制帧抓包 `captures/transport-latest.ndjson`
 - 配置和 UID 文件
@@ -338,13 +377,13 @@ carwith-mgu/
 │   ├── receiver-tool/
 │   │   ├── component.json
 │   │   ├── install.js
-│   │   ├── units/                 # netd / navd / transport / mediasource / cluster
+│   │   ├── units/                 # netd / navd / vehicle / transport / mediasource / cluster
 │   │   ├── payload/
 │   │   │   ├── common/            # CarLife 帧/Protobuf
 │   │   │   ├── netd/              # 状态机、配置、防火墙、发现
 │   │   │   ├── navd/              # NavState 与 navd 服务
 │   │   │   ├── transport/         # 发现、WLAN Direct 调度、CarLife 会话、媒体/歌词解析、显示桥接客户端
-│   │   │   ├── cluster/           # 仪表盘媒体卡片、cluster-render 客户端、字体图集、封面解码
+│   │   │   ├── cluster/           # 仪表盘中央媒体/日期天气/BC 渲染、车辆数据桥、天气抓取、cluster-render 客户端、字体图集、封面解码
 │   │   │   ├── direct/            # P18 蓝牙/wpa_supplicant 直连辅助脚本与只读探针
 │   │   │   ├── display/           # OEM CarLife 显示桥接适配层
 │   │   │   ├── mediasource/       # 自动蓝牙媒体源选择
@@ -371,8 +410,8 @@ python tools/run-checks.py
 会执行：
 
 - Python compileall
-- Python unittest（当前 57+ 测试）
-- Node 测试（媒体源选择、仪表盘媒体/日期天气/BC 渲染、车辆数据解码与 SOME/IP 生成器）
+- Python unittest（当前 61 个测试）
+- Node 测试（当前 5 个：媒体源选择、仪表盘媒体/日期天气/BC 渲染、cluster 图层服务、SOME/IP 车辆数据桥与生成器）
 - JSON 校验
 - JS 语法检查
 
@@ -405,18 +444,36 @@ git push origin v0.6.0
 
 ## 后续计划
 
-1. **仪表盘媒体卡片实车验证与完善**
-   - 验证 CarWith/CarLife 是否推送歌词行，完善封面/歌词/字体显示
-   - 增加布局/目标适配（中央 `map` / 全屏 `panel`）
-2. **HUD 与导航重绘**
-   - 基于 `0x10030` 导航数据在 MGU 侧重绘转向卡片、ETA、车道、路名
-   - HUD 矢量导航与中文路名
-   - 与 Cockpit+ / Maps on cluster 的冲突让出
-3. **WLAN Direct（暂停，后续恢复）**
-   - 待手机热点模式稳定后再恢复调试与实车验证
-4. **应用界面完善**
-   - 连接控制、手机选择、导航调试页、抓包开关
+后续产品主线调整为两块：**仪表盘展示** 和 **HUD 展示**。完整路线、里程碑与验收原则见 [docs/project-plan.md](docs/project-plan.md)。
+
+### 主线 A：仪表盘展示
+
+仪表盘只修改 **中央屏** 和 **BC 多功能卡** 两块：
+
+1. **中央屏**
+   - 当前：`map` target 媒体展示（封面模糊背景、大括号渐变、侧置封面、标题/歌手/专辑、两行歌词、底部进度条、均衡条/光环/进度圆点动效）+ 顶部 `panel` 日期/天气；
+   - 待办：`v0.6.0` 实车验证与回退验证（`panel 0x203` 兼容性、歌词推送、封面解码、字体/布局、天气联网）；根据实车结果修正数据/布局，媒体不活跃时可靠恢复原厂中央区域。
+2. **BC 多功能卡**
+   - 当前：`panel` target 两页布局（第 1 页胎压/胎温/12V/机油/变速箱油温；第 2 页瞬时油耗/平均油耗/功率/扭矩），`carwith-vehicle.service` 通过 SOME/IP 提供车辆数据；
+   - 待办：实车验证 SOME/IP 接口、权限、字段与单位；补齐 12V 电压和瞬时油耗可靠来源（无来源时保持 `--`）；完善两页数据/布局，后续接入 BC 按键切换并保持原厂表盘刻度可见。
+
+### 主线 B：HUD 展示
+
+HUD 后续主要展示 **导航相关数据**，不直接投放 CarLife 视频流：
+
+1. **导航数据基础**
+   - 以 `/run/carwith/nav.json`、`0x10030` / `0x10026` 为基础，补齐转向类型、距离、路名、车道等字段映射与超时清理；
+   - 无导航数据时保持 HUD 原厂内容或隐藏自绘图层，并处理与原厂导航/其它 HUD 应用的冲突让出。
+2. **HUD 展示内容与布局（待确定）**
+   - 先完成车机 HUD 可用渲染通道/目标能力验证；
+   - **具体展示内容、布局、字号/配色、字段优先级和刷新频率均未确定**，待实车能力确认与设计稿评审后再进入实现，不在当前版本预设最终方案。
+
+### 支撑与维护
+
+- 保持手机热点连接、中控投屏、音频路由、诊断包、U盘离线安装/更新的稳定；
+- WLAN Direct 继续暂停，不作为当前主线；
+- `carwith_projection` 应用界面（连接控制、导航调试等）按需完善，不作为展示主线的前置条件。
 
 ## 许可与来源声明
 
-项目整体采用 **GPL-3.0-only**。显示适配层源码/预编译 `.so`、媒体源选择逻辑、SOME/IP 配置以及 P18 蓝牙/wpa_supplicant 直连辅助脚本参考/复用自 GPL-3.0-only 的 `JackieZ123430/mgu-carlife-plus`；OAP 平台接口元数据参考 `idrive7-apps`；仪表盘媒体卡片复用 MPL-2.0 的 cluster-render JS 客户端、Apache-2.0 的 jpeg-js 解码器，并使用 SIL OFL 1.1 的 Noto Sans CJK 字体图集。详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)、[packages/receiver-tool/display/NOTICE.md](packages/receiver-tool/display/NOTICE.md)、[packages/receiver-tool/direct_source_notice.md](packages/receiver-tool/direct_source_notice.md) 以及 `packages/receiver-tool/payload/cluster/` 下的许可文件。
+项目整体采用 **GPL-3.0-only**。显示适配层源码/预编译 `.so`、媒体源选择逻辑、SOME/IP 配置以及 P18 蓝牙/wpa_supplicant 直连辅助脚本参考/复用自 GPL-3.0-only 的 `JackieZ123430/mgu-carlife-plus`；OAP 平台接口元数据参考 `idrive7-apps`；仪表盘展示复用 MPL-2.0 的 cluster-render JS 客户端、Apache-2.0 的 jpeg-js 解码器，并使用 SIL OFL 1.1 的 Noto Sans CJK 字体图集；车辆信号解码参考 GPL-3.0-only 的 `idrive7-cockpit-plus`，SOME/IP 配置生成器改写自 MIT 许可的 `idrive7-apps`，天气数据来自 Open-Meteo（CC BY 4.0）。详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)、[packages/receiver-tool/display/NOTICE.md](packages/receiver-tool/display/NOTICE.md)、[packages/receiver-tool/direct_source_notice.md](packages/receiver-tool/direct_source_notice.md) 以及 `packages/receiver-tool/payload/cluster/` 下的许可文件。

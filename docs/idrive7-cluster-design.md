@@ -1,6 +1,8 @@
-# iDrive 7 原厂仪表基准与中央媒体卡片 SVG 示意图
+# iDrive 7 仪表盘展示设计基准（中央屏、日期天气与多功能 BC）
 
-本文档记录媒体卡片重新设计的布局基准。设计已在 `v0.6.0` 的 `payload/cluster/cluster_media.js` 中实现，实现说明、风险与实车验证清单见 [v0.6.0-cluster-overlay.md](v0.6.0-cluster-overlay.md)。
+本文档记录仪表盘展示设计的布局基准：**中央屏**（媒体展示 + 顶部日期/天气附加层）与 **右侧 BC 多功能卡**。设计已在 `v0.6.0` 的 `payload/cluster/cluster_media.js` 中实现，实现说明、风险与实车验证清单见 [v0.6.0-cluster-overlay.md](v0.6.0-cluster-overlay.md)。
+
+> 本设计稿只覆盖仪表盘展示。后续另一条产品主线 **HUD 导航展示** 的具体内容、布局与视觉样式尚未确定，详见 [project-plan.md](project-plan.md)。
 
 ## 文件
 
