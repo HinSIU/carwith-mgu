@@ -15,6 +15,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -55,6 +56,28 @@ def now_ms():
 
 def log(message):
     print("carwith-transport: " + str(message), file=sys.stderr, flush=True)
+
+
+def write_bytes_atomic(path, data, mode=0o644):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix="." + path.name + "-", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            os.chmod(temporary, mode)
+        except OSError:
+            pass
+        os.replace(temporary, str(path))
+    finally:
+        try:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        except OSError:
+            pass
 
 
 def parse_ip_addr_output(text):
@@ -281,6 +304,9 @@ class TransportDaemon:
         self.retry_at = 0
         self.last_error = None
         self.status_path = self.runtime_dir / "transport.json"
+        self.media_path = self.runtime_dir / "media.json"
+        self.media_cover_path = self.runtime_dir / "media-cover.bin"
+        self.media_log_key = None
         self.stop_event = threading.Event()
         self.listener = None
         self.direct_lock = threading.RLock()
@@ -295,6 +321,33 @@ class TransportDaemon:
         self.pending_direct = None
         self.direct_attempt = 0
         self.direct_retry_at = self.clock() + DIRECT_INITIAL_DELAY_MS
+
+    def _write_media_state(self, state, cover_bytes=None):
+        try:
+            if cover_bytes is not None:
+                write_bytes_atomic(self.media_cover_path, cover_bytes, mode=0o600)
+            write_json_atomic(self.media_path, state, mode=0o600)
+        except OSError as exc:
+            log("cannot write media.json: " + str(exc))
+
+    def _write_media_inactive(self):
+        self.media_log_key = None
+        self._write_media_state({
+            "version": 1,
+            "active": False,
+            "source": "",
+            "title": "",
+            "artist": "",
+            "album": "",
+            "songId": "",
+            "durationMs": 0,
+            "positionMs": 0,
+            "lyrics": [],
+            "cover": {"present": False, "sha256": "", "mime": ""},
+            "mappingVersion": "carwith-media-v0",
+            "timestamp": self.clock(),
+            "raw": {},
+        })
 
     def _set_direct_state(self, state, phone=None, error=None):
         with self.direct_lock:
@@ -640,6 +693,7 @@ class TransportDaemon:
             self.last_error = None
         if source == "direct":
             self._set_direct_state("connected", phone=candidate.get("bluetoothAddress"))
+        self._write_media_inactive()
         log("session {} starting {} -> {} via {} source={} transport={}".format(
             session_id, candidate["local"], candidate["peer"], interface, source,
             transport or "discovery"))
@@ -744,6 +798,23 @@ class TransportDaemon:
                             status.get("musicFocusRequested"), status.get("musicPaused"),
                             status.get("musicAnnounced"), status.get("musicLastDrop")))
                 self._write_status(state="running", message=active["message"])
+        elif kind == "media":
+            state = event.get("state")
+            if isinstance(state, dict):
+                cover_hex = event.get("coverHex")
+                cover_bytes = None
+                if isinstance(cover_hex, str) and cover_hex:
+                    try:
+                        cover_bytes = bytes.fromhex(cover_hex)
+                    except ValueError:
+                        cover_bytes = None
+                self._write_media_state(state, cover_bytes)
+                key = (state.get("title"), state.get("artist"), tuple(state.get("lyrics") or []))
+                if key != self.media_log_key:
+                    self.media_log_key = key
+                    log("session {} media title={!r} artist={!r} lyrics={!r}".format(
+                        active["session"], state.get("title"), state.get("artist"),
+                        state.get("lyrics")))
         elif kind == "phone":
             active["phoneName"] = event.get("name") or active.get("phoneName", "")
             active["bluetoothAddress"] = event.get("bluetoothAddress") or active.get("bluetoothAddress", "")
@@ -806,6 +877,7 @@ class TransportDaemon:
             if self.active is active:
                 self.active = None
             self.retry_at = self.clock() + 5000
+        self._write_media_inactive()
         if active.get("source") == "direct":
             with self.direct_lock:
                 self.direct_retry_at = self.clock() + DIRECT_RETRY_MS

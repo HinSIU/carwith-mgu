@@ -2,13 +2,14 @@
 
 独立实现的 BMW MGU / iDrive 7 CarWith 无线接收与导航桥接项目。项目采用 GPL-3.0-only，不修改原 `mgu-carlife-plus` 的源码树，不修改原厂固件或原厂二进制文件。
 
-当前最新版本：`v0.4.1`
+当前最新版本：`v0.5.0`
 
-- Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.4.1>
+- Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.5.0>
 - MGU Store 目录：<https://github.com/HinSIU/carwith-mgu/releases/tag/catalog>
 - 回滚与显示适配层风险说明：[docs/v0.3.0-display-adapter.md](docs/v0.3.0-display-adapter.md)
 - WLAN Direct 风险与回滚说明：[docs/v0.4.0-wlan-direct.md](docs/v0.4.0-wlan-direct.md)
 - 断连自动清理说明：[docs/v0.4.1-disconnect-fix.md](docs/v0.4.1-disconnect-fix.md)
+- 仪表盘媒体卡片与需求方向：[docs/v0.5.0-cluster-media.md](docs/v0.5.0-cluster-media.md)
 - 版本变更记录：[CHANGELOG.md](CHANGELOG.md)
 
 ## 目前已经实现并实车验证的功能
@@ -31,45 +32,50 @@
 具体包括：
 
 1. **独立 MGU Store 组件**
-   - 接收器工具：`carwith-receiver@0.4.1`
-   - OAP 应用：`carwith_projection@0.4.1`
+   - 接收器工具：`carwith-receiver@0.5.0`
+   - OAP 应用：`carwith_projection@0.5.0`
    - 专用传输 UID：`61010`
    - 自动生成 `/var/opt/mgu-uplink/uids.d/carwith-receiver`，不依赖手工放行 `nobody`/`65534`
-   - `CarWith Bridge` 声明 `requires.carwith-receiver`；只点击 `CarWith Bridge` 安装/更新时，MGU Store/updater 会自动安装或更新 `CarWith Receiver` 及其 `mgu-python`/`mgu-deploy` 依赖
+   - `CarWith Bridge` 声明 `requires.carwith-receiver`；只点击 `CarWith Bridge` 安装/更新时，MGU Store/updater 会自动安装或更新 `CarWith Receiver` 及其 `mgu-python`/`mgu-deploy`/`cluster-render` 依赖
 
 2. **手机热点上行模式**
    - 车机通过 `mgu-uplink` 连接手机热点（`wlan0`）
    - 使用 raw AF_PACKET 抓取 `CarlifeHost` 广播，不依赖 UDP 7999 入站白名单
    - 自动连接 CarLife 的 7 个 TCP 通道并完成协议握手
 
-3. **WLAN Direct / P2P 直连（实验性，待实车验证）**
-   - `carwith-transport` 集成蓝牙 CarLife+ SPP 协商、wpa_supplicant P2P / 原厂 `wlan_bridge` 和直连辅助脚本
-   - 默认 `direct.requireFactoryBridge: true` 沿用原厂 P2P bridge；也支持 `false` 创建临时 P2P group（未实车验证）
-   - `auto` 模式未发现手机热点广播时会尝试直连；发现热点广播会取消直连协商
-   - 直连会话复用现有显示、音频、触控和导航转发 worker
-   - 通过 `/run/carwith/transport.json` 的 `source`、`transport` 和 `direct` 字段观察状态与错误码
+3. **WLAN Direct / P2P 直连（已暂停调试）**
+   - `carwith-transport` 已保留蓝牙 CarLife+ SPP 协商、wpa_supplicant P2P / 原厂 `wlan_bridge` 和直连辅助脚本
+   - 目前暂停 WLAN Direct 开发调试，默认配置改为 `mode: "phone_hotspot"`，优先使用手机热点连接
+   - 后续恢复调试时可通过 `/run/carwith/transport.json` 的 `source`、`transport` 和 `direct` 字段观察状态与错误码
 
-4. **中控投屏与音频**
+4. **仪表盘中央媒体卡片（v0.5.0，待实车验证）**
+   - 需求方向：不把 CarLife 视频流直接投到仪表盘/HUD，改为在 MGU 端采集数据并重绘
+   - 新增 `MediaTracker`：解析 CarWith `0x10035` 媒体信息（封面/歌名/歌手/专辑/时长）和 `0x10036` 播放进度
+   - 兼容 CarLife+ 8.8.5 额外 `0x10035` 歌词行，以及 8.9.1+ `0x10036` field 2 歌词
+   - 新增 `carwith-cluster.service`，通过 `cluster-render` 在仪表盘中央 `map` target（1088x480）绘制音乐封面、歌名/歌手/专辑、两行歌词和进度条
+   - 媒体不活跃时自动隐藏图层，释放原厂中央区域
+
+5. **中控投屏与音频**
    - 原生显示桥接适配层把 CarWith 视频送到原厂 CarLife 显示平面
    - 中控可正常显示 CarWith 画面
    - `v0.4.1` 增加首帧/视频流看门狗：手机断连或视频流停止 12 秒后自动结束会话、关闭桥接并清理原厂 CarLife 状态，避免车机停留在“已连接”画面
    - 已实现 `carwith-mediasource.service` 自动选择已连接手机的蓝牙媒体源；实车已验证无需手动切换蓝牙音频即可出声
    - 如果自动切换未触发，仍可在车机媒体菜单中手动选择手机蓝牙音频作为回退
 
-5. **高德导航数据采集**
+6. **高德导航数据采集**
    - 实车抓包已确认导航数据：
      - `0x10026` 模块状态中导航模块（module 2）激活
      - `0x10030` 包含转向类型、modifier、距离和中文路名等导航字段
-     - `0x10035` 为媒体/歌词记录，`0x10036` 为播放进度（毫秒），均不是导航数据
+     - `0x10035` 为媒体/歌词记录，`0x10036` 为播放进度（毫秒）和可选歌词，均不是导航数据
    - 导航数据已转发到原厂 CarLife 桥接层（`trace.log` 可见 `wireless guidance active` 与 `wireless turn ...`）
-   - 独立实现的仪表盘/HUD 渲染、Cockpit+ 风格显示和全屏地图投屏尚未实现
+   - 独立仪表盘媒体卡片已实现；HUD 渲染、Cockpit+ 风格全屏地图投屏尚未实现
 
-6. **诊断收集**
+7. **诊断收集**
    - `carwith-netd` 每 60 秒自动生成诊断包
    - 可手动立即收集
-   - 诊断包包含服务日志、网络/防火墙状态、CarLife 桥接日志、`transport.json`、导航状态、控制帧抓包和媒体源服务日志
+   - 诊断包包含服务日志、网络/防火墙状态、CarLife 桥接日志、`transport.json`、导航状态、`media.json`/媒体封面、控制帧抓包和媒体源服务日志
 
-7. **实验与开发工具**
+8. **实验与开发工具**
    - 协议帧/Protobuf 解析
    - 抓包代理、回放、脱敏、导航候选解码
    - 离线单元测试、Node 测试、GitHub Actions 检查和自动发布
@@ -101,13 +107,14 @@
 
 实验性/未实车验证：
 
-- **WLAN Direct / Wi-Fi Direct / P2P**：`v0.4.0` 已接入蓝牙协商、wpa_supplicant P2P / 原厂 `wlan_bridge` 和直连辅助脚本，但尚未完成实车验证；默认 `mode: "auto"` 在没有手机热点广播时会尝试直连，可在 `/var/opt/carwith/config.json` 中设置 `"mode": "phone_hotspot"` 或 `"direct": {"enabled": false}` 关闭
+- **WLAN Direct / Wi-Fi Direct / P2P**：`v0.4.0` 已接入蓝牙协商、wpa_supplicant P2P / 原厂 `wlan_bridge` 和直连辅助脚本，但实车验证失败，`v0.5.0` 起暂停调试；默认配置改为 `mode: "phone_hotspot"`，优先使用手机热点。已有配置如需手动关闭直连，可设置 `"mode": "phone_hotspot"` 或 `"direct": {"enabled": false}`
 - **车机热点模式**（`wlan_bridge`）：代码保留了发现和会话级出站规则路径，但当前版本未作为主要验证模式
 - 多手机并发、复杂投影抢占等场景未完整验证
 
 ### 其他限制
 
 - `carwith_projection` 应用当前只有 Store 安装和状态占位页，尚未实现完整连接控制页/导航调试页；
+- 仪表盘媒体卡片依赖 `cluster-render >= 0.11.4`；歌词是否出现取决于手机 CarWith/CarLife 是否推送歌词行，缺失时显示“暂无歌词”；
 - 中控显示依赖 OEM CarLife 显示桥接适配层，会通过 drop-in 修改 `carlife.service` 启动参数，详见风险说明；
 - 自动切换音频只适用于“单一已连接蓝牙手机 + 前排菜单只有单一蓝牙音源且无其他投影占用”的场景；
 - 目标车辆必须保留原厂 CarLife 运行环境，不能同时安装冲突的 CarLife 适配器。
@@ -117,10 +124,11 @@
 - MGU Store / `mgu-deploy >= 0.8.2`
 - `mgu-python >= 1.0.2`（实车验证为 1.0.4）
 - `mgu-uplink`（实车验证为 0.7.34，用于手机热点上行）
+- `cluster-render >= 0.11.4`（仪表盘媒体卡片依赖，MGU Store 自动安装）
 - 车机 Node.js `8.16.2`（ES2017）
 - 原厂 CarLife 文件处于 `P18_23w44.2-1-3` 基线
 - 原厂 `carlife.service` 用户为 UID `13005`，并存在 `/usr/lib/libschedconfig.so.1`
-- 不需要安装 Cockpit+；当前阶段不依赖 `cluster-render`，后续做仪表/HUD 自定义渲染时再引入
+- 不需要安装 Cockpit+；只需 `cluster-render` 服务即可绘制仪表盘媒体卡片
 
 ## 安装步骤
 
@@ -152,8 +160,8 @@ nft list table inet mgu_uplink | grep 65534 || echo "65534 cleaned"
    ```
 4. 选择 **Releases**；
 5. 刷新商店；
-6. 只点击 **CarWith Bridge** 的安装/更新即可：MGU Store/updater 会按 `requires` 自动先安装或更新 **CarWith Receiver** 以及 `mgu-python`/`mgu-deploy` 依赖，不需要手动先点 Receiver；
-7. 新增 `carwith-mediasource.service` 等 systemd 服务后，按 Store 提示重启一次车机。
+6. 只点击 **CarWith Bridge** 的安装/更新即可：MGU Store/updater 会按 `requires` 自动先安装或更新 **CarWith Receiver** 以及 `mgu-python`/`mgu-deploy`/`cluster-render` 依赖，不需要手动先点 Receiver；
+7. 新增 `carwith-mediasource.service`、`carwith-cluster.service` 等 systemd 服务后，按 Store 提示重启一次车机。
 
 #### 方式 B：U盘离线安装/更新（直接复制生成文件）
 
@@ -161,7 +169,7 @@ nft list table inet mgu_uplink | grep 65534 || echo "65534 cleaned"
 
 1. 构建/发布时自动生成 U盘目录（本地构建命令只生成文件，不安装到任何设备）：
    ```sh
-   python tools/build-release.py --out dist --tag v0.4.1 --repo HinSIU/carwith-mgu
+   python tools/build-release.py --out dist --tag v0.5.0 --repo HinSIU/carwith-mgu
    ```
    生成：
    ```text
@@ -171,13 +179,14 @@ nft list table inet mgu_uplink | grep 65534 || echo "65534 cleaned"
    ├── carwith_projection@<version>.tgz
    └── carwith-receiver@<version>.tgz
    ```
-   同时生成带版本号的压缩包 `dist/carwith-mgu-usb-<version>.zip`（当前为 `dist/carwith-mgu-usb-0.4.1.zip`）。
+   同时生成带版本号的压缩包 `dist/carwith-mgu-usb-<version>.zip`（当前为 `dist/carwith-mgu-usb-0.5.0.zip`）；如果构建时能获取到 `cluster-render` 依赖，U盘目录和压缩包还会包含 `mgu-repo/idrive-apps/`（`cluster-render@0.11.4.tgz`），离线安装时自动满足仪表盘卡片依赖。
    - `mgu-copy.json` 自动写入 `{"copyOf":"github:HinSIU/carwith-mgu"}`，与在线来源保持一致，因此之前通过在线来源安装的组件可以直接从 U盘更新；
    - `catalog.json` 中的 `artifact.url` 使用同目录相对文件名，产物大小和 sha256 与发布包一致；
    - U盘内目录名保持 `mgu-repo/carwith-mgu/` 不带版本号，避免升级后新旧目录并存；版本号只体现在发布压缩包文件名和内部 `catalog.json` 的组件版本中。
 2. 将 U盘插到电脑，把 `dist/usb/` 下的 `mgu-repo` 整个文件夹复制到 U盘根目录（或把 `dist/carwith-mgu-usb-<version>.zip` 解压到 U盘根目录），使 U盘包含：
    ```text
    <U盘>/mgu-repo/carwith-mgu/
+   <U盘>/mgu-repo/idrive-apps/   # 可选：cluster-render 依赖
    ```
    - 更新时用新生成的 `mgu-repo/carwith-mgu/` 覆盖旧文件夹即可；
    - 不要只替换 `catalog.json`，`.tgz` 产物必须一起更新。
@@ -202,7 +211,7 @@ nft list table inet mgu_uplink | grep 65534 || echo "65534 cleaned"
 cat /var/opt/mgu-uplink/uids.d/carwith-receiver
 # 应为 61010
 
-systemctl status carwith-netd carwith-navd carwith-transport carwith-mediasource carlife.service --no-pager
+systemctl status carwith-netd carwith-navd carwith-transport carwith-mediasource carwith-cluster carlife.service --no-pager
 ```
 
 ## 使用步骤
@@ -225,17 +234,12 @@ cat /run/mgu-uplink/status.json
 4. 稍等片刻，车机自动发现手机并发起 CarLife 会话；
 5. 中控屏幕应出现 CarWith 投屏画面。
 
-### 2b. WLAN Direct（实验性）
+### 2b. WLAN Direct（已暂停调试）
 
-默认配置为 `mode: "auto"`、`direct.enabled: true`、`direct.requireFactoryBridge: true`：
+`v0.5.0` 起默认配置改为 `mode: "phone_hotspot"`，WLAN Direct 暂停开发调试；代码和配置项保留，后续再恢复实车验证。
 
-- 如果手机已经在热点上广播 `CarlifeHost`，车机仍优先走手机热点模式；
-- 如果启动 12 秒后没有发现手机热点广播，车机尝试通过蓝牙 CarLife+ 服务发起 WLAN Direct 协商；
-- 可在 `/var/opt/carwith/config.json` 的 `direct.phone` 填入手机蓝牙地址以固定手机（格式 `AA:BB:CC:DD:EE:FF`）；
-- 只想使用手机热点时，将 `mode` 改为 `"phone_hotspot"` 或设置 `direct.enabled: false`，然后执行 `systemctl restart carwith-transport.service`；
-- 直连结果和错误码查看 `/run/carwith/transport.json` 的 `direct` 字段以及诊断包中的 `commands/p2p-status.txt`。
-
-> WLAN Direct 尚未实车验证，详见 [docs/v0.4.0-wlan-direct.md](docs/v0.4.0-wlan-direct.md)。
+- 如果旧配置仍是 `mode: "auto"` 且发现直连干扰，可将 `/var/opt/carwith/config.json` 的 `mode` 改为 `"phone_hotspot"` 或设置 `direct.enabled: false`，然后执行 `systemctl restart carwith-transport.service`；
+- 历史说明见 [docs/v0.4.0-wlan-direct.md](docs/v0.4.0-wlan-direct.md)。
 
 ### 3. 音频
 
@@ -243,7 +247,17 @@ cat /run/mgu-uplink/status.json
 - 通常等待约 5–10 秒即可有声音；
 - 如果自动切换没有触发，可在车机媒体菜单中手动切换到手机蓝牙音频。
 
-### 4. 高德导航
+### 4. 仪表盘中央媒体卡片
+
+播放音乐/导航语音时，车机仪表盘中央区域（`map` target，1088x480）会显示媒体卡片：
+
+- 音乐封面、歌名、歌手/专辑；
+- 两行歌词（上一行淡色、当前行高亮；手机未推送歌词时显示“暂无歌词”）；
+- 播放进度条。
+
+数据由 `carwith-transport` 写入 `/run/carwith/media.json` 和 `/run/carwith/media-cover.bin`，`carwith-cluster.service` 通过 `cluster-render` 绘制；媒体不活跃时自动隐藏并释放中央区域。
+
+### 5. 高德导航
 
 在 CarWith 投屏中打开高德地图并开始导航。当前版本会：
 
@@ -257,7 +271,7 @@ cat /run/mgu-uplink/status.json
 /run/carwith/nav.json
 ```
 
-> 注意：当前版本还没有独立实现仪表盘/HUD 的 Cockpit+ 风格渲染或全屏地图投屏。
+> 注意：当前版本已实现仪表盘中央媒体卡片，但 HUD 独立渲染、Cockpit+ 风格全屏地图投屏尚未实现。
 
 ### 5. 断开与卸载/回滚
 
@@ -269,19 +283,21 @@ cat /run/mgu-uplink/status.json
 
 ## 风险告知
 
-`v0.4.x` 包含原厂 CarLife 显示/音频适配层和实验性 WLAN Direct：
+`v0.5.x` 包含原厂 CarLife 显示/音频适配层和仪表盘媒体卡片：
 
 - 安装/激活时会校验原厂 CarLife 文件指纹、写入独立的 systemd drop-in `99-carwith-display.conf`、重启原厂 `carlife.service`；
-- `auto`/`direct` 模式下，车机可能主动向已配对手机的 CarLife+ 蓝牙服务发起连接请求，手机端可能出现 CarWith 连接/投屏界面；
-- WLAN Direct 使用原厂 `wlan_bridge` / P2P group 时会临时改变 P2P 组状态并安装一条 `owner_carlife_*` 临时 `nft` 规则，会话结束或辅助脚本退出时清理；
+- 仪表盘媒体卡片依赖 `cluster-render >= 0.11.4`，占用 `map` target（slot 0x100），媒体活跃时会接管原厂仪表中央地图区域，媒体不活跃/会话结束后释放；
+- 媒体卡片内容来自手机 CarWith/CarLife 推送，可能出现延迟、缺失或与车机蓝牙媒体源不一致；
+- 若旧配置仍是 `mode: "auto"`，车机可能尝试 WLAN Direct 蓝牙连接；默认已改为 `phone_hotspot`，也可手动设置 `mode: "phone_hotspot"` 或 `direct.enabled: false`；
 - 适配层异常可能影响原厂 CarLife 的显示、音频或启动；
 - 安装/回滚期间原厂 CarLife 界面会短暂中断；
 - 自动切换蓝牙音源会改变车机当前媒体源（仅在满足单一蓝牙手机/单一音源且无其他投影占用时执行）；
-- 诊断包可能包含路名、设备地址、蓝牙地址等隐私信息，调试结束后请删除。
+- 诊断包可能包含路名、设备地址、蓝牙地址、媒体元数据和封面等隐私信息，调试结束后请删除。
 
 完整风险与回滚步骤见：
 - [docs/v0.3.0-display-adapter.md](docs/v0.3.0-display-adapter.md)
 - [docs/v0.4.0-wlan-direct.md](docs/v0.4.0-wlan-direct.md)
+- [docs/v0.5.0-cluster-media.md](docs/v0.5.0-cluster-media.md)
 
 ## 诊断包导出
 
@@ -299,11 +315,11 @@ cat /run/mgu-uplink/status.json
 
 诊断包包含：
 
-- `systemctl` 状态和 journal 日志（carwith-netd / navd / transport / mediasource / carlife.service）
+- `systemctl` 状态和 journal 日志（carwith-netd / navd / transport / mediasource / cluster / carlife.service）
 - `ip` 地址/路由/邻居/规则、`ip -d link`、`wlan_bridge` bridge port、`/tmp/spp` 端点、nftables 规则
 - `p2p-status`：只读读取 wpa_supplicant 接口、P2P role/group/peers、bridge port
 - `wpa-bus` / `bluetooth-bus`：wpa_supplicant 与原厂 connectivity D-Bus 服务列表
-- `/run/carwith/` 下的 `status.json`、`transport.json`、`nav.json`、发现快照
+- `/run/carwith/` 下的 `status.json`、`transport.json`、`nav.json`、`media.json`、`media-cover.bin`、发现快照
 - 显示桥接 `trace.log`、`display-state.json`、`carlife.service` drop-in
 - 控制帧抓包 `captures/transport-latest.ndjson`
 - 配置和 UID 文件
@@ -318,12 +334,13 @@ carwith-mgu/
 │   ├── receiver-tool/
 │   │   ├── component.json
 │   │   ├── install.js
-│   │   ├── units/                 # netd / navd / transport / mediasource
+│   │   ├── units/                 # netd / navd / transport / mediasource / cluster
 │   │   ├── payload/
 │   │   │   ├── common/            # CarLife 帧/Protobuf
 │   │   │   ├── netd/              # 状态机、配置、防火墙、发现
 │   │   │   ├── navd/              # NavState 与 navd 服务
-│   │   │   ├── transport/         # 发现、WLAN Direct 调度、CarLife 会话、显示桥接客户端
+│   │   │   ├── transport/         # 发现、WLAN Direct 调度、CarLife 会话、媒体/歌词解析、显示桥接客户端
+│   │   │   ├── cluster/           # 仪表盘媒体卡片、cluster-render 客户端、字体图集、封面解码
 │   │   │   ├── direct/            # P18 蓝牙/wpa_supplicant 直连辅助脚本与只读探针
 │   │   │   ├── display/           # OEM CarLife 显示桥接适配层
 │   │   │   ├── mediasource/       # 自动蓝牙媒体源选择
@@ -350,25 +367,25 @@ python tools/run-checks.py
 会执行：
 
 - Python compileall
-- Python unittest（当前 52+ 测试）
-- Node 测试（媒体源选择测试）
+- Python unittest（当前 57+ 测试）
+- Node 测试（媒体源选择、仪表盘媒体卡片渲染）
 - JSON 校验
 - JS 语法检查
 
 生成发布包：
 
 ```sh
-python tools/build-release.py --out dist --tag v0.4.1 --repo HinSIU/carwith-mgu
+python tools/build-release.py --out dist --tag v0.5.0 --repo HinSIU/carwith-mgu
 ```
 
 产物：
 
 ```text
 dist/
-├── carwith-receiver@0.4.1.tgz
-├── carwith_projection@0.4.1.tgz
+├── carwith-receiver@0.5.0.tgz
+├── carwith_projection@0.5.0.tgz
 ├── catalog.json
-├── carwith-mgu-usb-0.4.1.zip        # 解压到 U盘根目录即可离线安装/更新
+├── carwith-mgu-usb-0.5.0.zip        # 解压到 U盘根目录即可离线安装/更新
 ├── usb/mgu-repo/carwith-mgu/        # 直接复制到 U盘根目录的 mgu-repo
 └── receiver-fixture/
 ```
@@ -376,27 +393,26 @@ dist/
 推送 `v*.*.*` tag 时，GitHub Actions 会自动运行检查、构建并发布版本 Release 以及 `catalog` Release（Release 同时附带带版本号的 `carwith-mgu-usb-<version>.zip`）：
 
 ```sh
-git tag v0.4.1
-git push origin v0.4.1
+git tag v0.5.0
+git push origin v0.5.0
 ```
 
 > 每次发布新版本都必须同步更新 `CHANGELOG.md` 和 Release 说明，明确记录改动内容。
 
 ## 后续计划
 
-1. **WLAN Direct / Wi-Fi Direct 实车验证与完善**
-   - 验证蓝牙 RFCOMM 协商、原厂 `wlan_bridge` / 临时 P2P group、DHCP 和会话级 nftables 出站规则
-   - 固化 `0x10030` / `0x10026` 导航字段映射
-2. **仪表盘 / HUD 独立渲染**
-   - 基于 `0x10030` 导航数据接入 `cluster-render`
-   - 仪表转向卡片、ETA、车道、路名
+1. **仪表盘媒体卡片实车验证与完善**
+   - 验证 CarWith/CarLife 是否推送歌词行，完善封面/歌词/字体显示
+   - 增加布局/目标适配（中央 `map` / 全屏 `panel`）
+2. **HUD 与导航重绘**
+   - 基于 `0x10030` 导航数据在 MGU 侧重绘转向卡片、ETA、车道、路名
    - HUD 矢量导航与中文路名
    - 与 Cockpit+ / Maps on cluster 的冲突让出
-3. **全屏地图/视频路径**
-   - CarWith 地图视频裁剪与中控/仪表地图槽接入
+3. **WLAN Direct（暂停，后续恢复）**
+   - 待手机热点模式稳定后再恢复调试与实车验证
 4. **应用界面完善**
    - 连接控制、手机选择、导航调试页、抓包开关
 
 ## 许可与来源声明
 
-项目整体采用 **GPL-3.0-only**。显示适配层源码/预编译 `.so`、媒体源选择逻辑、SOME/IP 配置以及 P18 蓝牙/wpa_supplicant 直连辅助脚本参考/复用自 GPL-3.0-only 的 `JackieZ123430/mgu-carlife-plus`；OAP 平台接口元数据参考 `idrive7-apps`。详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)、[packages/receiver-tool/display/NOTICE.md](packages/receiver-tool/display/NOTICE.md) 和 [packages/receiver-tool/direct_source_notice.md](packages/receiver-tool/direct_source_notice.md)。
+项目整体采用 **GPL-3.0-only**。显示适配层源码/预编译 `.so`、媒体源选择逻辑、SOME/IP 配置以及 P18 蓝牙/wpa_supplicant 直连辅助脚本参考/复用自 GPL-3.0-only 的 `JackieZ123430/mgu-carlife-plus`；OAP 平台接口元数据参考 `idrive7-apps`；仪表盘媒体卡片复用 MPL-2.0 的 cluster-render JS 客户端、Apache-2.0 的 jpeg-js 解码器，并使用 SIL OFL 1.1 的 Noto Sans CJK 字体图集。详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)、[packages/receiver-tool/display/NOTICE.md](packages/receiver-tool/display/NOTICE.md)、[packages/receiver-tool/direct_source_notice.md](packages/receiver-tool/direct_source_notice.md) 以及 `packages/receiver-tool/payload/cluster/` 下的许可文件。

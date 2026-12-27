@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "mode": "auto",
+  "mode": "phone_hotspot",
   "direct": {
     "enabled": true,
     "controlInterface": "auto",

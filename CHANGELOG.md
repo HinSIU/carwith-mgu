@@ -2,6 +2,15 @@
 
 本项目每次发布新版本都必须更新本文件和 GitHub Release 说明，写清改动内容、适用范围和已知限制。
 
+## 0.5.0 · 仪表盘中央媒体卡片与需求方向调整
+
+- 需求方向调整：暂停 WLAN Direct 开发调试，默认网络模式改为 `phone_hotspot`（手机热点上行）；不再把 CarLife 视频流直接投到仪表盘/HUD，改为 MGU 端采集数据并重绘。
+- 新增 `MediaTracker`：解析 CarWith `0x10035` 媒体信息（封面/歌名/歌手/专辑/时长）和 `0x10036` 播放进度；兼容 CarLife+ 8.8.5 额外 `0x10035` 歌词行（`<专辑>-<歌手>` / `<歌名>-<歌手>` 拼接）与 8.9.1+ `0x10036` field 2 歌词。
+- `carwith-transport` 将媒体状态写入 `/run/carwith/media.json` 和 `/run/carwith/media-cover.bin`，诊断包包含媒体状态与封面。
+- 新增 `carwith-cluster.service`：通过 `cluster-render` 在仪表盘中央 `map` target（1088x480）绘制媒体卡片：音乐封面、歌名/歌手/专辑、两行歌词和播放进度条；媒体不活跃时隐藏图层。
+- 接收器新增 `cluster-render >= 0.11.4` 依赖；内置 Noto Sans CJK 字体图集（OFL 1.1）及许可说明。
+- 新增 `docs/v0.5.0-cluster-media.md`；U盘离线包：`carwith-mgu-usb-0.5.0.zip`。
+
 ## 0.4.1 · 断连自动清理与看门狗修复
 
 - 修复手机实际断连（Wi-Fi 丢失/无 TCP FIN）后会话不结束、车机仍显示连接 CarWith 的问题。

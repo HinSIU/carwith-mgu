@@ -1,15 +1,16 @@
 {
   "id": "carwith-receiver",
   "kind": "tool",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "title": "CarWith Receiver",
-  "description": "CarWith wireless receiver with WLAN Direct handoff, discovery and navigation state service",
+  "description": "CarWith wireless receiver with cluster media card, discovery, navigation and media state services",
   "mguHmi": [
     "ID7"
   ],
   "requires": {
     "mgu-python": "1.0.2",
-    "mgu-deploy": "0.8.2"
+    "mgu-deploy": "0.8.2",
+    "cluster-render": "0.11.4"
   },
   "internet": true,
   "uids": [
@@ -28,6 +29,9 @@
     },
     {
       "name": "carwith-mediasource.service"
+    },
+    {
+      "name": "carwith-cluster.service"
     }
   ],
   "enable": [
@@ -46,19 +50,25 @@
     {
       "unit": "carwith-mediasource.service",
       "target": "multi-user.target"
+    },
+    {
+      "unit": "carwith-cluster.service",
+      "target": "multi-user.target"
     }
   ],
   "recmgr": [
     "carwith-netd",
     "carwith-navd",
     "carwith-transport",
-    "carwith-mediasource"
+    "carwith-mediasource",
+    "carwith-cluster"
   ],
   "restart": [
     "carwith-netd.service",
     "carwith-navd.service",
     "carwith-transport.service",
-    "carwith-mediasource.service"
+    "carwith-mediasource.service",
+    "carwith-cluster.service"
   ],
   "activate": [
     "node",

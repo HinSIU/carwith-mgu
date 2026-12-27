@@ -18,6 +18,16 @@ the source tree of `mgu-carlife-plus`, `idrive-apps` or `idrive7-cockpit-plus`.
   helpers `payload/direct/p18_bluetooth.py`, `payload/direct/carlife_wpa_dbus.py`
   and `payload/direct/carlife_direct.py` are adapted from the same project;
   see `packages/receiver-tool/direct_source_notice.md`.
+- **robertnisipeanu/idrive-apps** (MPL-2.0 for `cluster_render_client.js`;
+  GPL-3.0-or-later for the cluster-render service): `payload/cluster/cluster_render_client.js`
+  is copied unmodified from the idrive-apps cluster-render JS client; see
+  `payload/cluster/LICENSE-MPL-2.0.txt`.
+- **notmasteryet/jpeg-js** (Apache-2.0): `payload/cluster/jpeg_decoder.js` is the
+  pure-JavaScript JPEG decoder from jpeg-js (with the thumbnail option used by
+  the head-unit ecosystem); see `payload/cluster/LICENSE-Apache-2.0.txt`.
+- **Noto Sans CJK / Source Han Sans** (SIL Open Font License 1.1): the R8 glyph
+  atlas `payload/cluster/font-atlas.bin.gz` and `font-meta.json` are generated
+  from the OFL font; see `payload/cluster/LICENSE-NotoSansCJK.txt`.
 - **robertnisipeanu/idrive-apps** (MPL-2.0 for `cluster_render_client.js` and
   related protocol documentation): reference for the `cluster-render` service
   protocol and MGU packaging patterns. The MPL-2.0 client file is not included

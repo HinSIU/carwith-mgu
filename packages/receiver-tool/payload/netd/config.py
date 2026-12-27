@@ -14,7 +14,7 @@ PHONE_CONFIG_RE = re.compile(r"^(?:(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2})?$")
 
 DEFAULT_CONFIG = {
     "version": 1,
-    "mode": "auto",
+    "mode": "phone_hotspot",
     "direct": {
         "enabled": True,
         "controlInterface": "auto",

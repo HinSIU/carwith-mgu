@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import shutil
 import tarfile
+import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,6 +19,22 @@ APP_ID = "carwith_projection"
 DEFAULT_REPO = "HinSIU/carwith-mgu"
 TEXT_SUFFIXES = (".js", ".py", ".json", ".md", ".xml", ".service", ".conf", ".txt")
 TEXT_NAMES = ("LICENSE", "THIRD_PARTY_NOTICES.md")
+CLUSTER_RENDER = {
+    "id": "cluster-render",
+    "kind": "tool",
+    "title": "Cluster renderer",
+    "description": "Draws every app's layers on the instrument cluster and the HUD, sharing the display slots and one upload budget",
+    "version": "0.11.4",
+    "requires": {"mgu-deploy": "0.4.0"},
+    "mguHmi": ["ID7", "ID8"],
+    "uninstallable": True,
+    "artifact": {
+        "name": "cluster-render@0.11.4.tgz",
+        "size": 1207605,
+        "sha256": "8be89a9ee68ce7ec112682dab0ce2c19f244dc8beb68ccb28bfebfe185880269",
+        "url": "https://github.com/robertnisipeanu/idrive-apps/releases/download/cluster-render%400.11.4/cluster-render%400.11.4.tgz",
+    },
+}
 
 
 def sha(data):
@@ -94,15 +111,70 @@ def write_usb_repo(out_dir, repo, folder_name, version, artifact_name, artifact_
     }
     (usb_repo / "catalog.json").write_bytes(encode(usb_catalog))
     (usb_repo / "mgu-copy.json").write_bytes(encode({"copyOf": "github:" + repo}))
-    zip_path = out_dir / (folder_name + "-usb-" + version + ".zip")
+    write_usb_cluster_render(out_dir)
+    zip_path = write_usb_zip(out_dir, usb_root, folder_name, folder_name + "-usb-" + version + ".zip")
+    return usb_root, usb_repo, zip_path
+
+
+def cluster_render_bytes(out_dir):
+    artifact = CLUSTER_RENDER["artifact"]
+    cache_dir = ROOT / ".cache"
+    cache = cache_dir / artifact["name"]
+    if cache.is_file():
+        data = cache.read_bytes()
+        if len(data) == artifact["size"] and sha(data) == artifact["sha256"]:
+            return data
+    try:
+        request = urllib.request.Request(artifact["url"], headers={"User-Agent": "carwith-mgu-build"})
+        with urllib.request.urlopen(request, timeout=60) as response:
+            data = response.read()
+    except Exception as exc:
+        print("warning: cluster-render USB dependency not downloaded: " + str(exc))
+        return None
+    if len(data) != artifact["size"] or sha(data) != artifact["sha256"]:
+        print("warning: cluster-render artifact checksum mismatch; USB dependency omitted")
+        return None
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cache.write_bytes(data)
+    return data
+
+
+def write_usb_cluster_render(out_dir):
+    data = cluster_render_bytes(out_dir)
+    if data is None:
+        return None
+    usb_root = out_dir / "usb"
+    usb_repo = usb_root / "mgu-repo" / "idrive-apps"
+    if usb_repo.exists():
+        shutil.rmtree(usb_repo)
+    usb_repo.mkdir(parents=True)
+    artifact = CLUSTER_RENDER["artifact"]
+    (usb_repo / artifact["name"]).write_bytes(data)
+    entry = copy.deepcopy(CLUSTER_RENDER)
+    entry["artifact"] = {
+        "name": artifact["name"],
+        "size": len(data),
+        "sha256": sha(data),
+        "url": artifact["name"],
+    }
+    (usb_repo / "catalog.json").write_bytes(encode({"schema": 2, "components": [entry]}))
+    (usb_repo / "mgu-copy.json").write_bytes(encode({"copyOf": "github:robertnisipeanu/idrive-apps"}))
+    return usb_repo
+
+
+def write_usb_zip(out_dir, usb_root, folder_name, zip_name):
+    zip_path = out_dir / zip_name
     with zipfile.ZipFile(str(zip_path), "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for name in sorted(list(files) + ["catalog.json", "mgu-copy.json"]):
-            data = (usb_repo / name).read_bytes()
-            info = zipfile.ZipInfo("mgu-repo/" + folder_name + "/" + name, (2020, 1, 1, 0, 0, 0))
+        for path in sorted(usb_root.rglob("*")):
+            if not path.is_file():
+                continue
+            arcname = path.relative_to(usb_root).as_posix()
+            data = path.read_bytes()
+            info = zipfile.ZipInfo(arcname, (2020, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
             archive.writestr(info, data)
-    return usb_root, usb_repo, zip_path
+    return zip_path
 
 
 def load_app_builder():
@@ -270,6 +342,7 @@ def build(out_dir, tag, repo):
             "root": str(usb_root),
             "repo": str(usb_repo),
             "zip": {"name": usb_zip.name, "size": len(zip_bytes), "sha256": sha(zip_bytes)},
+            "clusterRender": (usb_root / "mgu-repo" / "idrive-apps" / CLUSTER_RENDER["artifact"]["name"]).is_file(),
         },
         "stage": str(stage),
     }))

@@ -21,6 +21,7 @@ from common.carlife_protocol import (  # noqa: E402
     encode_frame,
 )
 from navd.nav_state import decode_module_states  # noqa: E402
+from transport.media_state import MediaTracker  # noqa: E402
 from transport.display_bridge import (  # noqa: E402
     MUSIC_INIT,
     MUSIC_PCM,
@@ -186,6 +187,7 @@ class CarLifeSession:
         self._started_at = None
         self._connected_at = None
         self._last_video_at = None
+        self.media = MediaTracker()
 
     def _emit(self, event):
         try:
@@ -320,11 +322,20 @@ class CarLifeSession:
         if record is not None:
             self.bridge.send_projection(service, record)
 
+    def _handle_media(self, service, payload):
+        for event in self.media.observe(service, payload, int(time.time() * 1000)):
+            cover = event.pop("coverBytes", None)
+            if cover is not None:
+                event["coverHex"] = cover.hex()
+            self._emit(event)
+
     def _handle_control(self, frame):
         service = frame.service
         payload = frame.payload
         if service in (0x10026, 0x10030, 0x10035, 0x10036):
             self._handle_projection(service, payload)
+        if service in (0x10035, 0x10036):
+            self._handle_media(service, payload)
         if service == 0x10002:
             if len(payload) >= 2 and payload[0] == 8 and payload[1] == 1:
                 self._version_matched = True
