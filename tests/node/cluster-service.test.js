@@ -1,0 +1,202 @@
+'use strict';
+
+// Drives cluster_media.js against a fake cluster-render socket to verify the
+// layer protocol: map/panel targets, image sizes, page cycling, animation
+// throttling and hiding when media becomes inactive.
+
+const assert = require('assert');
+const cp = require('child_process');
+const fs = require('fs');
+const net = require('net');
+const os = require('os');
+const path = require('path');
+
+const MEDIA_SCRIPT = path.join(__dirname, '..', '..', 'packages', 'receiver-tool', 'payload', 'cluster', 'cluster_media.js');
+
+function frameJson(obj) {
+    const body = Buffer.from(JSON.stringify(obj), 'utf8');
+    const out = Buffer.alloc(5 + body.length);
+    out.writeUInt32LE(body.length + 1, 0);
+    out[4] = 0x4a;
+    body.copy(out, 5);
+    return out;
+}
+
+function waitFor(fn, timeoutMs, label) {
+    const started = Date.now();
+    return new Promise((resolve, reject) => {
+        (function poll() {
+            let ok = false;
+            try { ok = !!fn(); } catch (e) { reject(e); return; }
+            if (ok) { resolve(); return; }
+            if (Date.now() - started > timeoutMs) { reject(new Error('timeout waiting for ' + label)); return; }
+            setTimeout(poll, 30);
+        })();
+    });
+}
+
+function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
+
+async function main() {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'carwith-cluster-'));
+    const socketPath = process.platform === 'win32'
+        ? '\\\\.\\pipe\\carwith-cluster-test-' + process.pid + '-' + Date.now()
+        : path.join(tmp, 'render.sock');
+    const mediaPath = path.join(tmp, 'media.json');
+    const coverPath = path.join(tmp, 'media-cover.bin');
+    const weatherPath = path.join(tmp, 'weather.json');
+    const vehiclePath = path.join(tmp, 'vehicle.json');
+
+    fs.writeFileSync(mediaPath, JSON.stringify({
+        active: true, title: '晴天', artist: '周杰伦', album: '叶惠美',
+        lyrics: ['看到了太阳的方向', '乘着风一直往前'],
+        durationMs: 240000, positionMs: 96000,
+    }));
+    fs.writeFileSync(weatherPath, JSON.stringify({ enabled: true, text: '多云', icon: 'partly' }));
+    fs.writeFileSync(vehiclePath, JSON.stringify({
+        tpms: {
+            FL: { pressureBar: 2.4, tempC: 32 }, FR: { pressureBar: 2.4, tempC: 33 },
+            RL: { pressureBar: 2.5, tempC: 31 }, RR: { pressureBar: 2.5, tempC: 32 },
+        },
+        v12: 12.4, soc12: 64, oilTempC: 92, gearboxOilC: 78,
+        instFuelL100: 7.8, avgFuelL100: 8.6, powerKw: 135, torqueNm: 320,
+    }));
+
+    const layers = new Map();
+    const visible = new Map();
+    const frameCounts = new Map();
+    const frameBytes = new Map();
+    const setOps = [];
+    let stderr = '';
+    let badFrame = null;
+    let server = null;
+    let child = null;
+
+    try {
+        server = net.createServer((sock) => {
+            let inbuf = Buffer.alloc(0);
+            sock.on('data', (chunk) => {
+                inbuf = Buffer.concat([inbuf, chunk]);
+                let off = 0;
+                while (inbuf.length - off >= 5) {
+                    const len = inbuf.readUInt32LE(off);
+                    if (inbuf.length - off < 4 + len) break;
+                    const type = inbuf[off + 4];
+                    const body = inbuf.slice(off + 5, off + 4 + len);
+                    off += 4 + len;
+                    if (type === 0x4a) {
+                        let msg;
+                        try { msg = JSON.parse(body.toString('utf8')); } catch (e) { badFrame = 'invalid json: ' + e.message; continue; }
+                        if (msg.op === 'hello') {
+                            sock.write(frameJson({ ev: 'hello', backend: 'test', targets: 'map panel', text: 1 }));
+                        } else if (msg.op === 'layer') {
+                            layers.set(msg.ref, msg);
+                            visible.set(msg.ref, msg.visible === 1);
+                        } else if (msg.op === 'set') {
+                            setOps.push(msg);
+                            if (msg.visible !== undefined) visible.set(msg.ref, msg.visible === 1);
+                        }
+                    } else if (type === 0x46) {
+                        const ref = body.readUInt32LE(0);
+                        const rects = body.readUInt16LE(12);
+                        const head = 14 + rects * 8;
+                        const pixels = body.length - head;
+                        const layer = layers.get(ref);
+                        frameCounts.set(ref, (frameCounts.get(ref) || 0) + 1);
+                        frameBytes.set(ref, pixels);
+                        if (!layer) { badFrame = 'frame for unknown layer ' + ref; continue; }
+                        const expected = layer.iw * layer.ih * 4;
+                        if (pixels !== expected) badFrame = 'frame size ' + pixels + ' != ' + expected + ' for layer ' + ref;
+                    }
+                }
+                inbuf = inbuf.slice(off);
+            });
+            sock.on('error', () => {});
+        });
+        await new Promise((resolve, reject) => {
+            server.once('error', reject);
+            server.listen(socketPath, resolve);
+        });
+
+        child = cp.spawn(process.execPath, [
+            MEDIA_SCRIPT,
+            '--media', mediaPath, '--cover', coverPath, '--socket', socketPath,
+            '--weather', weatherPath, '--vehicle', vehiclePath,
+            '--target', 'map', '--bc-cycle-sec', '1', '--no-weather-fetch',
+        ], { stdio: ['ignore', 'ignore', 'pipe'] });
+        child.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
+
+        await waitFor(() => layers.size >= 6 && Array.from(layers.keys()).every((r) => frameCounts.get(r) >= 1), 8000, 'all six layers with initial frames');
+        assert.strictEqual(badFrame, null, String(badFrame));
+
+        const byTarget = (target) => Array.from(layers.values()).filter((l) => l.target === target);
+        const mapLayers = byTarget('map');
+        const panelLayers = byTarget('panel');
+        assert.strictEqual(mapLayers.length, 4, 'map target: base + halo + eq + knob');
+        assert.strictEqual(panelLayers.length, 2, 'panel target: top + bc');
+        assert.ok(mapLayers.some((l) => l.class === 'content' && l.contend === 1 && l.w === 1088 && l.h === 480));
+        assert.ok(mapLayers.some((l) => l.class === 'overlay' && l.x === 520 && l.y === 252 && l.w === 288 && l.h === 40));
+        assert.ok(mapLayers.some((l) => l.class === 'overlay' && l.x === 296 && l.y === 62 && l.w === 224 && l.h === 224));
+        assert.ok(mapLayers.some((l) => l.class === 'overlay' && l.x === 312 && l.y === 418 && l.w === 502 && l.h === 44));
+        const top = panelLayers.find((l) => l.x === 720 && l.y === 22);
+        const bc = panelLayers.find((l) => l.x === 1268 && l.y === 186);
+        assert.ok(top && top.w === 480 && top.h === 78, 'top date/weather layer');
+        assert.ok(bc && bc.w === 392 && bc.h === 338, 'BC layer');
+        for (const l of layers.values()) {
+            assert.ok(l.iw === l.w && l.ih === l.h, 'image buffer matches layer rect');
+            assert.ok((frameCounts.get(l.ref) || 0) >= 1, 'every layer gets pixels');
+            assert.ok(visible.get(l.ref) === true, 'every layer shown after ready');
+        }
+        // Map base is fully rendered; overlays are transparent outside their content.
+        const baseLayer = mapLayers.find((l) => l.class === 'content');
+        assert.strictEqual(frameBytes.get(baseLayer.ref), 1088 * 480 * 4);
+        const topFrameBefore = frameCounts.get(top.ref);
+        const bcFrameBefore = frameCounts.get(bc.ref);
+
+        // BC page 2 (starts at 1s) animates the BC layer about 4fps.
+        await waitFor(() => frameCounts.get(bc.ref) >= bcFrameBefore + 3, 5000, 'BC page 2 animation frames');
+        assert.ok(bcFrameBefore >= 1);
+        // Media animation overlays keep updating while active.
+        const eqLayer = mapLayers.find((l) => l.x === 520 && l.y === 252);
+        assert.ok(frameCounts.get(eqLayer.ref) >= 3, 'equalizer should animate');
+
+        // Updating weather refreshes the top panel layer.
+        fs.writeFileSync(weatherPath, JSON.stringify({ enabled: true, text: '晴', icon: 'sunny' }));
+        await waitFor(() => frameCounts.get(top.ref) > topFrameBefore, 4000, 'top layer refresh after weather update');
+
+        // Media inactive: all four map layers hide and stop animating.
+        await sleep(150);
+        fs.writeFileSync(mediaPath, JSON.stringify({ active: false, title: '晴天', lyrics: [] }));
+        await waitFor(() => mapLayers.every((l) => visible.get(l.ref) === false), 4000, 'map layers hidden when media inactive');
+        const afterHide = new Map(mapLayers.map((l) => [l.ref, frameCounts.get(l.ref) || 0]));
+        await sleep(500);
+        for (const l of mapLayers) {
+            assert.strictEqual(frameCounts.get(l.ref) || 0, afterHide.get(l.ref), 'hidden map layer must not receive animation frames');
+        }
+        // Panel layers remain visible while media is inactive.
+        assert.ok(visible.get(top.ref) === true);
+        assert.ok(visible.get(bc.ref) === true);
+
+        // Media becomes active again: all map layers return.
+        fs.writeFileSync(mediaPath, JSON.stringify({
+            active: true, title: '七里香', artist: '周杰伦', album: '七里香',
+            lyrics: ['窗外的麻雀', '在电线杆上多嘴'], durationMs: 299000, positionMs: 1000,
+        }));
+        await waitFor(() => mapLayers.every((l) => visible.get(l.ref) === true), 4000, 'map layers shown again');
+        await waitFor(() => frameCounts.get(eqLayer.ref) > (afterHide.get(eqLayer.ref) || 0) + 1, 3000, 'animation resumes');
+
+        assert.strictEqual(badFrame, null, String(badFrame));
+        assert.ok(setOps.some((m) => m.visible === 0), 'visibility hide messages were sent');
+        console.log('PASS: cluster service layers, BC page cycling, animation and media hide/show');
+    } catch (error) {
+        if (stderr) process.stderr.write(stderr);
+        throw error;
+    } finally {
+        if (child) { try { child.kill(); } catch (e) {} }
+        if (server) { try { server.close(); } catch (e) {} }
+        await sleep(80);
+        try { fs.rmSync ? fs.rmSync(tmp, { recursive: true, force: true }) : null; } catch (e) {}
+    }
+}
+
+main().catch((error) => { console.error(error && error.stack || error); process.exit(1); });

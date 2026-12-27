@@ -1,9 +1,9 @@
 {
   "id": "carwith-receiver",
   "kind": "tool",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "title": "CarWith Receiver",
-  "description": "CarWith wireless receiver with cluster media card, discovery, navigation and media state services",
+  "description": "CarWith wireless receiver with immersive cluster display, TPMS/BC widget, date/weather, discovery, navigation and media state services",
   "mguHmi": [
     "ID7"
   ],
@@ -23,6 +23,9 @@
     },
     {
       "name": "carwith-navd.service"
+    },
+    {
+      "name": "carwith-vehicle.service"
     },
     {
       "name": "carwith-transport.service"
@@ -54,6 +57,10 @@
     {
       "unit": "carwith-cluster.service",
       "target": "multi-user.target"
+    },
+    {
+      "unit": "carwith-vehicle.service",
+      "target": "multi-user.target"
     }
   ],
   "recmgr": [
@@ -61,14 +68,16 @@
     "carwith-navd",
     "carwith-transport",
     "carwith-mediasource",
-    "carwith-cluster"
+    "carwith-cluster",
+    "carwith-vehicle"
   ],
   "restart": [
     "carwith-netd.service",
     "carwith-navd.service",
     "carwith-transport.service",
     "carwith-mediasource.service",
-    "carwith-cluster.service"
+    "carwith-cluster.service",
+    "carwith-vehicle.service"
   ],
   "activate": [
     "node",

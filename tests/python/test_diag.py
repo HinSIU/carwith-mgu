@@ -34,6 +34,12 @@ class DiagCollectorTests(unittest.TestCase):
             arp = root / "proc/net/arp"
             arp.parent.mkdir(parents=True)
             arp.write_text("header\n", encoding="utf-8")
+            weather = root / "run/carwith/weather.json"
+            weather.write_text('{"enabled":true,"text":"sunny"}\n', encoding="utf-8")
+            vehicle = root / "run/carwith/vehicle.json"
+            vehicle.write_text('{"tpms":{"FL":{"pressureBar":2.4}}}\n', encoding="utf-8")
+            weather_cfg = root / "var/opt/carwith/weather.json"
+            weather_cfg.write_text('{"enabled":true,"latitude":31.2304}\n', encoding="utf-8")
             output = base / "out/carwith-diag-latest.tgz"
 
             collector = DiagCollector(
@@ -56,6 +62,9 @@ class DiagCollectorTests(unittest.TestCase):
                 self.assertIn("files/var/opt/carwith/config.json", names)
                 self.assertIn("files/run/carwith/status.json", names)
                 self.assertIn("files/run/carwith/discovery/phones-wlan1.json", names)
+                self.assertIn("files/run/carwith/weather.json", names)
+                self.assertIn("files/run/carwith/vehicle.json", names)
+                self.assertIn("files/var/opt/carwith/weather.json", names)
                 self.assertIn("files/var/opt/mgu-uplink/uids.d/carwith-receiver", names)
                 self.assertIn("files/proc/net/arp", names)
                 self.assertIn("commands/fake.txt", names)

@@ -1,0 +1,391 @@
+'use strict';
+
+/**
+ * CarWith vehicle data bridge (Node 8 / ES2017).
+ *
+ * Reads a small set of BMW SOME/IP signals (the same interfaces used by the
+ * iDrive 7 Cockpit+ project) through /usr/lib/someip.node and writes a compact
+ * snapshot to /run/carwith/vehicle.json for cluster_media.js.
+ *
+ * It is deliberately best-effort: if the SOME/IP native module, the OAP
+ * generator or an interface is unavailable, it logs and keeps the affected
+ * fields as null so the cluster shows "--" instead of failing.
+ */
+const cp = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+function parseArgs(argv) {
+    const out = {
+        out: '/run/carwith/vehicle.json',
+        runtimeDir: '/run/carwith',
+        configDir: '',
+        manifest: path.join(__dirname, 'vehicle_manifest.json'),
+        db: '/etc/oap/someip/someip-interfaces.json',
+        someipModule: process.env.CARWITH_SOMEIP_MODULE || '/usr/lib/someip.node',
+        intervalMs: 500,
+    };
+    for (let i = 0; i < argv.length; i++) {
+        const a = argv[i];
+        if (a === '--out' && i + 1 < argv.length) out.out = argv[++i];
+        else if (a === '--runtime-dir' && i + 1 < argv.length) out.runtimeDir = argv[++i];
+        else if (a === '--config-dir' && i + 1 < argv.length) out.configDir = argv[++i];
+        else if (a === '--manifest' && i + 1 < argv.length) out.manifest = argv[++i];
+        else if (a === '--db' && i + 1 < argv.length) out.db = argv[++i];
+        else if (a === '--someip-module' && i + 1 < argv.length) out.someipModule = argv[++i];
+        else if (a === '--interval-ms' && i + 1 < argv.length) out.intervalMs = Math.max(200, parseInt(argv[++i], 10) || 500);
+    }
+    if (!out.configDir) out.configDir = path.join(out.runtimeDir, 'someip');
+    return out;
+}
+
+function log(message) {
+    process.stderr.write('carwith-vehicle: ' + String(message) + '\n');
+}
+
+function mkdirp(dir) {
+    if (!dir || fs.existsSync(dir)) return;
+    mkdirp(path.dirname(dir));
+    try { fs.mkdirSync(dir); } catch (e) { if (!fs.existsSync(dir)) throw e; }
+}
+
+function num(v) {
+    return typeof v === 'number' && isFinite(v) ? v : null;
+}
+
+function writeJsonAtomic(file, data) {
+    const dir = path.dirname(file);
+    try { mkdirp(dir); } catch (e) {}
+    const tmp = file + '.' + process.pid + '.' + Date.now() + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(data) + '\n', 'utf8');
+    fs.renameSync(tmp, file);
+}
+
+function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+function state() {
+    return {
+        updatedAt: Date.now(),
+        someip: false,
+        error: '',
+        tpms: { FL: {}, FR: {}, RL: {}, RR: {} },
+        rawTpms: { p: {}, t: {}, target: {}, psiSeen: false },
+        units: {},
+        v12: null,
+        soc12: null,
+        oilTempC: null,
+        coolantTempC: null,
+        gearboxOilC: null,
+        rpm: null,
+        speedKmh: null,
+        torqueNm: null,
+        powerKw: null,
+        avgFuelL100: null,
+        instFuelL100: null,
+        fuelLh: null,
+        injVolumeRaw: null,
+    };
+}
+
+const ST = state();
+
+function recomputePower() {
+    if (num(ST.torqueNm) !== null && num(ST.rpm) !== null) {
+        const kw = ST.torqueNm * ST.rpm * Math.PI * 2 / 60 / 1000;
+        ST.powerKw = Math.round(kw * 10) / 10;
+    } else {
+        ST.powerKw = null;
+    }
+}
+
+function pressureToBar(raw) {
+    if (num(raw) === null || raw <= 0 || raw >= 65532) return null;
+    const v = raw * 0.1;
+    if (v >= 0.5 && v <= 6.5) return v;
+    if (v >= 7.0 && v < 65.0) { ST.rawTpms.psiSeen = true; return v / 14.5038; }
+    if (v >= 65.0 && v <= 600.0) return v / 100;
+    return null;
+}
+
+function tempToC(raw) {
+    if (num(raw) === null || raw >= 65532) return null;
+    const v = raw - 40;
+    const isF = ST.rawTpms.psiSeen;
+    const c = isF ? ((v - 32) * 5 / 9) : v;
+    return (c >= -45 && c <= 160) ? c : null;
+}
+
+function recomputeTpms() {
+    const corners = ['FL', 'FR', 'RL', 'RR'];
+    for (let i = 0; i < corners.length; i++) {
+        const c = corners[i];
+        const entry = ST.tpms[c] || (ST.tpms[c] = {});
+        if (ST.rawTpms.p[c] !== undefined) entry.pressureBar = pressureToBar(ST.rawTpms.p[c]);
+        if (ST.rawTpms.target[c] !== undefined) entry.targetBar = pressureToBar(ST.rawTpms.target[c]);
+        if (ST.rawTpms.t[c] !== undefined) entry.tempC = tempToC(ST.rawTpms.t[c]);
+    }
+}
+
+function updateTpms(kind, v) {
+    if (!v || typeof v !== 'object') return;
+    const map = [
+        ['FL', 'actualValuePressureTyreFLH', 'actualValueTemperatureTyreFLH', 'targetPressureTyreFLH'],
+        ['FR', 'actualValuePressureTyreFRH', 'actualValueTemperatureTyreFRH', 'targetPressureTyreFRH'],
+        ['RL', 'actualValuePressureTyreRLH', 'actualValueTemperatureTyreRLH', 'targetPressureTyreRLH'],
+        ['RR', 'actualValuePressureTyreRRH', 'actualValueTemperatureTyreRRH', 'targetPressureTyreRRH'],
+    ];
+    for (let i = 0; i < map.length; i++) {
+        const corner = map[i][0], pf = map[i][1], tf = map[i][2], tgf = map[i][3];
+        if (kind === 'pressure' && typeof v[pf] === 'number') ST.rawTpms.p[corner] = v[pf];
+        else if (kind === 'target' && typeof v[tgf] === 'number') ST.rawTpms.target[corner] = v[tgf];
+        else if (kind === 'temp' && typeof v[tf] === 'number') ST.rawTpms.t[corner] = v[tf];
+    }
+    recomputeTpms();
+}
+
+function decodeBattery2(v) {
+    if (v && typeof v === 'object') {
+        const s = v.conditionBatteryChargingCondition;
+        if (num(s) !== null && s >= 0 && s <= 100) return s;
+        if (Array.isArray(v.list) && v.list[0] && num(v.list[0].conditionBatteryChargingCondition) !== null) return v.list[0].conditionBatteryChargingCondition;
+    }
+    if (num(v) !== null && v >= 0 && v <= 100) return v;
+    return null;
+}
+
+function bcToL100(rawVal, unitVal) {
+    if (num(rawVal) === null || rawVal <= 0 || rawVal >= 6553) return null;
+    if (unitVal === 7) return null;
+    if (unitVal === 3) return 235.214583 / rawVal;
+    if (unitVal === 2) return 282.480936 / rawVal;
+    if (unitVal === 4) return 100 / rawVal;
+    const u = String(unitVal || '').toUpperCase();
+    if (/UNGUELTIG|UNBEFUELLT|INVALID/.test(u)) return null;
+    if (/MPG_?_?US/.test(u)) return 235.214583 / rawVal;
+    if (/MPG_?_?UK/.test(u)) return 282.480936 / rawVal;
+    if (/KM_?_?S_?_?L/.test(u)) return 100 / rawVal;
+    return rawVal;
+}
+
+function readExtra(file) {
+    try {
+        const j = JSON.parse(fs.readFileSync(file, 'utf8'));
+        if (!j || typeof j !== 'object') return;
+        if (num(j.v12) !== null) ST.v12 = j.v12;
+        if (num(j.instFuelL100) !== null) ST.instFuelL100 = j.instFuelL100;
+        if (num(j.fuelLh) !== null) ST.fuelLh = j.fuelLh;
+        if (num(j.avgFuelL100) !== null && ST.avgFuelL100 === null) ST.avgFuelL100 = j.avgFuelL100;
+        if (num(j.powerKw) !== null && ST.powerKw === null) ST.powerKw = j.powerKw;
+    } catch (e) { /* optional */ }
+}
+
+/* Serialized native calls (someip.node deadlocks when called inline). */
+const lanes = [[], []];
+let running = false;
+let urgentRun = 0;
+const URGENT_RUN = 4;
+function pump() {
+    if (running) return;
+    const setup = lanes[1].length > 0 && (!lanes[0].length || urgentRun >= URGENT_RUN);
+    const job = setup ? lanes[1].shift() : lanes[0].shift();
+    if (!job) return;
+    urgentRun = setup ? 0 : urgentRun + 1;
+    running = true;
+    setImmediate(() => {
+        let p;
+        try { p = Promise.resolve(job.fn()); } catch (e) { p = Promise.reject(e); }
+        p.then(job.resolve, job.reject).then(() => { running = false; pump(); });
+    });
+}
+function nativeTick(fn, urgent) {
+    return new Promise((resolve, reject) => {
+        lanes[urgent ? 0 : 1].push({ fn: fn, resolve: resolve, reject: reject });
+        pump();
+    });
+}
+
+function ensureConfigs(args) {
+    const dir = args.configDir;
+    const marker = path.join(dir, 'acl.json');
+    if (fs.existsSync(marker)) return true;
+    try { mkdirp(dir); } catch (e) {}
+    const gen = path.join(__dirname, 'someip_gen.js');
+    const res = cp.spawnSync(process.execPath, [gen, args.db, args.manifest, '61010', dir], {
+        encoding: 'utf8', timeout: 20000,
+    });
+    if (res.status !== 0) {
+        log('someip config generation failed: ' + ((res.stderr || res.stdout || '').trim() || ('exit ' + res.status)));
+        return false;
+    }
+    return fs.existsSync(marker);
+}
+
+function main() {
+    const args = parseArgs(process.argv.slice(2));
+    let someip = null;
+    try {
+        someip = require(args.someipModule);
+    } catch (e) {
+        ST.error = 'someip module unavailable: ' + (e && e.message || e);
+        log(ST.error);
+    }
+    let configsOk = false;
+    if (someip) {
+        configsOk = ensureConfigs(args);
+        if (!configsOk) ST.error = 'someip configs unavailable';
+    }
+
+    function loadConfig(iface) {
+        const file = path.join(args.configDir, iface.replace(/\./g, '_') + '.json');
+        return JSON.parse(fs.readFileSync(file, 'utf8'));
+    }
+
+    const timers = [];
+
+    function watch(iface, instance, handlers) {
+        if (!someip || !configsOk) return Promise.resolve(null);
+        let cfg;
+        try { cfg = loadConfig(iface); } catch (e) { log('no config ' + iface + ': ' + e.message); return Promise.resolve(null); }
+        return nativeTick(() => someip.buildProxy(cfg, String(instance)).then((px) => px.init().then(() => px)))
+            .then((px) => nativeTick(() => {
+                try { px.subscribeToAvailability((a) => { ST.someip = ST.someip || !!a; }); } catch (e) {}
+                const fields = Object.keys(handlers);
+                fields.forEach((f) => {
+                    try {
+                        px.subscribe({ name: f, onReceive: (v) => { try { handlers[f](v); } catch (e) { log(iface + '.' + f + ': ' + e.message); } } });
+                    } catch (e) { log('subscribe ' + iface + '.' + f + ': ' + e.message); }
+                    try {
+                        if (cfg.fields && cfg.fields[f] && cfg.fields[f].getter) {
+                            px.getValue(f, 3000).then((v) => { try { handlers[f](v); } catch (e) {} }).catch(() => {});
+                        }
+                    } catch (e) {}
+                });
+                return px;
+            }))
+            .then((px) => {
+                // TPMS is read-only (x_call): BMW's providers may never notify, so poll it.
+                if (px && iface === 'de.bmw.infotainment.vehicle.TPMS') {
+                    const timer = setInterval(() => {
+                        Object.keys(handlers).forEach((f) => {
+                            if (!(cfg.fields && cfg.fields[f] && cfg.fields[f].getter)) return;
+                            nativeTick(() => px.getValue(f, 3000))
+                                .then((v) => { try { handlers[f](v); } catch (e) {} })
+                                .catch(() => {});
+                        });
+                    }, 10000);
+                    timers.push(timer);
+                }
+                return px;
+            })
+            .catch((e) => { log('watch ' + iface + ': ' + (e && e.message || e)); return null; });
+    }
+
+    const watches = [];
+    if (someip && configsOk) {
+        watches.push(watch('de.bmw.infotainment.vehicle.TPMS', '1', {
+            statusTyrePressure: (v) => updateTpms('pressure', v),
+            statusTyreTemperature: (v) => updateTpms('temp', v),
+            statusTargetTyrePressure: (v) => updateTpms('target', v),
+        }));
+        watches.push(watch('de.bmw.infotainment.vehicle.CDS', '1', {
+            statusEngineSpeed2: (v) => {
+                const raw = v && v.actualValueRPMEngineCrankshaft;
+                if (num(raw) !== null && raw < 65535) { ST.rpm = raw * 0.25; recomputePower(); }
+            },
+            statusEngineTemperature: (v) => {
+                const cool = v && v.temperatureEngineDrive;
+                const oil = v && v.temperatureEngineOilDrive;
+                if (num(cool) !== null && cool !== 255) ST.coolantTempC = cool - 48;
+                if (num(oil) !== null && oil !== 255) ST.oilTempC = oil - 48;
+            },
+            statusBattery2: (v) => {
+                const s = decodeBattery2(v);
+                if (s !== null) ST.soc12 = s;
+            },
+        }));
+        watches.push(watch('de.bmw.infotainment.vehicle.CDS2', '1', {
+            statusInjectionVolume: (v) => {
+                if (v && num(v.injectionVolumeFuelEngine) !== null) ST.injVolumeRaw = v.injectionVolumeFuelEngine;
+                if (v && ST.oilTempC === null && num(v.oilTemperature) !== null && v.oilTemperature !== 255) ST.oilTempC = v.oilTemperature - 48;
+            },
+        }));
+        watches.push(watch('de.bmw.infotainment.vehicle.Vehicle2', '1', {
+            statusCarSpeed2: (v) => {
+                const raw = v && v.speedVehicleCentreOfGravity;
+                if (num(raw) !== null && raw < 65535) ST.speedKmh = raw * 0.015625;
+            },
+        }));
+        watches.push(watch('de.bmw.infotainment.drivingexcitement.FES', '1', {
+            statusActualValueTorque2: (v) => {
+                const raw = v && v.actualValueTorqueCrankshaft;
+                if (num(raw) !== null && raw < 4095) { ST.torqueNm = raw * 0.5 - 1023.5; recomputePower(); }
+            },
+            statusSwitchDriveDynamicSport2: (v) => {
+                if (v && num(v.displayBoostPressure) !== null) ST.boostBar = v.displayBoostPressure;
+            },
+        }));
+        watches.push(watch('de.bmw.infotainment.KombiIF', '1', {
+            statusBordcomputerAverage: (v) => {
+                if (!v || typeof v !== 'object') return;
+                const c1 = v.consumptionAverage1BC1;
+                const c2 = v.consumptionAverage2BC2;
+                const raw = (num(c1) !== null && c1 > 0 && c1 < 4090) ? c1 : ((num(c2) !== null && c2 > 0 && c2 < 4090) ? c2 : null);
+                if (raw === null) return;
+                const l100 = bcToL100(raw * 0.1, v.statusUnitOfMeasurementConsumptionBC);
+                if (num(l100) !== null && l100 > 0 && l100 <= 99.9) ST.avgFuelL100 = Math.round(l100 * 10) / 10;
+            },
+        }));
+        watches.push(watch('de.bmw.infrastructure.analytics.BasicDataSet', '1', {
+            basicDataSet: (v) => {
+                if (!v || typeof v !== 'object') return;
+                const raw = v.valueTemperatureTransmissionOil;
+                if (num(raw) !== null && raw !== 255) {
+                    const c = raw - 48;
+                    if (c >= -40 && c <= 180) ST.gearboxOilC = c;
+                }
+            },
+        }));
+        watches.push(watch('de.bmw.infotainment.vehicle.Vehicle', '1', {
+            statusNewCurrentUnitsStatusExt: (v) => { ST.units.ext = v || null; },
+        }));
+        watches.push(watch('de.bmw.infrastructure.EnvironmentalInformation', '1', {
+            UnitBN2020: (v) => { ST.units.bn = v || null; },
+        }));
+    }
+
+    Promise.all(watches).then(() => {
+        log('someip ' + (someip ? 'loaded' : 'missing') + ', configs ' + (configsOk ? 'ok' : 'unavailable') + ', active interfaces: ' + watches.length);
+    }).catch(() => {});
+
+    const timer = setInterval(() => {
+        readExtra(path.join(args.runtimeDir, 'vehicle-extra.json'));
+        recomputePower();
+        ST.updatedAt = Date.now();
+        ST.error = ST.error || '';
+        try { writeJsonAtomic(args.out, ST); } catch (e) { log('write failed: ' + e.message); }
+    }, args.intervalMs);
+
+    function stop() {
+        clearInterval(timer);
+        timers.forEach((t) => clearInterval(t));
+        process.exit(0);
+    }
+    process.once('SIGTERM', stop);
+    process.once('SIGINT', stop);
+    ST.updatedAt = Date.now();
+    try { writeJsonAtomic(args.out, ST); } catch (e) {}
+}
+
+if (require.main === module) main();
+
+module.exports = {
+    pressureToBar: pressureToBar,
+    tempToC: tempToC,
+    bcToL100: bcToL100,
+    decodeBattery2: decodeBattery2,
+    recomputeTpms: recomputeTpms,
+    updateTpms: updateTpms,
+    recomputePower: recomputePower,
+    readExtra: readExtra,
+    state: ST,
+};

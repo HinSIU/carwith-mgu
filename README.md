@@ -2,14 +2,16 @@
 
 独立实现的 BMW MGU / iDrive 7 CarWith 无线接收与导航桥接项目。项目采用 GPL-3.0-only，不修改原 `mgu-carlife-plus` 的源码树，不修改原厂固件或原厂二进制文件。
 
-当前最新版本：`v0.5.0`
+当前最新版本：`v0.6.0`
 
-- Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.5.0>
+- Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.6.0>
 - MGU Store 目录：<https://github.com/HinSIU/carwith-mgu/releases/tag/catalog>
 - 回滚与显示适配层风险说明：[docs/v0.3.0-display-adapter.md](docs/v0.3.0-display-adapter.md)
 - WLAN Direct 风险与回滚说明：[docs/v0.4.0-wlan-direct.md](docs/v0.4.0-wlan-direct.md)
 - 断连自动清理说明：[docs/v0.4.1-disconnect-fix.md](docs/v0.4.1-disconnect-fix.md)
-- 仪表盘媒体卡片与需求方向：[docs/v0.5.0-cluster-media.md](docs/v0.5.0-cluster-media.md)
+- 仪表盘媒体卡片与需求方向（v0.5.0）：[docs/v0.5.0-cluster-media.md](docs/v0.5.0-cluster-media.md)
+- 仪表盘媒体展示/日期天气/多功能 BC 实现与风险（v0.6.0）：[docs/v0.6.0-cluster-overlay.md](docs/v0.6.0-cluster-overlay.md)
+- 设计确认稿：[docs/idrive7-cluster-design.md](docs/idrive7-cluster-design.md)
 - 版本变更记录：[CHANGELOG.md](CHANGELOG.md)
 
 ## 目前已经实现并实车验证的功能
@@ -32,8 +34,8 @@
 具体包括：
 
 1. **独立 MGU Store 组件**
-   - 接收器工具：`carwith-receiver@0.5.0`
-   - OAP 应用：`carwith_projection@0.5.0`
+   - 接收器工具：`carwith-receiver@0.6.0`
+   - OAP 应用：`carwith_projection@0.6.0`
    - 专用传输 UID：`61010`
    - 自动生成 `/var/opt/mgu-uplink/uids.d/carwith-receiver`，不依赖手工放行 `nobody`/`65534`
    - `CarWith Bridge` 声明 `requires.carwith-receiver`；只点击 `CarWith Bridge` 安装/更新时，MGU Store/updater 会自动安装或更新 `CarWith Receiver` 及其 `mgu-python`/`mgu-deploy`/`cluster-render` 依赖
@@ -48,12 +50,13 @@
    - 目前暂停 WLAN Direct 开发调试，默认配置改为 `mode: "phone_hotspot"`，优先使用手机热点连接
    - 后续恢复调试时可通过 `/run/carwith/transport.json` 的 `source`、`transport` 和 `direct` 字段观察状态与错误码
 
-4. **仪表盘中央媒体卡片（v0.5.0，待实车验证）**
+4. **仪表盘中央媒体展示、顶部日期/天气与多功能 BC 卡片（v0.6.0，待实车验证）**
    - 需求方向：不把 CarLife 视频流直接投到仪表盘/HUD，改为在 MGU 端采集数据并重绘
-   - 新增 `MediaTracker`：解析 CarWith `0x10035` 媒体信息（封面/歌名/歌手/专辑/时长）和 `0x10036` 播放进度
-   - 兼容 CarLife+ 8.8.5 额外 `0x10035` 歌词行，以及 8.9.1+ `0x10036` field 2 歌词
-   - 新增 `carwith-cluster.service`，通过 `cluster-render` 在仪表盘中央 `map` target（1088x480）绘制音乐封面、歌名/歌手/专辑、两行歌词和进度条
-   - 媒体不活跃时自动隐藏图层，释放原厂中央区域
+   - 中央媒体展示（`map` target，1088×480）：封面放大模糊背景 + 两侧大括号轮廓渐变；封面侧置、标题/歌手/专辑在右；第一行歌词当前高亮、第二行下一句淡色；底部进度条；动态均衡条、封面光环、进度圆点独立小图层动效；媒体不活跃时隐藏并释放原厂中央区域
+   - 顶部日期/天气（`panel` target，480×78 @ 720,22）：无底图、无边框、无竖线，单行天气图标 + 日期 + 天气；天气由 `weather_fetch.py` 通过 Open-Meteo 获取（默认上海坐标，可用 `/var/opt/carwith/weather.json` 配置，30 分钟刷新，失败显示 `--`）
+   - 右侧多功能 BC（`panel` target，392×338 @ 1268,186，全透明/无边框/无标题行）：第 1 页四轮胎压/胎温 + 12V/机油/变速箱油温；第 2 页瞬时油耗/平均油耗（相邻）+ 功率/扭矩；每 12 秒自动切页（`--bc-cycle-sec` 可调）
+   - 新增 `carwith-vehicle.service`：通过 `/usr/lib/someip.node` 读取原厂 SOME/IP 车辆信号（TPMS、CDS、CDS2、FES、KombiIF、BasicDataSet 等），写入 `/run/carwith/vehicle.json`；首次启动使用车机自带生成器生成接口配置；不可用时数据项显示 `--`
+   - 注意：`panel 0x203` 显示时原厂 `0x200` BC 卡片会被隐藏（用于替换）；`carwith-vehicle`、天气和 BC 页面均需实车验证，详见 `docs/v0.6.0-cluster-overlay.md`
 
 5. **中控投屏与音频**
    - 原生显示桥接适配层把 CarWith 视频送到原厂 CarLife 显示平面
@@ -114,7 +117,7 @@
 ### 其他限制
 
 - `carwith_projection` 应用当前只有 Store 安装和状态占位页，尚未实现完整连接控制页/导航调试页；
-- 仪表盘媒体卡片依赖 `cluster-render >= 0.11.4`；歌词是否出现取决于手机 CarWith/CarLife 是否推送歌词行，缺失时显示“暂无歌词”；
+- 仪表盘媒体展示、顶部日期/天气和多功能 BC 依赖 `cluster-render >= 0.11.4`；歌词是否出现取决于手机 CarWith/CarLife 是否推送歌词行，缺失时显示“暂无歌词”；顶部/BC 使用 `panel 0x203` 时会隐藏原厂 `0x200` BC 卡片，需实车验证；
 - 中控显示依赖 OEM CarLife 显示桥接适配层，会通过 drop-in 修改 `carlife.service` 启动参数，详见风险说明；
 - 自动切换音频只适用于“单一已连接蓝牙手机 + 前排菜单只有单一蓝牙音源且无其他投影占用”的场景；
 - 目标车辆必须保留原厂 CarLife 运行环境，不能同时安装冲突的 CarLife 适配器。
@@ -161,7 +164,7 @@ nft list table inet mgu_uplink | grep 65534 || echo "65534 cleaned"
 4. 选择 **Releases**；
 5. 刷新商店；
 6. 只点击 **CarWith Bridge** 的安装/更新即可：MGU Store/updater 会按 `requires` 自动先安装或更新 **CarWith Receiver** 以及 `mgu-python`/`mgu-deploy`/`cluster-render` 依赖，不需要手动先点 Receiver；
-7. 新增 `carwith-mediasource.service`、`carwith-cluster.service` 等 systemd 服务后，按 Store 提示重启一次车机。
+7. 新增 `carwith-mediasource.service`、`carwith-cluster.service`、`carwith-vehicle.service` 等 systemd 服务后，按 Store 提示重启一次车机。
 
 #### 方式 B：U盘离线安装/更新（直接复制生成文件）
 
@@ -169,7 +172,7 @@ nft list table inet mgu_uplink | grep 65534 || echo "65534 cleaned"
 
 1. 构建/发布时自动生成 U盘目录（本地构建命令只生成文件，不安装到任何设备）：
    ```sh
-   python tools/build-release.py --out dist --tag v0.5.0 --repo HinSIU/carwith-mgu
+   python tools/build-release.py --out dist --tag v0.6.0 --repo HinSIU/carwith-mgu
    ```
    生成：
    ```text
@@ -179,7 +182,7 @@ nft list table inet mgu_uplink | grep 65534 || echo "65534 cleaned"
    ├── carwith_projection@<version>.tgz
    └── carwith-receiver@<version>.tgz
    ```
-   同时生成带版本号的压缩包 `dist/carwith-mgu-usb-<version>.zip`（当前为 `dist/carwith-mgu-usb-0.5.0.zip`）；如果构建时能获取到 `cluster-render` 依赖，U盘目录和压缩包还会包含 `mgu-repo/idrive-apps/`（`cluster-render@0.11.4.tgz`），离线安装时自动满足仪表盘卡片依赖。
+   同时生成带版本号的压缩包 `dist/carwith-mgu-usb-<version>.zip`（当前为 `dist/carwith-mgu-usb-0.6.0.zip`）；如果构建时能获取到 `cluster-render` 依赖，U盘目录和压缩包还会包含 `mgu-repo/idrive-apps/`（`cluster-render@0.11.4.tgz`），离线安装时自动满足仪表盘卡片依赖。
    - `mgu-copy.json` 自动写入 `{"copyOf":"github:HinSIU/carwith-mgu"}`，与在线来源保持一致，因此之前通过在线来源安装的组件可以直接从 U盘更新；
    - `catalog.json` 中的 `artifact.url` 使用同目录相对文件名，产物大小和 sha256 与发布包一致；
    - U盘内目录名保持 `mgu-repo/carwith-mgu/` 不带版本号，避免升级后新旧目录并存；版本号只体现在发布压缩包文件名和内部 `catalog.json` 的组件版本中。
@@ -283,7 +286,7 @@ cat /run/mgu-uplink/status.json
 
 ## 风险告知
 
-`v0.5.x` 包含原厂 CarLife 显示/音频适配层和仪表盘媒体卡片：
+`v0.5.x` / `v0.6.x` 包含原厂 CarLife 显示/音频适配层、仪表盘媒体展示、顶部日期/天气和多功能 BC 卡片：
 
 - 安装/激活时会校验原厂 CarLife 文件指纹、写入独立的 systemd drop-in `99-carwith-display.conf`、重启原厂 `carlife.service`；
 - 仪表盘媒体卡片依赖 `cluster-render >= 0.11.4`，占用 `map` target（slot 0x100），媒体活跃时会接管原厂仪表中央地图区域，媒体不活跃/会话结束后释放；
@@ -298,6 +301,7 @@ cat /run/mgu-uplink/status.json
 - [docs/v0.3.0-display-adapter.md](docs/v0.3.0-display-adapter.md)
 - [docs/v0.4.0-wlan-direct.md](docs/v0.4.0-wlan-direct.md)
 - [docs/v0.5.0-cluster-media.md](docs/v0.5.0-cluster-media.md)
+- [docs/v0.6.0-cluster-overlay.md](docs/v0.6.0-cluster-overlay.md)
 
 ## 诊断包导出
 
@@ -368,24 +372,24 @@ python tools/run-checks.py
 
 - Python compileall
 - Python unittest（当前 57+ 测试）
-- Node 测试（媒体源选择、仪表盘媒体卡片渲染）
+- Node 测试（媒体源选择、仪表盘媒体/日期天气/BC 渲染、车辆数据解码与 SOME/IP 生成器）
 - JSON 校验
 - JS 语法检查
 
 生成发布包：
 
 ```sh
-python tools/build-release.py --out dist --tag v0.5.0 --repo HinSIU/carwith-mgu
+python tools/build-release.py --out dist --tag v0.6.0 --repo HinSIU/carwith-mgu
 ```
 
 产物：
 
 ```text
 dist/
-├── carwith-receiver@0.5.0.tgz
-├── carwith_projection@0.5.0.tgz
+├── carwith-receiver@0.6.0.tgz
+├── carwith_projection@0.6.0.tgz
 ├── catalog.json
-├── carwith-mgu-usb-0.5.0.zip        # 解压到 U盘根目录即可离线安装/更新
+├── carwith-mgu-usb-0.6.0.zip        # 解压到 U盘根目录即可离线安装/更新
 ├── usb/mgu-repo/carwith-mgu/        # 直接复制到 U盘根目录的 mgu-repo
 └── receiver-fixture/
 ```
@@ -393,8 +397,8 @@ dist/
 推送 `v*.*.*` tag 时，GitHub Actions 会自动运行检查、构建并发布版本 Release 以及 `catalog` Release（Release 同时附带带版本号的 `carwith-mgu-usb-<version>.zip`）：
 
 ```sh
-git tag v0.5.0
-git push origin v0.5.0
+git tag v0.6.0
+git push origin v0.6.0
 ```
 
 > 每次发布新版本都必须同步更新 `CHANGELOG.md` 和 Release 说明，明确记录改动内容。

@@ -1,14 +1,18 @@
 'use strict';
 
 /**
- * CarWith cluster media card.
+ * CarWith instrument cluster renderer.
  *
- * Reads /run/carwith/media.json (written by carwith-transport from CarWith
- * 0x10035/0x10036) and draws album art, title, artist and two lyric lines in
- * the centre of the iDrive 7 instrument cluster through cluster-render.
+ * Layers:
+ *  - map target: immersive central media display (1088x480) + small animated
+ *    overlays (cover halo, equalizer, progress knob).
+ *  - panel target: top date/weather text row (480x78) and the multi-function
+ *    right BC widget (392x338, page 1 TPMS / page 2 fuel-power-torque).
+ *
  * Node 8.16.2 / ES2017 only; no native dependencies.
  */
 
+const cp = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
@@ -21,6 +25,9 @@ const FONT_DIR = __dirname;
 const DEFAULT_MEDIA = '/run/carwith/media.json';
 const DEFAULT_COVER = '/run/carwith/media-cover.bin';
 const DEFAULT_SOCKET = '/dev/shm/cluster-render/render.sock';
+const DEFAULT_WEATHER = '/run/carwith/weather.json';
+const DEFAULT_VEHICLE = '/run/carwith/vehicle.json';
+const DEFAULT_WEATHER_CONFIG = '/var/opt/carwith/weather.json';
 
 function log(message) {
     process.stderr.write('carwith-cluster: ' + String(message) + '\n');
@@ -32,13 +39,29 @@ function parseArgs(argv) {
         cover: DEFAULT_COVER,
         socket: DEFAULT_SOCKET,
         target: 'map',
+        weather: DEFAULT_WEATHER,
+        vehicle: DEFAULT_VEHICLE,
+        weatherConfig: DEFAULT_WEATHER_CONFIG,
+        python: process.env.CARWITH_PYTHON || '/var/opt/mgu-python/current/bin/python3',
+        bcCycleSec: 12,
+        noPanel: false,
+        noWeatherFetch: false,
+        dumpDir: '',
     };
     for (let i = 0; i < argv.length; i++) {
-        const arg = argv[i];
-        if (arg === '--media' && i + 1 < argv.length) out.media = argv[++i];
-        else if (arg === '--cover' && i + 1 < argv.length) out.cover = argv[++i];
-        else if (arg === '--socket' && i + 1 < argv.length) out.socket = argv[++i];
-        else if (arg === '--target' && i + 1 < argv.length) out.target = argv[++i];
+        const a = argv[i];
+        if (a === '--media' && i + 1 < argv.length) out.media = argv[++i];
+        else if (a === '--cover' && i + 1 < argv.length) out.cover = argv[++i];
+        else if (a === '--socket' && i + 1 < argv.length) out.socket = argv[++i];
+        else if (a === '--target' && i + 1 < argv.length) out.target = argv[++i];
+        else if (a === '--weather' && i + 1 < argv.length) out.weather = argv[++i];
+        else if (a === '--vehicle' && i + 1 < argv.length) out.vehicle = argv[++i];
+        else if (a === '--weather-config' && i + 1 < argv.length) out.weatherConfig = argv[++i];
+        else if (a === '--python' && i + 1 < argv.length) out.python = argv[++i];
+        else if (a === '--bc-cycle-sec' && i + 1 < argv.length) out.bcCycleSec = Math.max(0, parseFloat(argv[++i]) || 0);
+        else if (a === '--no-panel') out.noPanel = true;
+        else if (a === '--no-weather-fetch') out.noWeatherFetch = true;
+        else if (a === '--dump-dir' && i + 1 < argv.length) out.dumpDir = argv[++i];
     }
     return out;
 }
@@ -57,7 +80,6 @@ function loadFont(dir) {
 function glyphFor(font, code) {
     let glyph = font.meta.glyphs[String(code)];
     if (!glyph) {
-        // Normalize common full-width punctuation to ASCII when missing.
         if (code === 0xff0c) code = 0x2c;
         else if (code === 0x3002) code = 0x2e;
         else if (code === 0xff01) code = 0x21;
@@ -120,6 +142,11 @@ function clamp(value, lo, hi) {
     return value < lo ? lo : (value > hi ? hi : value);
 }
 
+function smoothstep(t) {
+    t = clamp(t, 0, 1);
+    return t * t * (3 - 2 * t);
+}
+
 function rgba(color) {
     if (Array.isArray(color)) return color;
     if (typeof color === 'string') {
@@ -135,11 +162,25 @@ function rgba(color) {
     return [255, 255, 255, 255];
 }
 
+function mixRgb(a, b, t) {
+    return [Math.round(a[0] + (b[0] - a[0]) * t), Math.round(a[1] + (b[1] - a[1]) * t), Math.round(a[2] + (b[2] - a[2]) * t)];
+}
+
+function eqColor(t) {
+    // cyan -> blue/purple -> orange, matching the SVG eqGrad
+    if (t < 0.52) return mixRgb([69, 214, 255], [124, 140, 255], t / 0.52);
+    return mixRgb([124, 140, 255], [255, 154, 74], (t - 0.52) / 0.48);
+}
+
 class Canvas {
     constructor(w, h) {
         this.w = w;
         this.h = h;
         this.data = Buffer.alloc(w * h * 4);
+    }
+
+    clear() {
+        this.data.fill(0);
     }
 
     blend(x, y, r, g, b, a) {
@@ -165,7 +206,7 @@ class Canvas {
         const a = rgba(top);
         const b = rgba(bottom);
         for (let y = 0; y < this.h; y++) {
-            const t = y / (this.h - 1);
+            const t = this.h > 1 ? y / (this.h - 1) : 0;
             const r = Math.round(a[0] + (b[0] - a[0]) * t);
             const g = Math.round(a[1] + (b[1] - a[1]) * t);
             const bl = Math.round(a[2] + (b[2] - a[2]) * t);
@@ -175,6 +216,22 @@ class Canvas {
                 this.data[i + 1] = g;
                 this.data[i + 2] = bl;
                 this.data[i + 3] = 255;
+            }
+        }
+    }
+
+    fillRect(x, y, w, h, color) {
+        const c = rgba(color);
+        const x0 = Math.max(0, Math.floor(x));
+        const y0 = Math.max(0, Math.floor(y));
+        const x1 = Math.min(this.w, Math.ceil(x + w));
+        const y1 = Math.min(this.h, Math.ceil(y + h));
+        for (let py = y0; py < y1; py++) {
+            for (let px = x0; px < x1; px++) {
+                const cx = clamp(Math.min(px + 1, x + w) - Math.max(px, x), 0, 1);
+                const cy = clamp(Math.min(py + 1, y + h) - Math.max(py, y), 0, 1);
+                const cov = cx * cy;
+                if (cov > 0) this.blend(px, py, c[0], c[1], c[2], (c[3] / 255) * cov);
             }
         }
     }
@@ -192,6 +249,76 @@ class Canvas {
                 const dist = outside + Math.min(Math.max(qx, qy), 0) - r;
                 const coverage = clamp(0.5 - dist, 0, 1);
                 if (coverage > 0) this.blend(px, py, c[0], c[1], c[2], (c[3] / 255) * coverage);
+            }
+        }
+    }
+
+    strokeRoundRect(x, y, w, h, radius, width, color) {
+        const c = rgba(color);
+        const r = Math.min(radius, w / 2, h / 2);
+        const half = width / 2;
+        for (let py = Math.floor(y - width); py < Math.ceil(y + h + width); py++) {
+            for (let px = Math.floor(x - width); px < Math.ceil(x + w + width); px++) {
+                const dx = px + 0.5 - (x + w / 2);
+                const dy = py + 0.5 - (y + h / 2);
+                const qx = Math.abs(dx) - (w / 2 - r);
+                const qy = Math.abs(dy) - (h / 2 - r);
+                const outside = Math.sqrt(Math.max(qx, 0) * Math.max(qx, 0) + Math.max(qy, 0) * Math.max(qy, 0));
+                const dist = outside + Math.min(Math.max(qx, qy), 0) - r;
+                const coverage = clamp(half + 0.5 - Math.abs(dist), 0, 1);
+                if (coverage > 0) this.blend(px, py, c[0], c[1], c[2], (c[3] / 255) * coverage);
+            }
+        }
+    }
+
+    fillCircle(cx, cy, r, color) {
+        const c = rgba(color);
+        const x0 = Math.max(0, Math.floor(cx - r - 1));
+        const x1 = Math.min(this.w - 1, Math.ceil(cx + r + 1));
+        const y0 = Math.max(0, Math.floor(cy - r - 1));
+        const y1 = Math.min(this.h - 1, Math.ceil(cy + r + 1));
+        for (let py = y0; py <= y1; py++) {
+            for (let px = x0; px <= x1; px++) {
+                const d = Math.hypot(px + 0.5 - cx, py + 0.5 - cy);
+                const cov = clamp(r + 0.5 - d, 0, 1);
+                if (cov > 0) this.blend(px, py, c[0], c[1], c[2], (c[3] / 255) * cov);
+            }
+        }
+    }
+
+    strokeCircle(cx, cy, r, width, color) {
+        const c = rgba(color);
+        const half = width / 2;
+        const x0 = Math.max(0, Math.floor(cx - r - half - 1));
+        const x1 = Math.min(this.w - 1, Math.ceil(cx + r + half + 1));
+        const y0 = Math.max(0, Math.floor(cy - r - half - 1));
+        const y1 = Math.min(this.h - 1, Math.ceil(cy + r + half + 1));
+        for (let py = y0; py <= y1; py++) {
+            for (let px = x0; px <= x1; px++) {
+                const d = Math.abs(Math.hypot(px + 0.5 - cx, py + 0.5 - cy) - r);
+                const cov = clamp(half + 0.5 - d, 0, 1);
+                if (cov > 0) this.blend(px, py, c[0], c[1], c[2], (c[3] / 255) * cov);
+            }
+        }
+    }
+
+    drawLine(x1, y1, x2, y2, width, color) {
+        const c = rgba(color);
+        const half = width / 2;
+        const x0 = Math.max(0, Math.floor(Math.min(x1, x2) - half - 1));
+        const x1i = Math.min(this.w - 1, Math.ceil(Math.max(x1, x2) + half + 1));
+        const y0 = Math.max(0, Math.floor(Math.min(y1, y2) - half - 1));
+        const y1i = Math.min(this.h - 1, Math.ceil(Math.max(y1, y2) + half + 1));
+        const dx = x2 - x1, dy = y2 - y1;
+        const len2 = dx * dx + dy * dy;
+        for (let py = y0; py <= y1i; py++) {
+            for (let px = x0; px <= x1i; px++) {
+                const qx = px + 0.5 - x1, qy = py + 0.5 - y1;
+                let t = len2 > 0 ? (qx * dx + qy * dy) / len2 : 0;
+                t = clamp(t, 0, 1);
+                const d = Math.hypot(qx - dx * t, qy - dy * t);
+                const cov = clamp(half + 0.5 - d, 0, 1);
+                if (cov > 0) this.blend(px, py, c[0], c[1], c[2], (c[3] / 255) * cov);
             }
         }
     }
@@ -224,12 +351,8 @@ class Canvas {
                 const i10 = (y0 * sw + x1) * 4;
                 const i01 = (y1 * sw + x0) * 4;
                 const i11 = (y1 * sw + x1) * 4;
-                const w00 = (1 - fx) * (1 - fy);
-                const w10 = fx * (1 - fy);
-                const w01 = (1 - fx) * fy;
-                const w11 = fx * fy;
-                const a = (source[i00 + 3] * w00 + source[i10 + 3] * w10 +
-                    source[i01 + 3] * w01 + source[i11 + 3] * w11) / 255;
+                const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+                const a = (source[i00 + 3] * w00 + source[i10 + 3] * w10 + source[i01 + 3] * w01 + source[i11 + 3] * w11) / 255;
                 if (a <= 0) continue;
                 const rr = (source[i00] * w00 + source[i10] * w10 + source[i01] * w01 + source[i11] * w11);
                 const gg = (source[i00 + 1] * w00 + source[i10 + 1] * w10 + source[i01 + 1] * w01 + source[i11 + 1] * w11);
@@ -251,10 +374,7 @@ class Canvas {
         const codes = charCodePoints(value);
         for (let ci = 0; ci < codes.length; ci++) {
             const glyph = glyphFor(font, codes[ci]);
-            if (!glyph) {
-                pen += size * 0.5;
-                continue;
-            }
+            if (!glyph) { pen += size * 0.5; continue; }
             const gx = glyph[0], gy = glyph[1], gw = glyph[2], gh = glyph[3];
             const left = glyph[4], top = glyph[5], advance = glyph[6];
             if (gw > 0 && gh > 0) {
@@ -279,11 +399,8 @@ class Canvas {
                             const a10 = font.atlas[(gy + sy0) * font.meta.width + gx + sx1];
                             const a01 = font.atlas[(gy + sy1) * font.meta.width + gx + sx0];
                             const a11 = font.atlas[(gy + sy1) * font.meta.width + gx + sx1];
-                            const alpha = ((a00 * (1 - fx) + a10 * fx) * (1 - fy) +
-                                (a01 * (1 - fx) + a11 * fx) * fy) / 255;
-                            if (alpha > 0.01) {
-                                this.blend(dx + ox + px, dy + oy + py, c[0], c[1], c[2], alpha * (c[3] / 255) * strength);
-                            }
+                            const alpha = ((a00 * (1 - fx) + a10 * fx) * (1 - fy) + (a01 * (1 - fx) + a11 * fx) * fy) / 255;
+                            if (alpha > 0.01) this.blend(dx + ox + px, dy + oy + py, c[0], c[1], c[2], alpha * (c[3] / 255) * strength);
                         }
                     }
                 }
@@ -298,16 +415,13 @@ class Canvas {
 
 function paeth(a, b, c) {
     const p = a + b - c;
-    const pa = Math.abs(p - a);
-    const pb = Math.abs(p - b);
-    const pc = Math.abs(p - c);
+    const pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
     if (pa <= pb && pa <= pc) return a;
     return pb <= pc ? b : c;
 }
 
 function decodePng(buf) {
-    if (!Buffer.isBuffer(buf) || buf.length < 33 ||
-        buf[0] !== 0x89 || buf[1] !== 0x50 || buf[2] !== 0x4e || buf[3] !== 0x47) return null;
+    if (!Buffer.isBuffer(buf) || buf.length < 33 || buf[0] !== 0x89 || buf[1] !== 0x50 || buf[2] !== 0x4e || buf[3] !== 0x47) return null;
     let w = 0, h = 0, depth = 0, colorType = 0, interlace = 0, palette = null;
     const idat = [];
     let off = 8;
@@ -317,16 +431,11 @@ function decodePng(buf) {
         const start = off + 8, end = start + len;
         if (end + 4 > buf.length) break;
         if (type === 'IHDR' && len >= 13) {
-            w = buf.readUInt32BE(start);
-            h = buf.readUInt32BE(start + 4);
-            depth = buf[start + 8];
-            colorType = buf[start + 9];
-            interlace = buf[start + 12];
-        } else if (type === 'PLTE') {
-            palette = buf.slice(start, end);
-        } else if (type === 'IDAT') {
-            idat.push(buf.slice(start, end));
-        } else if (type === 'IEND') break;
+            w = buf.readUInt32BE(start); h = buf.readUInt32BE(start + 4);
+            depth = buf[start + 8]; colorType = buf[start + 9]; interlace = buf[start + 12];
+        } else if (type === 'PLTE') palette = buf.slice(start, end);
+        else if (type === 'IDAT') idat.push(buf.slice(start, end));
+        else if (type === 'IEND') break;
         off = end + 4;
     }
     if (!w || !h || w > 1600 || h > 1600 || depth !== 8 || interlace !== 0 || !idat.length) return null;
@@ -336,15 +445,8 @@ function decodePng(buf) {
     const expected = h * (1 + rowBytes);
     if (expected > 12 * 1024 * 1024) return null;
     let raw;
-    try {
-        raw = zlib.inflateSync(Buffer.concat(idat), { maxOutputLength: expected });
-    } catch (e) {
-        try {
-            raw = zlib.inflateSync(Buffer.concat(idat));
-        } catch (e2) {
-            return null;
-        }
-    }
+    try { raw = zlib.inflateSync(Buffer.concat(idat), { maxOutputLength: expected }); }
+    catch (e) { try { raw = zlib.inflateSync(Buffer.concat(idat)); } catch (e2) { return null; } }
     if (!raw || raw.length < expected) return null;
     const recon = Buffer.alloc(h * rowBytes);
     for (let y = 0; y < h; y++) {
@@ -368,32 +470,19 @@ function decodePng(buf) {
     }
     const out = Buffer.alloc(w * h * 4);
     const pixels = w * h;
-    if (colorType === 6) {
-        recon.copy(out);
-    } else if (colorType === 2) {
+    if (colorType === 6) recon.copy(out);
+    else if (colorType === 2) {
         for (let p = 0; p < pixels; p++) {
-            out[p * 4] = recon[p * 3];
-            out[p * 4 + 1] = recon[p * 3 + 1];
-            out[p * 4 + 2] = recon[p * 3 + 2];
-            out[p * 4 + 3] = 255;
+            out[p * 4] = recon[p * 3]; out[p * 4 + 1] = recon[p * 3 + 1]; out[p * 4 + 2] = recon[p * 3 + 2]; out[p * 4 + 3] = 255;
         }
     } else if (colorType === 0) {
-        for (let p = 0; p < pixels; p++) {
-            out[p * 4] = out[p * 4 + 1] = out[p * 4 + 2] = recon[p];
-            out[p * 4 + 3] = 255;
-        }
+        for (let p = 0; p < pixels; p++) { out[p * 4] = out[p * 4 + 1] = out[p * 4 + 2] = recon[p]; out[p * 4 + 3] = 255; }
     } else if (colorType === 4) {
-        for (let p = 0; p < pixels; p++) {
-            out[p * 4] = out[p * 4 + 1] = out[p * 4 + 2] = recon[p * 2];
-            out[p * 4 + 3] = recon[p * 2 + 1];
-        }
+        for (let p = 0; p < pixels; p++) { out[p * 4] = out[p * 4 + 1] = out[p * 4 + 2] = recon[p * 2]; out[p * 4 + 3] = recon[p * 2 + 1]; }
     } else if (colorType === 3) {
         for (let p = 0; p < pixels; p++) {
             const idx = recon[p] * 3;
-            out[p * 4] = palette[idx] || 0;
-            out[p * 4 + 1] = palette[idx + 1] || 0;
-            out[p * 4 + 2] = palette[idx + 2] || 0;
-            out[p * 4 + 3] = 255;
+            out[p * 4] = palette[idx] || 0; out[p * 4 + 1] = palette[idx + 1] || 0; out[p * 4 + 2] = palette[idx + 2] || 0; out[p * 4 + 3] = 255;
         }
     }
     return { w: w, h: h, rgba: out };
@@ -403,23 +492,14 @@ function decodeCover(buf) {
     if (!Buffer.isBuffer(buf) || !buf.length) return null;
     try {
         if (buf[0] === 0xff && buf[1] === 0xd8) {
-            const out = jpegDecode(buf, {
-                thumbEdge: 220,
-                useTArray: false,
-                formatAsRGBA: true,
-                tolerantDecoding: true,
-                maxMemoryUsageInMB: 64,
-            });
+            const out = jpegDecode(buf, { thumbEdge: 240, useTArray: false, formatAsRGBA: true, tolerantDecoding: true, maxMemoryUsageInMB: 64 });
             if (out && out.width && out.height && out.data) {
-                const rgba = Buffer.isBuffer(out.data) ? out.data : Buffer.from(out.data);
-                return { w: out.width, h: out.height, rgba: rgba };
+                return { w: out.width, h: out.height, rgba: Buffer.isBuffer(out.data) ? out.data : Buffer.from(out.data) };
             }
         } else if (buf[0] === 0x89 && buf[1] === 0x50) {
             return decodePng(buf);
         }
-    } catch (e) {
-        log('cover decode failed: ' + (e && e.message || e));
-    }
+    } catch (e) { log('cover decode failed: ' + (e && e.message || e)); }
     return null;
 }
 
@@ -438,10 +518,7 @@ function squareCrop(image, side) {
             const x0 = clamp(Math.floor(sxf), sx, sx + srcSide - 1);
             const x1 = Math.min(sx + srcSide - 1, x0 + 1);
             const fx = clamp(sxf - Math.floor(sxf), 0, 1);
-            const i00 = (y0 * image.w + x0) * 4;
-            const i10 = (y0 * image.w + x1) * 4;
-            const i01 = (y1 * image.w + x0) * 4;
-            const i11 = (y1 * image.w + x1) * 4;
+            const i00 = (y0 * image.w + x0) * 4, i10 = (y0 * image.w + x1) * 4, i01 = (y1 * image.w + x0) * 4, i11 = (y1 * image.w + x1) * 4;
             const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
             const di = (y * side + x) * 4;
             out[di] = Math.round(image.rgba[i00] * w00 + image.rgba[i10] * w10 + image.rgba[i01] * w01 + image.rgba[i11] * w11);
@@ -453,190 +530,742 @@ function squareCrop(image, side) {
     return out;
 }
 
-/* ---------- media card ---------- */
+/* ---------- drawing helpers ---------- */
 
-function visualKey(media, coverSha) {
-    if (!media || !media.active || !(media.title || media.artist)) return 'hidden';
-    const lyrics = Array.isArray(media.lyrics) ? media.lyrics : [];
-    return [
-        media.title || '', media.artist || '', media.album || '', lyrics.join('\n'), coverSha || '',
-        Math.round((Number(media.durationMs) || 0) / 1000),
-        Math.floor((Number(media.positionMs) || 0) / 5000),
-    ].join('|');
+function textTop(baseline, size) {
+    return baseline - size * 0.82;
 }
 
-function renderCard(media, cover, font) {
-    if (!media || !media.active || !(media.title || media.artist)) return null;
-    const canvas = new Canvas(WIDTH, HEIGHT);
-    canvas.fillGradient('#070b11', '#111b27');
-    // subtle top highlight
-    canvas.fillRoundRect(0, 0, WIDTH, 3, 0, [69, 214, 255, 90]);
+function drawOutlinedText(cv, font, text, x, baseline, maxWidth, size, color, align, bold, outline) {
+    const top = textTop(baseline, size);
+    const oc = outline || [4, 7, 12, 230];
+    const offs = [[-2, 0], [2, 0], [0, -2], [0, 2], [-1, -1], [1, -1], [-1, 1], [1, 1]];
+    for (let i = 0; i < offs.length; i++) {
+        cv.drawText(font, text, x + offs[i][0], top + offs[i][1], maxWidth, size, oc, align, bold);
+    }
+    return cv.drawText(font, text, x, top, maxWidth, size, color, align, bold);
+}
 
-    const coverSide = 212;
-    const coverX = 64;
-    const coverY = Math.round((HEIGHT - coverSide) / 2);
-    canvas.fillRoundRect(coverX - 6, coverY - 6, coverSide + 12, coverSide + 12, 24, [255, 255, 255, 24]);
+function drawPlainText(cv, font, text, x, baseline, maxWidth, size, color, align, bold) {
+    return cv.drawText(font, text, x, textTop(baseline, size), maxWidth, size, color, align, bold);
+}
+
+function drawGradientBar(cv, x, y, w, h, radius, colorFn) {
+    // horizontal gradient in small segments, respecting rounded ends by clipping via rounded rect per segment
+    const seg = 4;
+    for (let dx = 0; dx < w; dx += seg) {
+        const ww = Math.min(seg, w - dx);
+        const col = colorFn((dx + ww / 2) / Math.max(1, w));
+        cv.fillRoundRect(x + dx, y, ww + (dx + ww >= w ? 0 : 0.6), h, radius, col);
+    }
+}
+
+function fmtTime(ms) {
+    const total = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+}
+
+function fmtPressure(v) {
+    return (typeof v === 'number' && isFinite(v)) ? v.toFixed(1) : '--';
+}
+
+function fmtTempC(v) {
+    return (typeof v === 'number' && isFinite(v)) ? (Math.round(v) + '\u00b0C') : '--';
+}
+
+/* ---------- media base ---------- */
+
+function boxBlurCanvas(cv, passes) {
+    const w = cv.w, h = cv.h;
+    let src = cv.data;
+    for (let pass = 0; pass < passes; pass++) {
+        const dst = Buffer.alloc(src.length);
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+                let r = 0, g = 0, b = 0, a = 0, n = 0;
+                for (let dy = -1; dy <= 1; dy++) {
+                    const yy = y + dy;
+                    if (yy < 0 || yy >= h) continue;
+                    for (let dx = -1; dx <= 1; dx++) {
+                        const xx = x + dx;
+                        if (xx < 0 || xx >= w) continue;
+                        const i = (yy * w + xx) * 4;
+                        r += src[i]; g += src[i + 1]; b += src[i + 2]; a += src[i + 3]; n++;
+                    }
+                }
+                const o = (y * w + x) * 4;
+                dst[o] = Math.round(r / n); dst[o + 1] = Math.round(g / n); dst[o + 2] = Math.round(b / n); dst[o + 3] = Math.round(a / n);
+            }
+        }
+        src = dst;
+    }
+    src.copy(cv.data);
+}
+
+function renderBackground(cover) {
+    const cv = new Canvas(WIDTH, HEIGHT);
     if (cover) {
-        const thumb = squareCrop(cover, coverSide);
-        canvas.drawRgba(thumb, coverSide, coverSide, coverX, coverY, coverSide, coverSide, 20);
+        const small = new Canvas(68, 30);
+        small.drawRgba(cover.rgba, cover.w, cover.h, 0, 0, 68, 30, 0);
+        boxBlurCanvas(small, 2);
+        cv.drawRgba(small.data, 68, 30, 0, 0, WIDTH, HEIGHT, 0);
     } else {
-        canvas.fillRoundRect(coverX, coverY, coverSide, coverSide, 20, [30, 45, 62, 255]);
-        canvas.drawText(font, '\u266a', coverX, coverY + 56, coverSide, 96, [130, 160, 190, 230], 'center', false);
+        cv.fillGradient('#05080f', '#080d15');
     }
+    // brace-shaped lens mask + darkening + warm/cool glow
+    for (let y = 0; y < HEIGHT; y++) {
+        const t = clamp((y - 8) / (472 - 8), 0, 1);
+        const bulge = Math.sin(Math.PI * t);
+        const xL = 230 - 142 * bulge;
+        const xR = 858 + 142 * bulge;
+        const fy = smoothstep(y / 30) * smoothstep((HEIGHT - y) / 30);
+        for (let x = 0; x < WIDTH; x++) {
+            const a = smoothstep((x - xL) / 22) * smoothstep((xR - x) / 22) * fy;
+            const i = (y * WIDTH + x) * 4;
+            const bgR = cv.data[i], bgG = cv.data[i + 1], bgB = cv.data[i + 2];
+            // darken cover, then blend with dark background by brace mask
+            let r = bgR * 0.58 + 4 * 0.42;
+            let g = bgG * 0.58 + 7 * 0.42;
+            let b = bgB * 0.58 + 12 * 0.42;
+            // warm glow left, cool glow right
+            const wdx = (x - 410) / 230, wdy = (y - 170) / 160;
+            const wg = Math.exp(-(wdx * wdx + wdy * wdy)) * 30 * a;
+            const cdx = (x - 760) / 230, cdy = (y - 340) / 160;
+            const cg = Math.exp(-(cdx * cdx + cdy * cdy)) * 24 * a;
+            r = r * a + 4 * (1 - a) + wg + cg * 0.15;
+            g = g * a + 7 * (1 - a) + wg * 0.42 + cg * 0.35;
+            b = b * a + 12 * (1 - a) + wg * 0.10 + cg * 0.75;
+            cv.data[i] = clamp(Math.round(r), 0, 255);
+            cv.data[i + 1] = clamp(Math.round(g), 0, 255);
+            cv.data[i + 2] = clamp(Math.round(b), 0, 255);
+            cv.data[i + 3] = 255;
+        }
+    }
+    return cv;
+}
 
-    const textX = 326;
-    const textW = WIDTH - textX - 56;
+function renderMediaBase(media, cover, font) {
+    const cv = renderBackground(cover);
+    // soft center scrim
+    for (let y = 0; y < HEIGHT; y++) {
+        for (let x = 0; x < WIDTH; x++) {
+            const dx = (x - 544) / 330, dy = (y - 240) / 250;
+            const d = Math.sqrt(dx * dx + dy * dy);
+            const a = Math.max(0, 1 - d) * 0.34;
+            if (a > 0.005) cv.blend(x, y, 4, 8, 14, a);
+        }
+    }
+    // cover shadow / frame / art
+    cv.fillRoundRect(310, 76, 196, 196, 28, [0, 0, 0, 120]);
+    cv.fillRoundRect(312, 78, 192, 192, 24, [255, 255, 255, 20]);
+    cv.strokeRoundRect(312, 78, 192, 192, 24, 1.5, [255, 255, 255, 56]);
+    if (cover) {
+        const thumb = squareCrop(cover, 184);
+        cv.drawRgba(thumb, 184, 184, 316, 82, 184, 184, 20);
+    } else {
+        cv.fillRoundRect(316, 82, 184, 184, 20, [20, 32, 48, 255]);
+        drawPlainText(cv, font, '\u266a', 316, 186, 184, 72, [130, 160, 190, 230], 'center', false);
+    }
+    cv.fillCircle(480, 246, 16, [10, 16, 26, 225]);
+    cv.strokeCircle(480, 246, 16, 1.5, [69, 214, 255, 170]);
+    drawPlainText(cv, font, '\u266a', 480 - 20, 253, 40, 16, [143, 228, 255, 255], 'center', false);
+
+    // title / artist / album
     const title = String(media.title || media.artist || '');
-    const subtitleParts = [];
-    if (media.artist && media.artist !== title) subtitleParts.push(media.artist);
-    if (media.album) subtitleParts.push(media.album);
-    const subtitle = subtitleParts.join('  \u00b7  ');
+    drawOutlinedText(cv, font, title, 524, 128, 290, 42, [255, 255, 255, 255], 'left', true);
+    if (media.artist && media.artist !== title) drawOutlinedText(cv, font, media.artist, 524, 164, 290, 22, [216, 228, 242, 255], 'left', false);
+    if (media.album) drawOutlinedText(cv, font, media.album, 524, 190, 290, 17, [148, 168, 191, 255], 'left', false);
+    cv.fillRect(524, 210, 286, 1, [255, 255, 255, 26]);
 
-    canvas.drawText(font, title, textX, 96, textW, 36, [245, 248, 252, 255], 'left', true);
-    if (subtitle) canvas.drawText(font, subtitle, textX, 150, textW, 21, [154, 170, 188, 255], 'left', false);
-    canvas.fillRoundRect(textX, 198, textW, 1, 0, [255, 255, 255, 28]);
-
+    // lyrics: line 1 = current, line 2 = next
     const lyrics = Array.isArray(media.lyrics) ? media.lyrics : [];
-    if (lyrics.length >= 2) {
-        canvas.drawText(font, lyrics[lyrics.length - 2], textX, 238, textW, 26, [160, 176, 196, 215], 'left', false);
-        canvas.drawText(font, lyrics[lyrics.length - 1], textX, 298, textW, 30, [255, 255, 255, 255], 'left', true);
-    } else if (lyrics.length === 1) {
-        canvas.drawText(font, lyrics[0], textX, 278, textW, 30, [255, 255, 255, 255], 'left', true);
+    const current = lyrics.length ? String(lyrics[0] || '') : '';
+    const next = lyrics.length > 1 ? String(lyrics[1] || '') : '';
+    if (current) {
+        // soft glow duplicate + dark outline
+        cv.drawText(font, current, 316, textTop(340, 34), 500, 34, [69, 214, 255, 90], 'left', true);
+        drawOutlinedText(cv, font, current, 316, 340, 500, 34, [255, 255, 255, 255], 'left', true);
+        // underline beam gradient
+        const beamW = 340;
+        for (let dx = 0; dx < beamW; dx += 4) {
+            const t = dx / beamW;
+            const a = Math.round(150 * (1 - t));
+            cv.fillRect(316 + dx, 354, 4, 2, [69, 214, 255, a]);
+        }
+        if (next) drawOutlinedText(cv, font, next, 316, 380, 500, 26, [166, 183, 202, 235], 'left', false);
     } else {
-        canvas.drawText(font, '\u6682\u65e0\u6b4c\u8bcd', textX, 282, textW, 24, [120, 136, 154, 200], 'left', false);
+        drawOutlinedText(cv, font, '\u6682\u65e0\u6b4c\u8bcd', 316, 368, 500, 26, [140, 156, 174, 220], 'left', false);
     }
 
-    const barX = textX, barY = 418, barW = textW, barH = 6;
-    canvas.fillRoundRect(barX, barY, barW, barH, 3, [255, 255, 255, 30]);
+    // progress bar
     const duration = Number(media.durationMs) || 0;
     const position = Number(media.positionMs) || 0;
     const frac = duration > 0 ? clamp(position / duration, 0, 1) : 0;
+    cv.fillRoundRect(316, 436, 494, 6, 3, [255, 255, 255, 32]);
+    const fillW = Math.max(6, Math.round(494 * frac));
     if (frac > 0.002) {
-        canvas.fillRoundRect(barX, barY, Math.max(barH, Math.round(barW * frac)), barH, 3, [69, 214, 255, 230]);
+        drawGradientBar(cv, 316, 436, fillW, 6, 3, function (t) { return mixRgb([69, 214, 255], [166, 236, 255], t); });
     }
-    return canvas.data;
+    drawPlainText(cv, font, fmtTime(position), 316, 458, 120, 14, [159, 178, 200, 255], 'left', false);
+    drawPlainText(cv, font, '-' + fmtTime(Math.max(0, duration - position)), 690, 458, 120, 14, [159, 178, 200, 255], 'right', false);
+
+    // floating notes (static)
+    drawPlainText(cv, font, '\u266a', 760, 94, 40, 17, [143, 228, 255, 128], 'left', false);
+    drawPlainText(cv, font, '\u266b', 790, 330, 40, 15, [255, 179, 107, 115], 'left', false);
+    return cv.data;
 }
 
-/* ---------- main service ---------- */
+function renderHalo(phase) {
+    const cv = new Canvas(224, 224);
+    const cx = 112, cy = 112;
+    const p1 = 0.5 + 0.5 * Math.sin(phase * 1.8);
+    const p2 = 0.5 + 0.5 * Math.sin(phase * 1.8 + Math.PI);
+    cv.strokeCircle(cx, cy, 102, 2, [69, 214, 255, Math.round(70 + 50 * p1)]);
+    cv.strokeCircle(cx, cy, 110, 2, [255, 154, 74, Math.round(45 + 35 * p2)]);
+    // rotating dashed ring r=106, 12 dashes
+    const rot = phase * 0.55;
+    for (let i = 0; i < 12; i++) {
+        const a0 = rot + i * Math.PI / 6;
+        const a1 = a0 + 0.16;
+        cv.drawLine(cx + 106 * Math.cos(a0), cy + 106 * Math.sin(a0), cx + 106 * Math.cos(a1), cy + 106 * Math.sin(a1), 1.5, [143, 228, 255, 120]);
+    }
+    return cv.data;
+}
+
+const EQ_HEIGHTS = [6, 12, 18, 9, 24, 14, 8, 20, 12, 26, 10, 16, 22, 8, 14, 20, 11, 28, 16, 8, 22, 13, 18, 9];
+
+function renderEq(phase) {
+    const cv = new Canvas(288, 40);
+    const bottom = 34;
+    for (let i = 0; i < EQ_HEIGHTS.length; i++) {
+        const base = EQ_HEIGHTS[i];
+        const osc = 0.62 + 0.38 * (0.5 + 0.5 * Math.sin(phase * (4.2 + (i % 5) * 0.45) + i * 0.9));
+        const h = Math.max(4, Math.round(base * osc));
+        const x = 4 + i * 12;
+        const col = eqColor(i / (EQ_HEIGHTS.length - 1));
+        cv.fillRoundRect(x, bottom - h, 4.5, h, 2.2, [col[0], col[1], col[2], 235]);
+    }
+    return cv.data;
+}
+
+function renderKnob(phase, frac) {
+    const cv = new Canvas(502, 44);
+    const cx = 4 + 494 * clamp(frac, 0, 1);
+    const cy = 21;
+    const p = 0.5 + 0.5 * Math.sin(phase * 3.2);
+    cv.fillCircle(cx, cy, 10 + p * 2, [69, 214, 255, Math.round(45 + 30 * p)]);
+    cv.fillCircle(cx, cy, 5.5, [255, 255, 255, 255]);
+    cv.strokeCircle(cx, cy, 5.5, 2.5, [69, 214, 255, 255]);
+    return cv.data;
+}
+
+/* ---------- top date / weather card ---------- */
+
+const WEEKDAYS = ['\u5468\u65e5', '\u5468\u4e00', '\u5468\u4e8c', '\u5468\u4e09', '\u5468\u56db', '\u5468\u4e94', '\u5468\u516d'];
+
+function dateLabel(now) {
+    const d = now || new Date();
+    return (d.getMonth() + 1) + '\u6708' + d.getDate() + '\u65e5 ' + WEEKDAYS[d.getDay()];
+}
+
+function drawWeatherIcon(cv, kind, cx, cy) {
+    const sun = [255, 180, 92, 255];
+    const cloud = [232, 238, 246, 245];
+    const rain = [120, 200, 255, 235];
+    const cloudBody = function (ox, oy) {
+        cv.fillCircle(ox - 14, oy + 2, 9.5, cloud);
+        cv.fillCircle(ox - 1, oy - 2, 12.5, cloud);
+        cv.fillCircle(ox + 12, oy + 3, 9, cloud);
+        cv.fillRoundRect(ox - 22, oy + 2, 43, 10, 5, cloud);
+    };
+    if (kind === 'sunny') {
+        cv.fillCircle(cx, cy, 13, sun);
+        for (let i = 0; i < 8; i++) {
+            const a = i * Math.PI / 4;
+            cv.drawLine(cx + 17 * Math.cos(a), cy + 17 * Math.sin(a), cx + 22 * Math.cos(a), cy + 22 * Math.sin(a), 2, sun);
+        }
+        return;
+    }
+    // partly cloudy: sun peeking behind the cloud, matching the confirmed design
+    if (kind === 'partly' || !kind) {
+        const sx = cx, sy = cy - 14;
+        cv.fillCircle(sx, sy, 10.5, sun);
+        const rays = [[0, -17, 0, -12.5], [16, -7.5, 13.2, -4.7], [20, 5, 15.8, 5], [-15, -9, -12.2, -6.2]];
+        for (let i = 0; i < rays.length; i++) {
+            cv.drawLine(sx + rays[i][0], sy + rays[i][1], sx + rays[i][2], sy + rays[i][3], 2.2, sun);
+        }
+    }
+    cloudBody(cx - 2, cy);
+    if (kind === 'rain') {
+        for (let i = 0; i < 3; i++) cv.drawLine(cx - 12 + i * 10, cy + 16, cx - 16 + i * 10, cy + 24, 2.2, rain);
+    } else if (kind === 'snow') {
+        for (let i = 0; i < 3; i++) cv.fillCircle(cx - 12 + i * 10, cy + 20, 2.2, cloud);
+    } else if (kind === 'fog') {
+        for (let i = 0; i < 3; i++) cv.drawLine(cx - 18 + (i % 2) * 4, cy + 16 + i * 5, cx + 12 - (i % 2) * 4, cy + 16 + i * 5, 2, [200, 212, 226, 200]);
+    } else if (kind === 'thunder') {
+        cv.drawLine(cx, cy + 13, cx - 5, cy + 21, 2.4, sun);
+        cv.drawLine(cx - 5, cy + 21, cx + 2, cy + 21, 2.4, sun);
+        cv.drawLine(cx + 2, cy + 21, cx - 2, cy + 28, 2.4, sun);
+    }
+}
+
+function renderTopCard(weather, now, font) {
+    const cv = new Canvas(480, 78);
+    const f = font || fontForTop;
+    const w = weather && weather.enabled !== false ? weather : {};
+    const hasWeather = !!(w.text && w.text !== '--');
+    if (hasWeather) {
+        drawWeatherIcon(cv, w.icon || 'partly', 86, 48);
+    }
+    const date = dateLabel(now);
+    drawOutlinedText(cv, f, date, 126, 49, 220, 30, [242, 246, 251, 255], 'left', false);
+    drawOutlinedText(cv, f, hasWeather ? String(w.text) : '--', 365, 47, 115, 28, [212, 222, 234, 255], 'left', false);
+    return cv.data;
+}
+let fontForTop = null;
+
+/* ---------- drawing helpers for widgets ---------- */
+
+function drawRadialGlow(cv, cx, cy, rx, ry, color, maxAlpha) {
+    if (!(maxAlpha > 0)) return;
+    const x0 = Math.max(0, Math.floor(cx - rx));
+    const x1 = Math.min(cv.w - 1, Math.ceil(cx + rx));
+    const y0 = Math.max(0, Math.floor(cy - ry));
+    const y1 = Math.min(cv.h - 1, Math.ceil(cy + ry));
+    for (let py = y0; py <= y1; py++) {
+        const dy = (py + 0.5 - cy) / ry;
+        for (let px = x0; px <= x1; px++) {
+            const dx = (px + 0.5 - cx) / rx;
+            const d = Math.sqrt(dx * dx + dy * dy);
+            if (d >= 1) continue;
+            const f = 1 - d;
+            cv.blend(px, py, color[0], color[1], color[2], maxAlpha * f * f);
+        }
+    }
+}
+
+function finiteOrNull(v) {
+    return typeof v === 'number' && isFinite(v) ? v : null;
+}
+
+/* ---------- multi-function BC widget ---------- */
+
+function tpmsValue(vehicle, corner, key) {
+    if (!vehicle || !vehicle.tpms || !vehicle.tpms[corner]) return null;
+    const v = vehicle.tpms[corner][key];
+    return typeof v === 'number' && isFinite(v) ? v : null;
+}
+
+function renderBC1(vehicle, font) {
+    const cv = new Canvas(392, 338);
+    // soft blue glow behind car
+    drawRadialGlow(cv, 196, 104, 100, 105, [42, 110, 168], 0.18);
+    // car schematic
+    cv.fillRoundRect(160, 20, 72, 168, 24, [12, 20, 31, 255]);
+    cv.strokeRoundRect(160, 20, 72, 168, 24, 1.8, [143, 166, 191, 150]);
+    cv.fillRoundRect(171, 44, 50, 30, 10, [34, 52, 74, 235]);
+    cv.fillRoundRect(173, 76, 46, 44, 9, [16, 26, 39, 255]);
+    cv.strokeRoundRect(173, 76, 46, 44, 9, 1, [95, 122, 150, 90]);
+    cv.fillRoundRect(174, 120, 46, 42, 10, [26, 42, 61, 235]);
+    cv.fillRoundRect(154, 58, 7, 12, 2.5, [27, 39, 54, 255]);
+    cv.fillRoundRect(231, 58, 7, 12, 2.5, [27, 39, 54, 255]);
+    cv.fillRect(160, 58, 72, 1, [95, 122, 150, 64]);
+    cv.fillRect(160, 150, 72, 1, [95, 122, 150, 64]);
+    // tire bars
+    const bars = [[132, 43], [250, 43], [132, 143], [250, 143]];
+    for (let i = 0; i < bars.length; i++) {
+        cv.fillRoundRect(bars[i][0], bars[i][1], 10, 30, 3.5, [27, 36, 48, 255]);
+        cv.strokeRoundRect(bars[i][0], bars[i][1], 10, 30, 3.5, 1.3, [196, 210, 226, 210]);
+    }
+    cv.drawLine(142, 58, 160, 58, 1.3, [143, 166, 191, 128]);
+    cv.drawLine(232, 58, 250, 58, 1.3, [143, 166, 191, 128]);
+    cv.drawLine(142, 158, 160, 158, 1.3, [143, 166, 191, 128]);
+    cv.drawLine(232, 158, 250, 158, 1.3, [143, 166, 191, 128]);
+    // tire text
+    const white = [242, 246, 251, 255], unit = [138, 163, 190, 255], temp = [132, 169, 206, 255];
+    const corners = ['FL', 'FR', 'RL', 'RR'];
+    for (let i = 0; i < corners.length; i++) {
+        const left = (i % 2) === 0;
+        const front = i < 2;
+        const p = tpmsValue(vehicle, corners[i], 'pressureBar');
+        const t = tpmsValue(vehicle, corners[i], 'tempC');
+        const baseP = front ? 66 : 166;
+        const baseT = front ? 88 : 188;
+        if (left) {
+            drawOutlinedText(cv, font, fmtPressure(p), 16, baseP, 80, 32, white, 'right', false);
+            drawOutlinedText(cv, font, 'bar', 62, baseP - 3, 60, 11, unit, 'right', false);
+            drawOutlinedText(cv, font, fmtTempC(t), 52, baseT, 70, 15, temp, 'right', false);
+        } else {
+            drawOutlinedText(cv, font, fmtPressure(p), 274, baseP, 80, 32, white, 'left', false);
+            drawOutlinedText(cv, font, 'bar', 334, baseP - 3, 40, 11, unit, 'left', false);
+            drawOutlinedText(cv, font, fmtTempC(t), 274, baseT, 70, 15, temp, 'left', false);
+        }
+    }
+    // bottom vitals
+    cv.fillRect(22, 206, 348, 1, [255, 255, 255, 26]);
+    cv.fillRect(108, 216, 1, 76, [255, 255, 255, 26]);
+    cv.fillRect(244, 216, 1, 76, [255, 255, 255, 26]);
+    const lbl = [142, 176, 212, 255];
+    drawOutlinedText(cv, font, '12V', 38, 228, 60, 13, lbl, 'center', false);
+    drawOutlinedText(cv, font, '\u673a\u6cb9', 166, 228, 60, 13, lbl, 'center', false);
+    drawOutlinedText(cv, font, '\u53d8\u901f\u7bb1', 294, 228, 60, 13, lbl, 'center', false);
+    const v12 = vehicle && typeof vehicle.v12 === 'number' && isFinite(vehicle.v12) ? vehicle.v12.toFixed(1) + 'V' : '--V';
+    const soc = vehicle && typeof vehicle.soc12 === 'number' && isFinite(vehicle.soc12) ? Math.round(vehicle.soc12) + '%' : '';
+    const oil = vehicle && typeof vehicle.oilTempC === 'number' && isFinite(vehicle.oilTempC) ? Math.round(vehicle.oilTempC) + '\u00b0C' : '--';
+    const gbx = vehicle && typeof vehicle.gearboxOilC === 'number' && isFinite(vehicle.gearboxOilC) ? Math.round(vehicle.gearboxOilC) + '\u00b0C' : '--';
+    drawOutlinedText(cv, font, v12, 23, 262, 90, 26, white, 'center', false);
+    drawOutlinedText(cv, font, oil, 151, 262, 90, 28, white, 'center', false);
+    drawOutlinedText(cv, font, gbx, 279, 262, 90, 28, white, 'center', false);
+    const sub = [136, 172, 201, 255];
+    drawOutlinedText(cv, font, soc, 38, 282, 60, 12, sub, 'center', false);
+    if (oil !== '--') drawOutlinedText(cv, font, '\u6b63\u5e38', 166, 282, 60, 12, sub, 'center', false);
+    if (gbx !== '--') drawOutlinedText(cv, font, '\u6b63\u5e38', 294, 282, 60, 12, sub, 'center', false);
+    // page dots
+    cv.fillCircle(190, 320, 3.2, [69, 214, 255, 255]);
+    cv.fillCircle(202, 320, 3.2, [255, 255, 255, 64]);
+    return cv.data;
+}
+
+function renderBC2(vehicle, font, phase) {
+    const cv = new Canvas(392, 338);
+    const t = Number(phase) || 0;
+    // SVG keyframes: pulse 3.2s (.35 -> .85), breathe 5s (.24 -> .5), sheen 2.6s linear.
+    const pulseAt = function (delay) {
+        return 0.35 + 0.5 * (0.5 + 0.5 * Math.sin((t + (delay || 0)) * Math.PI * 2 / 3.2));
+    };
+    const breatheAt = function (delay) {
+        return 0.24 + 0.26 * (0.5 + 0.5 * Math.sin((t + (delay || 0)) * Math.PI * 2 / 5));
+    };
+    drawRadialGlow(cv, 104, 104, 100, 100, [255, 154, 74], 0.30 * breatheAt(0));
+    drawRadialGlow(cv, 288, 124, 100, 100, [69, 166, 255], 0.30 * breatheAt(2.5));
+    cv.fillRect(196, 18, 1, 228, [255, 255, 255, 26]);
+
+    const white = [242, 246, 251, 255], unit = [138, 163, 190, 255], lbl = [142, 176, 212, 255];
+    const rawInst = finiteOrNull(vehicle && vehicle.instFuelL100);
+    const rawAvg = finiteOrNull(vehicle && vehicle.avgFuelL100);
+    const rawPower = finiteOrNull(vehicle && vehicle.powerKw);
+    const rawTorque = finiteOrNull(vehicle && vehicle.torqueNm);
+    const inst = rawInst !== null ? rawInst.toFixed(1) : '--';
+    const avg = rawAvg !== null ? rawAvg.toFixed(1) : '--';
+    const power = rawPower !== null ? String(Math.round(rawPower)) : '--';
+    const torque = rawTorque !== null ? String(Math.round(rawTorque)) : '--';
+
+    const labelBar = function (x, y, color, delay) {
+        const p = pulseAt(delay || 0);
+        cv.fillRoundRect(x, y, 3, 13, 1.5, [color[0], color[1], color[2], Math.round(255 * p)]);
+    };
+    const progress = function (x, y, raw, max, color, endpointDelay, sheenDelay) {
+        cv.fillRoundRect(x, y, 160, 5, 2.5, [255, 255, 255, 31]);
+        if (raw === null) return;
+        const fw = 160 * clamp(raw / max, 0, 1);
+        cv.fillRoundRect(x, y, fw, 5, 2.5, color);
+        const px = x + fw, py = y + 2.5;
+        const ep = pulseAt(endpointDelay || 0);
+        cv.fillCircle(px, py, 7, [color[0], color[1], color[2], Math.round(255 * 0.25 * ep)]);
+        cv.fillCircle(px, py, 2.8, [255, 255, 255, Math.round(255 * ep)]);
+        // bar sheen: translateX 0 -> 58px over 2.6s, fading at both ends, clipped to the fill.
+        const u = ((((t + (sheenDelay || 0)) % 2.6) + 2.6) % 2.6) / 2.6;
+        let op;
+        if (u < 0.15) op = (u / 0.15) * 0.75;
+        else if (u < 0.85) op = 0.75 - ((u - 0.15) / 0.70) * 0.20;
+        else op = ((1 - u) / 0.15) * 0.55;
+        const sx = x + 4 + 58 * u;
+        const sw = Math.min(16, x + fw - sx);
+        if (sw > 0.2 && op > 0.01) {
+            cv.fillRoundRect(sx, y, sw, 5, 2.5, [255, 255, 255, Math.round(255 * op)]);
+        }
+    };
+
+    // left top: instant fuel
+    labelBar(46, 26, [255, 180, 92], 0);
+    drawOutlinedText(cv, font, '\u77ac\u65f6\u6cb9\u8017', 56, 39, 140, 14, lbl, 'left', false);
+    drawOutlinedText(cv, font, inst, 24, 90, 70, 42, white, 'right', false);
+    drawOutlinedText(cv, font, 'L/100km', 102, 87, 100, 14, unit, 'left', false);
+    progress(24, 108, rawInst, 20, [255, 180, 92, 255], 0, 0.2);
+    // left bottom: average fuel
+    labelBar(46, 148, [132, 169, 206], 1.6);
+    drawOutlinedText(cv, font, '\u5e73\u5747\u6cb9\u8017', 56, 161, 140, 14, lbl, 'left', false);
+    drawOutlinedText(cv, font, avg, 24, 212, 70, 38, white, 'right', false);
+    drawOutlinedText(cv, font, 'L/100km', 102, 209, 100, 14, unit, 'left', false);
+    progress(24, 230, rawAvg, 20, [132, 169, 206, 255], 1.6, 1.3);
+    // right top: power
+    labelBar(230, 26, [69, 214, 255], 0);
+    drawOutlinedText(cv, font, '\u529f\u7387', 240, 39, 140, 14, lbl, 'left', false);
+    drawOutlinedText(cv, font, power, 200, 90, 80, 42, white, 'right', false);
+    drawOutlinedText(cv, font, 'kW', 288, 87, 60, 14, unit, 'left', false);
+    progress(208, 108, rawPower, 200, [69, 214, 255, 255], 1.6, 0.8);
+    // right bottom: torque
+    labelBar(230, 148, [124, 140, 255], 1.6);
+    drawOutlinedText(cv, font, '\u626d\u77e9', 240, 161, 140, 14, lbl, 'left', false);
+    drawOutlinedText(cv, font, torque, 200, 212, 80, 38, white, 'right', false);
+    drawOutlinedText(cv, font, 'N\u00b7m', 288, 209, 60, 14, unit, 'left', false);
+    progress(208, 230, rawTorque, 450, [124, 140, 255, 255], 0, 1.9);
+
+    // page dots: page 2 active
+    cv.fillCircle(190, 320, 3.2, [255, 255, 255, 64]);
+    cv.fillCircle(202, 320, 3.2, [69, 214, 255, 255]);
+    return cv.data;
+}
+
+/* ---------- service ---------- */
 
 function fileKey(file) {
     try {
         const st = fs.statSync(file);
         return st.size + ':' + st.mtime.getTime();
-    } catch (e) {
-        return '';
-    }
+    } catch (e) { return ''; }
+}
+
+function readJson(file) {
+    try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return null; }
+}
+
+function writeRaw(file, buf) {
+    fs.writeFileSync(file, buf);
+}
+
+function mkdirp(dir) {
+    if (!dir || fs.existsSync(dir)) return;
+    mkdirp(path.dirname(dir));
+    try { fs.mkdirSync(dir); } catch (e) { if (!fs.existsSync(dir)) throw e; }
+}
+
+function dumpFrames(args, font) {
+    const dir = args.dumpDir;
+    mkdirp(dir);
+    let media = readJson(args.media) || { active: false };
+    if (media.state && typeof media.state === 'object') media = media.state;
+    let cover = null;
+    try { cover = decodeCover(fs.readFileSync(args.cover)); } catch (e) {}
+    const weather = readJson(args.weather) || {};
+    const vehicle = readJson(args.vehicle) || {};
+    const base = renderMediaBase(media, cover, font);
+    writeRaw(path.join(dir, 'media-base.rgba'), base);
+    writeRaw(path.join(dir, 'eq.rgba'), renderEq(1.2));
+    writeRaw(path.join(dir, 'halo.rgba'), renderHalo(1.2));
+    writeRaw(path.join(dir, 'knob.rgba'), renderKnob(1.2, media.durationMs > 0 ? clamp((media.positionMs || 0) / media.durationMs, 0, 1) : 0));
+    fontForTop = font;
+    writeRaw(path.join(dir, 'top.rgba'), renderTopCard(weather, new Date(), font));
+    writeRaw(path.join(dir, 'bc1.rgba'), renderBC1(vehicle, font));
+    writeRaw(path.join(dir, 'bc2.rgba'), renderBC2(vehicle, font, 1.2));
+    console.log('dumped frames to ' + dir);
 }
 
 function main() {
     const args = parseArgs(process.argv.slice(2));
     const font = loadFont(FONT_DIR);
-    let lastMediaKey = '';
-    let lastCoverKey = '';
-    let lastCoverSha = '';
-    let lastVisualKey = '';
-    let cover = null;
-    let frame = null;
-    let visible = false;
-    let layer = 0;
-    let crReady = false;
+    fontForTop = font;
+    if (args.dumpDir) { dumpFrames(args, font); return; }
 
+    const state = {
+        media: null, cover: null, coverSha: '', mediaKey: '', mediaVisible: false, positionFrac: 0,
+        weather: null, weatherKey: '', dateKey: '',
+        vehicle: null, vehicleKey: '', bcPage: 1, bcKey: '',
+        lastWeatherFetch: 0,
+    };
+    let layer = { base: 0, eq: 0, halo: 0, knob: 0, top: 0, bc: 0 };
+    let crReady = false;
+    const bcStart = Date.now();
     const cr = new ClusterRender('carwith_media', args.socket);
-    function sendFrame() {
-        if (!layer) return;
-        if (frame && visible) {
-            cr.pixels(layer, null, frame);
-            cr.set(layer, { visible: true });
-        } else {
-            cr.set(layer, { visible: false });
+
+    function sendLayer(ref, frame) {
+        if (!ref || !frame) return;
+        cr.pixels(ref, null, frame);
+    }
+    function setVisible(ref, visible) {
+        if (ref) cr.set(ref, { visible: !!visible });
+    }
+
+    function bcPageAt(now) {
+        if (!(args.bcCycleSec > 0)) return 1;
+        return 1 + (Math.floor(Math.max(0, now - bcStart) / (args.bcCycleSec * 1000)) % 2);
+    }
+
+    function createLayers() {
+        layer.base = cr.image({ target: args.target, klass: 'content', z: 0, x: 0, y: 0, w: WIDTH, h: HEIGHT, iw: WIDTH, ih: HEIGHT, visible: false, contend: true });
+        layer.eq = cr.image({ target: args.target, klass: 'overlay', z: 2, x: 520, y: 252, w: 288, h: 40, iw: 288, ih: 40, visible: false, contend: false });
+        layer.halo = cr.image({ target: args.target, klass: 'overlay', z: 1, x: 296, y: 62, w: 224, h: 224, iw: 224, ih: 224, visible: false, contend: false });
+        layer.knob = cr.image({ target: args.target, klass: 'overlay', z: 3, x: 312, y: 418, w: 502, h: 44, iw: 502, ih: 44, visible: false, contend: false });
+        if (!args.noPanel) {
+            layer.top = cr.image({ target: 'panel', klass: 'overlay', z: 20, x: 720, y: 22, w: 480, h: 78, iw: 480, ih: 78, visible: true, contend: false });
+            layer.bc = cr.image({ target: 'panel', klass: 'overlay', z: 21, x: 1268, y: 186, w: 392, h: 338, iw: 392, ih: 338, visible: true, contend: false });
         }
     }
+
+    function sendAll() {
+        if (!crReady) return;
+        if (state.mediaVisible && state.media) {
+            const base = renderMediaBase(state.media, state.cover, font);
+            sendLayer(layer.base, base);
+            setVisible(layer.base, true);
+            sendLayer(layer.eq, renderEq(Date.now() / 1000));
+            setVisible(layer.eq, true);
+            sendLayer(layer.halo, renderHalo(Date.now() / 1000));
+            setVisible(layer.halo, true);
+            sendLayer(layer.knob, renderKnob(Date.now() / 1000, state.positionFrac));
+            setVisible(layer.knob, true);
+        } else {
+            [layer.base, layer.eq, layer.halo, layer.knob].forEach(function (r) { setVisible(r, false); });
+        }
+        if (layer.top) {
+            sendLayer(layer.top, renderTopCard(state.weather, new Date(), font));
+            setVisible(layer.top, true);
+        }
+        if (layer.bc) {
+            sendLayer(layer.bc, state.bcPage === 2 ? renderBC2(state.vehicle, font, Date.now() / 1000) : renderBC1(state.vehicle, font));
+            setVisible(layer.bc, true);
+        }
+    }
+
     cr.on('ready', function () {
         crReady = true;
-        log('cluster-render ready; target=' + args.target);
-        if (!layer) {
-            layer = cr.image({
-                target: args.target,
-                klass: 'content',
-                z: 0,
-                x: 0,
-                y: 0,
-                w: WIDTH,
-                h: HEIGHT,
-                iw: WIDTH,
-                ih: HEIGHT,
-                sampling: 'nearest',
-                visible: false,
-                contend: true,
-            });
-            if (!layer) {
-                log('cluster-render refused image layer');
-                return;
-            }
-        }
-        if (frame && visible) sendFrame();
+        log('cluster-render ready; target=' + args.target + ' panel=' + (!args.noPanel));
+        if (!layer.base) createLayers();
+        sendAll();
     });
-    cr.on('refused', function (op, ref, reason) {
-        log('cluster-render refused ' + op + ' ref=' + ref + ': ' + reason);
-    });
-    cr.on('layer', function (ref, state, reason) {
-        if (ref === layer && state === 'error') log('layer error: ' + reason);
-    });
-    cr.on('target', function (target, state, holder, reason) {
-        if (target === args.target) log('target ' + target + ' state=' + state + ' holder=' + (holder || '') + (reason ? ' reason=' + reason : ''));
+    cr.on('refused', function (op, ref, reason) { log('cluster-render refused ' + op + ' ref=' + ref + ': ' + reason); });
+    cr.on('layer', function (ref, st, reason) { if (st === 'error') log('layer error: ' + reason); });
+    cr.on('target', function (target, st, holder, reason) {
+        if (target === args.target || target === 'panel') log('target ' + target + ' state=' + st + ' holder=' + (holder || '') + (reason ? ' reason=' + reason : ''));
     });
     cr.connect();
 
-    function refresh(force) {
-        const mediaKey = fileKey(args.media);
-        if (!force && mediaKey === lastMediaKey) return;
-        lastMediaKey = mediaKey;
-        let media = null;
+    function fetchWeather(force) {
+        if (args.noWeatherFetch) return;
+        const now = Date.now();
+        if (!force && now - state.lastWeatherFetch < 30 * 60 * 1000) return;
+        state.lastWeatherFetch = now;
         try {
-            media = JSON.parse(fs.readFileSync(args.media, 'utf8'));
-        } catch (e) {
-            media = null;
-        }
-        const coverInfo = media && media.cover ? media.cover : {};
-        const sha = coverInfo.present ? String(coverInfo.sha256 || '') : '';
-        if (sha !== lastCoverSha || force) {
-            lastCoverSha = sha;
-            cover = null;
-            lastCoverKey = '';
-            if (sha) {
-                try {
-                    const data = fs.readFileSync(args.cover);
-                    lastCoverKey = fileKey(args.cover);
-                    cover = decodeCover(data);
-                    if (!cover) log('cover decode returned no image');
-                } catch (e) {
-                    cover = null;
-                }
-            }
-        }
-        const key = visualKey(media, sha);
-        if (!force && key === lastVisualKey) return;
-        lastVisualKey = key;
-        const nextFrame = renderCard(media, cover, font);
-        const nextVisible = Boolean(nextFrame);
-        if (nextFrame) frame = nextFrame;
-        visible = nextVisible;
-        if (crReady && layer) sendFrame();
-        log('media ' + (nextVisible ? 'shown' : 'hidden') +
-            (media && media.title ? ' title=' + media.title : ''));
+            const py = fs.existsSync(args.python) ? args.python : 'python3';
+            const child = cp.execFile(py, [path.join(__dirname, 'weather_fetch.py'), '--config', args.weatherConfig, '--out', args.weather], { timeout: 15000 }, function (err) {
+                if (err) log('weather fetch failed: ' + (err.message || err));
+            });
+            if (child && child.on) child.on('error', function (err) { log('weather exec failed: ' + err.message); });
+        } catch (e) { log('weather spawn failed: ' + e.message); }
     }
 
-    refresh(true);
-    const timer = setInterval(function () {
-        try {
-            refresh(false);
-        } catch (e) {
-            log('refresh failed: ' + (e && e.message || e));
+    function refreshMedia(force) {
+        const key = fileKey(args.media);
+        if (!force && key === state.mediaKey) return;
+        state.mediaKey = key;
+        let media = readJson(args.media);
+        if (media && media.state && typeof media.state === 'object') media = media.state;
+        const coverInfo = media && media.cover ? media.cover : {};
+        const sha = coverInfo.present ? String(coverInfo.sha256 || '') : '';
+        if (sha !== state.coverSha || force) {
+            state.coverSha = sha;
+            state.cover = null;
+            if (sha) {
+                try { state.cover = decodeCover(fs.readFileSync(args.cover)); if (!state.cover) log('cover decode returned no image'); } catch (e) { state.cover = null; }
+            }
         }
+        const lyrics = media && Array.isArray(media.lyrics) ? media.lyrics : [];
+        const visualKey = [
+            media && media.active ? 1 : 0, media && media.title || '', media && media.artist || '', media && media.album || '',
+            lyrics.join('\n'), sha,
+            Math.round((Number(media && media.durationMs) || 0) / 1000),
+            Math.floor((Number(media && media.positionMs) || 0) / 5000),
+        ].join('|');
+        const active = !!(media && media.active && (media.title || media.artist));
+        const wasVisible = state.mediaVisible;
+        state.media = media;
+        state.mediaVisible = active;
+        state.positionFrac = media && Number(media.durationMs) > 0 ? clamp((Number(media.positionMs) || 0) / Number(media.durationMs), 0, 1) : 0;
+        if (!active) {
+            if (wasVisible) {
+                [layer.base, layer.eq, layer.halo, layer.knob].forEach(function (r) { setVisible(r, false); });
+                log('media hidden');
+            }
+            state.mediaKey = key;
+            return;
+        }
+        if (force || visualKey !== state.mediaVisualKey) {
+            state.mediaVisualKey = visualKey;
+            if (crReady) {
+                const phase = Date.now() / 1000;
+                sendLayer(layer.base, renderMediaBase(state.media, state.cover, font));
+                setVisible(layer.base, true);
+                sendLayer(layer.eq, renderEq(phase));
+                setVisible(layer.eq, true);
+                sendLayer(layer.halo, renderHalo(phase));
+                setVisible(layer.halo, true);
+                sendLayer(layer.knob, renderKnob(phase, state.positionFrac));
+                setVisible(layer.knob, true);
+            }
+            log('media shown title=' + (media.title || ''));
+        } else if (!wasVisible && crReady) {
+            sendAll();
+        }
+    }
+
+    function refreshTop(force) {
+        const key = fileKey(args.weather);
+        const date = dateLabel(new Date());
+        if (!force && key === state.weatherKey && date === state.dateKey) return;
+        state.weatherKey = key;
+        state.dateKey = date;
+        state.weather = readJson(args.weather) || {};
+        if (crReady && layer.top) {
+            sendLayer(layer.top, renderTopCard(state.weather, new Date(), font));
+            setVisible(layer.top, true);
+        }
+    }
+
+    function refreshBC(force) {
+        const key = fileKey(args.vehicle);
+        const page = bcPageAt(Date.now());
+        if (!force && key === state.vehicleKey && page === state.bcPage) return;
+        state.vehicleKey = key;
+        state.bcPage = page;
+        state.vehicle = readJson(args.vehicle) || {};
+        if (crReady && layer.bc) {
+            sendLayer(layer.bc, page === 2 ? renderBC2(state.vehicle, font, Date.now() / 1000) : renderBC1(state.vehicle, font));
+            setVisible(layer.bc, true);
+        }
+    }
+
+    fetchWeather(true);
+    refreshMedia(true);
+    refreshTop(true);
+    refreshBC(true);
+
+    const poll = setInterval(function () {
+        try { refreshMedia(false); } catch (e) { log('media refresh: ' + (e && e.message || e)); }
+        try { refreshTop(false); } catch (e) { log('top refresh: ' + (e && e.message || e)); }
+        try { refreshBC(false); } catch (e) { log('bc refresh: ' + (e && e.message || e)); }
+        try { fetchWeather(false); } catch (e) { log('weather: ' + (e && e.message || e)); }
     }, 250);
 
+    let animTick = 0;
+    const anim = setInterval(function () {
+        if (!crReady) return;
+        const phase = Date.now() / 1000;
+        animTick++;
+        if (state.mediaVisible) {
+            try {
+                sendLayer(layer.eq, renderEq(phase));
+                if (layer.eq) setVisible(layer.eq, true);
+                if (animTick % 2 === 0) {
+                    sendLayer(layer.halo, renderHalo(phase));
+                    if (layer.halo) setVisible(layer.halo, true);
+                }
+                sendLayer(layer.knob, renderKnob(phase, state.positionFrac));
+                if (layer.knob) setVisible(layer.knob, true);
+            } catch (e) { log('animation: ' + (e && e.message || e)); }
+        }
+        if (layer.bc && state.bcPage === 2 && (animTick % 2 === 0)) {
+            try {
+                sendLayer(layer.bc, renderBC2(state.vehicle, font, phase));
+                setVisible(layer.bc, true);
+            } catch (e) { log('bc animation: ' + (e && e.message || e)); }
+        }
+    }, 125);
+
     function stop() {
-        clearInterval(timer);
+        clearInterval(poll);
+        clearInterval(anim);
         cr.close();
         process.exit(0);
     }
@@ -649,7 +1278,13 @@ if (require.main === module) main();
 module.exports = {
     Canvas: Canvas,
     loadFont: loadFont,
-    renderCard: renderCard,
+    renderMediaBase: renderMediaBase,
+    renderHalo: renderHalo,
+    renderEq: renderEq,
+    renderKnob: renderKnob,
+    renderTopCard: renderTopCard,
+    renderBC1: renderBC1,
+    renderBC2: renderBC2,
     decodeCover: decodeCover,
     fitText: fitText,
     textWidth: textWidth,

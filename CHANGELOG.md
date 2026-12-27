@@ -2,6 +2,18 @@
 
 本项目每次发布新版本都必须更新本文件和 GitHub Release 说明，写清改动内容、适用范围和已知限制。
 
+## 0.6.0 · 沉浸式媒体展示、日期/天气与多功能 BC 卡片
+
+- 重做仪表盘中央媒体展示：歌曲封面放大模糊作为背景，沿两侧大括号轮廓和上下边缘羽化；封面侧置、标题/歌手/专辑在右、两行歌词（第一行当前、第二行下一句）、底部进度条；新增动态均衡条、封面脉冲光环/旋转虚线环、进度圆点等小图层动效。
+- 新增顶部独立日期/天气区域（`panel` target，480×78 @ world 720,22）：无底图、无边框、无竖线，单行显示天气图标 + 日期 + 天气；天气由 `weather_fetch.py` 通过 Open-Meteo 获取并缓存到 `/run/carwith/weather.json`（默认上海坐标，可用 `/var/opt/carwith/weather.json` 配置，30 分钟刷新）。
+- 右侧原厂 `0x200` BC 卡片替换为多功能 BC 卡片（`panel` target，392×338 @ world 1268,186，全透明、无边框、无标题行）：
+  - 第 1 页：俯视车辆 + 四轮胎压/胎温 + 12V/机油/变速箱油温；
+  - 第 2 页：瞬时油耗、平均油耗（左列相邻）、功率、扭矩，带进度条扫光、端点脉冲、标签竖条脉冲和背景光晕呼吸；每 12 秒自动切换（`--bc-cycle-sec` 可调）。
+- 新增 `carwith-vehicle.service` / `vehicle_bridge.js`：通过 `/usr/lib/someip.node` 读取原厂 SOME/IP 车辆信号（TPMS、CDS、CDS2、FES、KombiIF、BasicDataSet 等）并写入 `/run/carwith/vehicle.json`；首次启动用 `someip_gen.js` 和车机自带生成器生成接口配置；不可用时 BC 数据项显示 `--`。
+- 字体图集重新生成为 36px（原 22px），提升大字号清晰度；媒体背景与动态效果分层，避免整帧高频上传。
+- 新增天气抓取、车辆数据桥、SOME/IP 生成器和 BC 两页渲染的自动化测试。
+- 新增 `docs/v0.6.0-cluster-overlay.md` 风险、回滚与实车验证说明；U盘离线包：`carwith-mgu-usb-0.6.0.zip`。
+
 ## 0.5.0 · 仪表盘中央媒体卡片与需求方向调整
 
 - 需求方向调整：暂停 WLAN Direct 开发调试，默认网络模式改为 `phone_hotspot`（手机热点上行）；不再把 CarLife 视频流直接投到仪表盘/HUD，改为 MGU 端采集数据并重绘。

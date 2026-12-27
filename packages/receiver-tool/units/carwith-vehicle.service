@@ -1,0 +1,17 @@
+[Unit]
+Description=CarWith vehicle SOME/IP data bridge
+After=local-fs.target carwith-transport.service
+Wants=local-fs.target
+
+[Service]
+Type=simple
+RuntimeDirectory=carwith
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/node /var/opt/carwith-receiver/current/payload/cluster/vehicle_bridge.js --out /run/carwith/vehicle.json --runtime-dir /run/carwith
+Restart=always
+RestartSec=5
+SyslogIdentifier=carwith-vehicle
+
+[Install]
+WantedBy=multi-user.target

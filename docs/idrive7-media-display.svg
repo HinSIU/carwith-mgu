@@ -1,0 +1,324 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1088" height="480" viewBox="0 0 1088 480">
+<title>CarWith immersive central media display (1088x480 slot)</title>
+
+<defs>
+  <style>
+    .cn { font-family: 'Microsoft YaHei', 'Noto Sans CJK SC', 'Source Han Sans SC', sans-serif; }
+    .num { font-family: Bahnschrift, 'DIN Alternate', 'Segoe UI', Arial, sans-serif; }
+    .halo { paint-order: stroke; stroke: #04070c; stroke-width: 4px; stroke-linejoin: round; }
+    @keyframes pulse { 0%,100% { opacity:.35; transform:scale(1); } 50% { opacity:.85; transform:scale(1.06); } }
+    @keyframes spin { to { transform:rotate(360deg); } }
+    @keyframes eq { 0%,100% { transform:scaleY(.35); } 50% { transform:scaleY(1); } }
+    @keyframes eqRad { 0%,100% { transform:scaleY(.3); } 50% { transform:scaleY(1); } }
+    @keyframes drift { 0% { transform:translate(0,0); opacity:0; } 20% { opacity:.7; } 100% { transform:translate(16px,-44px); opacity:0; } }
+    @keyframes breathe { 0%,100% { opacity:.24; } 50% { opacity:.5; } }
+    @keyframes sweep { 0% { transform:translateX(-300px); opacity:0; } 18% { opacity:.55; } 70% { opacity:.38; } 100% { transform:translateX(1260px); opacity:0; } }
+    .sweep { animation: sweep 7s linear infinite; }
+    @keyframes dash { to { stroke-dashoffset: -136; } }
+    .wave { animation: dash 2.8s linear infinite; }
+    @keyframes sheen { 0% { transform:translateX(0); opacity:0; } 15% { opacity:.75; } 85% { opacity:.55; } 100% { transform:translateX(58px); opacity:0; } }
+    .barSheen { animation: sheen 2.6s linear infinite; }
+    .pulse { animation: pulse 3.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+    .pulse.delay2 { animation-delay: -1.6s; }
+    .spin { animation: spin 16s linear infinite; transform-box: fill-box; transform-origin: center; }
+    .eq { animation: eq 0.9s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 100%; }
+    .eqRad { animation: eqRad 0.9s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 0%; }
+    .drift { animation: drift 4.8s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+    .pulseSlow { animation: breathe 5s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+    .pulseSlow.delay2 { animation-delay: -2.5s; }
+  </style>
+  <linearGradient id="bgGrad" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#020407"/>
+    <stop offset="100%" stop-color="#05090f"/>
+  </linearGradient>
+  <radialGradient id="centerGlow" cx="50%" cy="48%" r="52%">
+    <stop offset="0%" stop-color="#0b1a2c" stop-opacity="0.42"/>
+    <stop offset="55%" stop-color="#07111d" stop-opacity="0.2"/>
+    <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="wingLeftGlow" cx="0%" cy="55%" r="55%">
+    <stop offset="0%" stop-color="#0d1724" stop-opacity="0.5"/>
+    <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="wingRightGlow" cx="100%" cy="55%" r="55%">
+    <stop offset="0%" stop-color="#24140c" stop-opacity="0.5"/>
+    <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="slotBg" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#03060a"/>
+    <stop offset="100%" stop-color="#0a131e"/>
+  </linearGradient>
+  <radialGradient id="cardGlow" cx="50%" cy="50%" r="50%">
+    <stop offset="0%" stop-color="#14304e" stop-opacity="0.18"/>
+    <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="panelBg" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#0c1521"/>
+    <stop offset="100%" stop-color="#080e18"/>
+  </linearGradient>
+  <linearGradient id="mapBg" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="#05090f"/>
+    <stop offset="100%" stop-color="#080d15"/>
+  </linearGradient>
+  <radialGradient id="mapGlow" cx="50%" cy="50%" r="50%">
+    <stop offset="0%" stop-color="#16324f" stop-opacity="0.5"/>
+    <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="mapVignette" cx="50%" cy="50%" r="62%">
+    <stop offset="55%" stop-color="#000000" stop-opacity="0"/>
+    <stop offset="100%" stop-color="#020407" stop-opacity="0.94"/>
+  </radialGradient>
+  <!-- immersive media display -->
+  <linearGradient id="mediaTintH" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0%" stop-color="#04070c" stop-opacity="0.94"/>
+    <stop offset="22%" stop-color="#04070c" stop-opacity="0.54"/>
+    <stop offset="50%" stop-color="#04070c" stop-opacity="0.14"/>
+    <stop offset="78%" stop-color="#04070c" stop-opacity="0.50"/>
+    <stop offset="100%" stop-color="#04070c" stop-opacity="0.94"/>
+  </linearGradient>
+  <linearGradient id="mediaTintV" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#04070c" stop-opacity="0.64"/>
+    <stop offset="24%" stop-color="#04070c" stop-opacity="0.04"/>
+    <stop offset="72%" stop-color="#04070c" stop-opacity="0.06"/>
+    <stop offset="100%" stop-color="#04070c" stop-opacity="0.72"/>
+  </linearGradient>
+  <radialGradient id="tpmsGlow" cx="50%" cy="50%" r="50%">
+    <stop offset="0%" stop-color="#2a6ea8" stop-opacity="0.28"/>
+    <stop offset="100%" stop-color="#2a6ea8" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="glowWarm" cx="50%" cy="50%" r="50%">
+    <stop offset="0%" stop-color="#ff8a3a" stop-opacity="0.34"/>
+    <stop offset="100%" stop-color="#ff8a3a" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="glowCool" cx="50%" cy="50%" r="50%">
+    <stop offset="0%" stop-color="#45a6ff" stop-opacity="0.26"/>
+    <stop offset="100%" stop-color="#45a6ff" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="centerScrim" cx="50%" cy="50%" r="50%">
+    <stop offset="0%" stop-color="#04080e" stop-opacity="0.62"/>
+    <stop offset="70%" stop-color="#04080e" stop-opacity="0.32"/>
+    <stop offset="100%" stop-color="#04080e" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="progressGrad" x1="316" y1="0" x2="514" y2="0" gradientUnits="userSpaceOnUse">
+    <stop offset="0%" stop-color="#45d6ff"/>
+    <stop offset="100%" stop-color="#a6ecff"/>
+  </linearGradient>
+  <linearGradient id="eqGrad" x1="524" y1="0" x2="804" y2="0" gradientUnits="userSpaceOnUse">
+    <stop offset="0%" stop-color="#45d6ff"/>
+    <stop offset="52%" stop-color="#7c8cff"/>
+    <stop offset="100%" stop-color="#ff9a4a"/>
+  </linearGradient>
+  <linearGradient id="barSheenGrad" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
+    <stop offset="50%" stop-color="#ffffff" stop-opacity="0.75"/>
+    <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="lightSweep" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0%" stop-color="#9fe8ff" stop-opacity="0"/>
+    <stop offset="45%" stop-color="#9fe8ff" stop-opacity="0.22"/>
+    <stop offset="55%" stop-color="#ffffff" stop-opacity="0.26"/>
+    <stop offset="100%" stop-color="#9fe8ff" stop-opacity="0"/>
+  </linearGradient>
+  <filter id="braceFeather" x="-15%" y="-15%" width="130%" height="130%">
+    <feGaussianBlur stdDeviation="22"/>
+  </filter>
+  <mask id="mediaBraceMask" maskUnits="userSpaceOnUse" x="0" y="0" width="1088" height="480">
+    <rect width="1088" height="480" fill="#000000"/>
+    <path d="M 230 8 C 146 70 88 146 88 240 C 88 334 146 410 230 472 L 858 472 C 942 410 1000 334 1000 240 C 1000 146 942 70 858 8 Z" fill="#ffffff" filter="url(#braceFeather)"/>
+  </mask>
+  <linearGradient id="accentGrad" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#45d6ff"/>
+    <stop offset="100%" stop-color="#ff9a4a"/>
+  </linearGradient>
+  <linearGradient id="coverGloss" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/>
+    <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="infoCardBg" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#0a0f16" stop-opacity="0.88"/>
+    <stop offset="100%" stop-color="#04070c" stop-opacity="0.80"/>
+  </linearGradient>
+  <linearGradient id="lyricBeam" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0%" stop-color="#45d6ff" stop-opacity="0.85"/>
+    <stop offset="70%" stop-color="#45d6ff" stop-opacity="0.25"/>
+    <stop offset="100%" stop-color="#45d6ff" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="mediaFadeXGrad" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0%" stop-color="#000000"/>
+    <stop offset="7%" stop-color="#000000"/>
+    <stop offset="27%" stop-color="#ffffff"/>
+    <stop offset="73%" stop-color="#ffffff"/>
+    <stop offset="93%" stop-color="#000000"/>
+    <stop offset="100%" stop-color="#000000"/>
+  </linearGradient>
+  <linearGradient id="mediaFadeYGrad" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#000000"/>
+    <stop offset="10%" stop-color="#ffffff"/>
+    <stop offset="90%" stop-color="#ffffff"/>
+    <stop offset="100%" stop-color="#000000"/>
+  </linearGradient>
+  <mask id="mediaFadeX" maskUnits="userSpaceOnUse" x="0" y="0" width="1088" height="480">
+    <rect width="1088" height="480" fill="url(#mediaFadeXGrad)"/>
+  </mask>
+  <mask id="mediaFadeY" maskUnits="userSpaceOnUse" x="0" y="0" width="1088" height="480">
+    <rect width="1088" height="480" fill="url(#mediaFadeYGrad)"/>
+  </mask>
+  <clipPath id="mediaClip">
+    <rect width="1088" height="480"/>
+  </clipPath>
+  <filter id="mediaBlur" x="-20%" y="-20%" width="140%" height="140%">
+    <feGaussianBlur stdDeviation="16"/>
+  </filter>
+  <filter id="blur12" x="-25%" y="-25%" width="150%" height="150%">
+    <feGaussianBlur stdDeviation="12"/>
+  </filter>
+  <filter id="dropShadow" x="-20%" y="-20%" width="140%" height="140%">
+    <feDropShadow dx="0" dy="4" stdDeviation="7" flood-color="#000000" flood-opacity="0.55"/>
+  </filter>
+  <filter id="blur16" x="-35%" y="-35%" width="170%" height="170%">
+    <feGaussianBlur stdDeviation="16"/>
+  </filter>
+  <filter id="blur8" x="-30%" y="-30%" width="160%" height="160%">
+    <feGaussianBlur stdDeviation="8"/>
+  </filter>
+  <filter id="blur6" x="-25%" y="-25%" width="150%" height="150%">
+    <feGaussianBlur stdDeviation="6"/>
+  </filter>
+  <filter id="blur3" x="-25%" y="-25%" width="150%" height="150%">
+    <feGaussianBlur stdDeviation="3"/>
+  </filter>
+  <radialGradient id="slotMaskGrad" cx="50%" cy="50%" r="72%">
+    <stop offset="0%" stop-color="#ffffff"/>
+    <stop offset="70%" stop-color="#ffffff"/>
+    <stop offset="100%" stop-color="#000000"/>
+  </radialGradient>
+  <mask id="slotMask" maskUnits="userSpaceOnUse" x="380" y="90" width="1160" height="540">
+    <rect x="416" y="120" width="1088" height="480" rx="30" fill="url(#slotMaskGrad)"/>
+  </mask>
+  <clipPath id="slotClip">
+    <rect x="416" y="120" width="1088" height="480" rx="24"/>
+  </clipPath>
+  <clipPath id="coverClip">
+    <rect x="316" y="82" width="184" height="184" rx="20"/>
+  </clipPath>
+  <clipPath id="coverSmallClip">
+    <rect x="1362" y="188" width="116" height="116" rx="14"/>
+  </clipPath>
+  
+<symbol id="coverArt" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="coverSky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2c4bc4"/>
+      <stop offset="52%" stop-color="#7a4fc8"/>
+      <stop offset="100%" stop-color="#f08a55"/>
+    </linearGradient>
+  </defs>
+  <rect width="100" height="100" fill="url(#coverSky)"/>
+  <circle cx="70" cy="29" r="17" fill="#ffc46b"/>
+  <polygon points="0,79 30,48 57,75 80,58 100,82 100,100 0,100" fill="#1b2447"/>
+  <polygon points="0,88 40,67 72,88 100,75 100,100 0,100" fill="#101630"/>
+  <circle cx="50" cy="50" r="36" fill="none" stroke="#ffffff" stroke-opacity="0.35" stroke-width="1.3"/>
+</symbol>
+
+</defs>
+<g id="media-display">
+<rect width="1088" height="480" fill="#04070c"/>
+<!-- enlarged cover art as background, feathered along two large brace curves -->
+<g clip-path="url(#mediaClip)">
+  <g mask="url(#mediaBraceMask)">
+    <rect width="1088" height="480" fill="#05080f"/>
+    <g transform="rotate(-5 544 240)">
+      <use href="#coverArt" x="-160" y="-220" width="1408" height="920" filter="url(#mediaBlur)" opacity="0.95"/>
+    </g>
+    <rect width="1088" height="480" fill="url(#mediaTintH)"/>
+    <rect width="1088" height="480" fill="url(#mediaTintV)"/>
+    <ellipse cx="410" cy="170" rx="380" ry="250" fill="url(#glowWarm)" class="pulseSlow"/>
+    <ellipse cx="760" cy="340" rx="380" ry="250" fill="url(#glowCool)" class="pulseSlow delay2"/>
+    <path d="M -20 360 C 120 330 200 400 330 370 S 560 320 700 360 S 940 400 1108 350" fill="none" stroke="#8fe4ff" stroke-width="2" opacity="0.16"/>
+    <path d="M -20 392 C 140 362 230 432 380 397 S 620 352 760 392 S 980 432 1108 387" fill="none" stroke="#ffb36b" stroke-width="2" opacity="0.13"/>
+    <!-- moving light sweep -->
+    <g class="sweep" style="animation-delay:-2.8s">
+      <rect x="-160" y="-100" width="170" height="700" fill="url(#lightSweep)" transform="skewX(-18)"/>
+    </g>
+  </g>
+</g>
+
+<!-- soft scrim for foreground readability -->
+<ellipse cx="544" cy="240" rx="330" ry="250" fill="url(#centerScrim)"/>
+
+<!-- cover halo, rotating ring -->
+<g class="pulse" opacity="0.9">
+  <circle cx="408" cy="174" r="102" fill="none" stroke="#45d6ff" stroke-opacity="0.26" stroke-width="2"/>
+</g>
+<g class="pulse delay2" opacity="0.9">
+  <circle cx="408" cy="174" r="110" fill="none" stroke="#ff9a4a" stroke-opacity="0.18" stroke-width="2"/>
+</g>
+<circle cx="408" cy="174" r="106" fill="none" stroke="#8fe4ff" stroke-opacity="0.3" stroke-width="1.4" stroke-dasharray="4 10" class="spin"/>
+
+<!-- cover, left side -->
+<rect x="310" y="76" width="196" height="196" rx="28" fill="#000000" opacity="0.5" filter="url(#blur12)"/>
+<rect x="312" y="78" width="192" height="192" rx="24" fill="#ffffff" fill-opacity="0.08" stroke="#ffffff" stroke-opacity="0.22" stroke-width="1.5"/>
+<g clip-path="url(#coverClip)">
+  <use href="#coverArt" x="316" y="82" width="184" height="184"/>
+  <rect x="316" y="82" width="184" height="84" fill="url(#coverGloss)"/>
+</g>
+<circle cx="480" cy="246" r="16" fill="#0a101a" fill-opacity="0.88" stroke="#45d6ff" stroke-opacity="0.7" stroke-width="1.5"/>
+<text x="480" y="252" font-size="16" text-anchor="middle" class="num" fill="#8fe4ff">♪</text>
+
+<!-- title / artist / album, right of cover -->
+<text x="524" y="128" font-size="42" font-weight="700" class="cn" fill="#ffffff" filter="url(#dropShadow)">晴天</text>
+<text x="524" y="164" font-size="22" class="cn" fill="#d8e4f2">周杰伦</text>
+<text x="524" y="190" font-size="17" class="cn" fill="#94a8bf">叶惠美</text>
+<line x1="524" y1="210" x2="810" y2="210" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1"/>
+
+<!-- animated equalizer, filling the area under the artist/album -->
+<g opacity="0.92">
+<rect x="524.0" y="280.0" width="4.5" height="6" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-0.00s;animation-duration:0.75s"/>
+<rect x="536.0" y="274.0" width="4.5" height="12" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-0.19s;animation-duration:0.93s"/>
+<rect x="548.0" y="268.0" width="4.5" height="18" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-0.38s;animation-duration:1.11s"/>
+<rect x="560.0" y="277.0" width="4.5" height="9" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-0.57s;animation-duration:0.84s"/>
+<rect x="572.0" y="262.0" width="4.5" height="24" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-0.76s;animation-duration:1.02s"/>
+<rect x="584.0" y="272.0" width="4.5" height="14" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-0.95s;animation-duration:0.75s"/>
+<rect x="596.0" y="278.0" width="4.5" height="8" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-1.14s;animation-duration:0.93s"/>
+<rect x="608.0" y="266.0" width="4.5" height="20" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-0.13s;animation-duration:1.11s"/>
+<rect x="620.0" y="274.0" width="4.5" height="12" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-0.32s;animation-duration:0.84s"/>
+<rect x="632.0" y="260.0" width="4.5" height="26" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-0.51s;animation-duration:1.02s"/>
+<rect x="644.0" y="276.0" width="4.5" height="10" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-0.70s;animation-duration:0.75s"/>
+<rect x="656.0" y="270.0" width="4.5" height="16" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-0.89s;animation-duration:0.93s"/>
+<rect x="668.0" y="264.0" width="4.5" height="22" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-1.08s;animation-duration:1.11s"/>
+<rect x="680.0" y="278.0" width="4.5" height="8" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-0.07s;animation-duration:0.84s"/>
+<rect x="692.0" y="272.0" width="4.5" height="14" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-0.26s;animation-duration:1.02s"/>
+<rect x="704.0" y="266.0" width="4.5" height="20" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-0.45s;animation-duration:0.75s"/>
+<rect x="716.0" y="275.0" width="4.5" height="11" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-0.64s;animation-duration:0.93s"/>
+<rect x="728.0" y="258.0" width="4.5" height="28" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-0.83s;animation-duration:1.11s"/>
+<rect x="740.0" y="270.0" width="4.5" height="16" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-1.02s;animation-duration:0.84s"/>
+<rect x="752.0" y="278.0" width="4.5" height="8" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-0.01s;animation-duration:1.02s"/>
+<rect x="764.0" y="264.0" width="4.5" height="22" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-0.20s;animation-duration:0.75s"/>
+<rect x="776.0" y="273.0" width="4.5" height="13" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-0.39s;animation-duration:0.93s"/>
+<rect x="788.0" y="268.0" width="4.5" height="18" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-0.58s;animation-duration:1.11s"/>
+<rect x="800.0" y="277.0" width="4.5" height="9" rx="2.2" fill="url(#eqGrad)" class="eq" style="animation-delay:-0.77s;animation-duration:0.84s"/>
+</g>
+
+<!-- floating music notes -->
+<text x="760" y="94" font-size="17" class="num drift" fill="#8fe4ff" opacity="0.5" style="animation-delay:-1.4s">♪</text>
+<text x="790" y="330" font-size="15" class="num drift" fill="#ffb36b" opacity="0.45" style="animation-delay:-2.8s">♫</text>
+
+<!-- lyrics: line 1 = current (highlighted), line 2 = next (dim) -->
+<ellipse cx="472" cy="328" rx="196" ry="28" fill="#45d6ff" opacity="0.12" filter="url(#blur12)"/>
+<text x="316" y="340" font-size="34" font-weight="700" class="cn" fill="#45d6ff" opacity="0.4" filter="url(#blur6)">看到了太阳的方向</text>
+<text x="316" y="340" font-size="34" font-weight="700" class="cn" fill="#ffffff">看到了太阳的方向</text>
+<rect x="316" y="354" width="340" height="2" rx="1" fill="url(#lyricBeam)" opacity="0.6"/>
+<text x="316" y="380" font-size="26" class="cn" fill="#a6b7ca" fill-opacity="0.86" paint-order="stroke" stroke="#04070c" stroke-width="5" stroke-linejoin="round">乘着风一直往前</text>
+
+<!-- progress, moved to the bottom -->
+<rect x="316" y="436" width="494" height="6" rx="3" fill="#ffffff" fill-opacity="0.14"/>
+<rect x="316" y="433" width="198" height="12" rx="6" fill="#45d6ff" opacity="0.22" filter="url(#blur6)"/>
+<rect x="316" y="436" width="198" height="6" rx="3" fill="url(#progressGrad)"/>
+<circle cx="514" cy="439" r="11" fill="#45d6ff" opacity="0.25" filter="url(#blur3)"/>
+<circle cx="514" cy="439" r="5.5" fill="#ffffff" stroke="#45d6ff" stroke-width="2.5" class="pulse delay2"/>
+<text x="316" y="458" font-size="14" class="cn" fill="#9fb2c8">01:36</text>
+<text x="810" y="458" font-size="14" text-anchor="end" class="cn" fill="#9fb2c8">-02:24</text>
+
+</g>
+</svg>

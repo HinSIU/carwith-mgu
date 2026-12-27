@@ -1,11 +1,11 @@
 [Unit]
-Description=CarWith instrument cluster media card
-After=carwith-transport.service carwith-netd.service local-fs.target
+Description=CarWith instrument cluster media display and BC overlay
+After=carwith-transport.service carwith-netd.service carwith-vehicle.service local-fs.target
 Wants=carwith-transport.service
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/node /var/opt/carwith-receiver/current/payload/cluster/cluster_media.js --media /run/carwith/media.json --cover /run/carwith/media-cover.bin --socket /dev/shm/cluster-render/render.sock --target map
+ExecStart=/usr/bin/node /var/opt/carwith-receiver/current/payload/cluster/cluster_media.js --media /run/carwith/media.json --cover /run/carwith/media-cover.bin --socket /dev/shm/cluster-render/render.sock --target map --weather /run/carwith/weather.json --vehicle /run/carwith/vehicle.json --bc-cycle-sec 12
 Restart=always
 RestartSec=5
 SyslogIdentifier=carwith-cluster

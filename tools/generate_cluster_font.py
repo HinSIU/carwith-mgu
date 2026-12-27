@@ -39,11 +39,11 @@ def charset():
     return sorted(chars)
 
 
-def build(ttf_path, size=22, atlas_width=2048):
+def build(ttf_path, size=22, atlas_width=4096, atlas_height=4096):
     font = ImageFont.truetype(str(ttf_path), size)
     ascent, descent = font.getmetrics()
     chars = charset()
-    atlas = bytearray(atlas_width * 2048)
+    atlas = bytearray(atlas_width * atlas_height)
     glyphs = {}
     x = 1
     y = 1
@@ -61,7 +61,7 @@ def build(ttf_path, size=22, atlas_width=2048):
             x = 1
             y += row_height + 1
             row_height = 0
-        if y + height + 1 > 2048:
+        if y + height + 1 > atlas_height:
             raise SystemExit("font atlas overflow at glyph %d" % len(glyphs))
         raw = bytes(mask)
         if len(raw) != width * height:
@@ -91,7 +91,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ttf", type=Path)
     parser.add_argument("--out", type=Path, default=OUT_DIR)
-    parser.add_argument("--size", type=int, default=22)
+    parser.add_argument("--size", type=int, default=36)
     parser.add_argument("--preview", type=Path)
     args = parser.parse_args()
     meta, atlas = build(args.ttf, size=args.size)

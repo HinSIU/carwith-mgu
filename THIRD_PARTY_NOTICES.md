@@ -36,8 +36,43 @@ the source tree of `mgu-carlife-plus`, `idrive-apps` or `idrive7-cockpit-plus`.
   and `permissions.json`) is derived from the idrive7-apps kit/platform data
   used by the MGU app packages.
 - **Hyperionism/idrive7-cockpit-plus** (GPL-3.0-only): design reference for
-  instrument-cluster/HUD layout, `cluster-render` layer usage and navigation
-  rendering. No source files are copied in WP0/WP1.
+  instrument-cluster/HUD layout, `cluster-render` layer usage, navigation
+  rendering, and the right-wing TPMS/BC widget concept. The vehicle signal
+  catalog (`payload/cluster/vehicle_manifest.json`) and signal decoding logic
+  in `payload/cluster/vehicle_bridge.js` are adapted from that project's
+  SOME/IP `signals.js` (TPMS, CDS/CDS2, Vehicle2, FES, KombiIF, BasicDataSet,
+  EnvironmentalInformation).
+- **cauliflowermossgrape/idrive7-apps** (MIT License, Copyright (c) 2026
+  cauliflowermossgrape; Copyright (c) 2026 小白151 / GitHub: JackieZ123430):
+  `payload/cluster/someip_gen.js` is adapted from `kit/tools/oapgen/gen.js` for
+  generating SOME/IP proxy configs with the head unit's own generator bundle.
+  The MIT permission notice is reproduced below.
+- **Open-Meteo** (<https://open-meteo.com/>): weather data used by
+  `payload/cluster/weather_fetch.py`; Open-Meteo data is provided under
+  CC BY 4.0. No API key or bundled data is included.
+
+### MIT License (cauliflowermossgrape/idrive7-apps)
+
+Copyright (c) 2026 cauliflowermossgrape
+Copyright (c) 2026 小白151 (GitHub: JackieZ123430), Chinese translation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ## Runtime dependencies
 

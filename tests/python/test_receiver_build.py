@@ -33,8 +33,8 @@ class ReceiverBuildTests(unittest.TestCase):
                 cwd=str(ROOT), capture_output=True, text=True, check=True,
             )
             summary = json.loads(result.stdout.strip().splitlines()[-1])
-            artifact = out / "carwith-receiver@0.5.0.tgz"
-            app_artifact = out / "carwith_projection@0.5.0.tgz"
+            artifact = out / "carwith-receiver@0.6.0.tgz"
+            app_artifact = out / "carwith_projection@0.6.0.tgz"
             self.assertTrue(artifact.is_file())
             self.assertTrue(app_artifact.is_file())
             self.assertEqual(summary["artifacts"], [app_artifact.name, artifact.name])
@@ -49,6 +49,7 @@ class ReceiverBuildTests(unittest.TestCase):
                 self.assertIn("units/carwith-transport.service", names)
                 self.assertIn("units/carwith-mediasource.service", names)
                 self.assertIn("units/carwith-cluster.service", names)
+                self.assertIn("units/carwith-vehicle.service", names)
                 self.assertIn("files/install.js", names)
                 self.assertIn("files/payload/netd/config.py", names)
                 self.assertIn("files/payload/navd/navd.py", names)
@@ -62,6 +63,10 @@ class ReceiverBuildTests(unittest.TestCase):
                 self.assertIn("files/payload/cluster/cluster_render_client.js", names)
                 self.assertIn("files/payload/cluster/font-meta.json", names)
                 self.assertIn("files/payload/cluster/font-atlas.bin.gz", names)
+                self.assertIn("files/payload/cluster/weather_fetch.py", names)
+                self.assertIn("files/payload/cluster/vehicle_bridge.js", names)
+                self.assertIn("files/payload/cluster/vehicle_manifest.json", names)
+                self.assertIn("files/payload/cluster/someip_gen.js", names)
                 self.assertIn("files/payload/display/factory-bridge.so", names)
                 self.assertIn("files/payload/mediasource/mediasource.js", names)
                 self.assertIn("files/payload/display/prepare.py", names)
@@ -72,7 +77,7 @@ class ReceiverBuildTests(unittest.TestCase):
                     self.assertEqual(hashlib.sha256(data).hexdigest(), item["sha256"])
 
             self.assertEqual(component["id"], "carwith-receiver")
-            self.assertEqual(component["version"], "0.5.0")
+            self.assertEqual(component["version"], "0.6.0")
             self.assertEqual(component["requires"], {
                 "mgu-python": "1.0.2", "mgu-deploy": "0.8.2", "cluster-render": "0.11.4",
             })
@@ -84,15 +89,16 @@ class ReceiverBuildTests(unittest.TestCase):
             self.assertEqual(component["check"], ["install.js", "check"])
             self.assertEqual(component["restart"], [
                 "carwith-netd.service", "carwith-navd.service", "carwith-transport.service",
-                "carwith-mediasource.service", "carwith-cluster.service",
+                "carwith-mediasource.service", "carwith-cluster.service", "carwith-vehicle.service",
             ])
             self.assertEqual(component["recmgr"], [
-                "carwith-netd", "carwith-navd", "carwith-transport", "carwith-mediasource", "carwith-cluster",
+                "carwith-netd", "carwith-navd", "carwith-transport", "carwith-mediasource",
+                "carwith-cluster", "carwith-vehicle",
             ])
             self.assertEqual(
                 sorted(item["name"] for item in component["units"]),
                 ["carwith-cluster.service", "carwith-mediasource.service", "carwith-navd.service",
-                 "carwith-netd.service", "carwith-transport.service"],
+                 "carwith-netd.service", "carwith-transport.service", "carwith-vehicle.service"],
             )
 
             with tarfile.open(app_artifact) as archive:
@@ -106,7 +112,7 @@ class ReceiverBuildTests(unittest.TestCase):
                 self.assertIn("rhmiData/uiDescriptions/ID7/uiDescription.json", app_names)
                 self.assertIn("rhmiData/variantGroups/Common/images/carwith.png", app_names)
                 self.assertEqual(app_package["name"], "carwith_projection")
-                self.assertEqual(app_package["version"], "0.5.0")
+                self.assertEqual(app_package["version"], "0.6.0")
                 self.assertEqual(app_package["mguHmi"], ["ID7"])
                 application = json.loads(archive.extractfile("rhmiData/application.json").read().decode("utf-8"))
                 self.assertEqual(application["application"]["name"], "carwith_projection")
@@ -119,10 +125,10 @@ class ReceiverBuildTests(unittest.TestCase):
             entry = entries["carwith-receiver"]
             self.assertEqual(entry["artifact"]["sha256"], summary["receiver"]["sha256"])
             self.assertTrue(entry["artifact"]["url"].startswith(
-                "https://github.com/HinSIU/carwith-mgu/releases/download/v0.5.0/"
+                "https://github.com/HinSIU/carwith-mgu/releases/download/v0.6.0/"
             ))
             app_entry = entries["carwith_projection"]
-            self.assertEqual(app_entry["requires"], {"carwith-receiver": "0.5.0"})
+            self.assertEqual(app_entry["requires"], {"carwith-receiver": "0.6.0"})
             self.assertEqual(app_entry["artifact"]["sha256"], summary["app"]["sha256"])
             self.assertEqual(app_entry["artifact"]["name"], app_artifact.name)
 
@@ -134,13 +140,13 @@ class ReceiverBuildTests(unittest.TestCase):
             self.assertEqual(usb_catalog["schema"], 2)
             usb_entries = {item["id"]: item for item in usb_catalog["components"]}
             self.assertEqual(usb_entries["carwith_projection"]["artifact"]["url"], app_artifact.name)
-            self.assertEqual(usb_entries["carwith_projection"]["requires"], {"carwith-receiver": "0.5.0"})
+            self.assertEqual(usb_entries["carwith_projection"]["requires"], {"carwith-receiver": "0.6.0"})
             self.assertEqual(usb_entries["carwith-receiver"]["artifact"]["url"], artifact.name)
             self.assertEqual(
                 json.loads((usb_repo / "mgu-copy.json").read_text(encoding="utf-8")),
                 {"copyOf": "github:HinSIU/carwith-mgu"},
             )
-            usb_zip = out / "carwith-mgu-usb-0.5.0.zip"
+            usb_zip = out / "carwith-mgu-usb-0.6.0.zip"
             self.assertTrue(usb_zip.is_file())
             self.assertEqual(summary["usb"]["zip"]["name"], usb_zip.name)
             self.assertEqual(summary["usb"]["zip"]["sha256"], hashlib.sha256(usb_zip.read_bytes()).hexdigest())
