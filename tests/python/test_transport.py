@@ -188,5 +188,116 @@ class TransportSessionTests(unittest.TestCase):
         self.assertTrue(done)
 
 
+class SessionWatchdogTests(unittest.TestCase):
+    class FakeBridge:
+        def __init__(self):
+            self.close_calls = []
+            self.video = []
+
+        def begin(self, width, height):
+            pass
+
+        def send_video(self, data, timestamp):
+            self.video.append(bytes(data))
+
+        def send_audio(self, *args, **kwargs):
+            pass
+
+        def send_projection(self, *args, **kwargs):
+            pass
+
+        def close(self, send_stop=True):
+            self.close_calls.append(send_stop)
+
+    def start_listeners(self):
+        listeners = []
+        ports = []
+        accepted = {}
+        condition = threading.Condition()
+
+        def accept_one(index):
+            connection, _ = listeners[index].accept()
+            connection.settimeout(2.0)
+            with condition:
+                accepted[index] = connection
+                condition.notify_all()
+
+        for index in range(7):
+            listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(1)
+            listeners.append(listener)
+            ports.append(listener.getsockname()[1])
+            threading.Thread(target=accept_one, args=(index,), daemon=True).start()
+        return listeners, ports, accepted, condition
+
+    def cleanup(self, listeners, accepted):
+        for connection in accepted.values():
+            try:
+                connection.close()
+            except OSError:
+                pass
+        for listener in listeners:
+            try:
+                listener.close()
+            except OSError:
+                pass
+
+    def test_first_video_timeout_stops_bridge(self):
+        listeners, ports, accepted, condition = self.start_listeners()
+        events = []
+        bridge = self.FakeBridge()
+        session = CarLifeSession(
+            "127.0.0.1", "127.0.0.1", ports=ports, emit=events.append, bridge=bridge,
+            first_video_timeout=0.25, video_timeout=0.25, heartbeat_interval=0.1,
+        )
+        runner = threading.Thread(target=session.run, daemon=True)
+        runner.start()
+        try:
+            deadline = time.time() + 3.0
+            with condition:
+                while len(accepted) < 7 and time.time() < deadline:
+                    condition.wait(timeout=0.05)
+            self.assertEqual(len(accepted), 7)
+            runner.join(timeout=3.0)
+            self.assertFalse(runner.is_alive())
+            self.assertEqual(session._error, "FIRST_VIDEO_TIMEOUT")
+            self.assertEqual(bridge.close_calls, [True])
+            done = [event for event in events if event.get("event") == "done"]
+            self.assertEqual(done[-1]["error"], "FIRST_VIDEO_TIMEOUT")
+        finally:
+            session.cancel()
+            self.cleanup(listeners, accepted)
+
+    def test_video_timeout_after_stream_stops(self):
+        listeners, ports, accepted, condition = self.start_listeners()
+        bridge = self.FakeBridge()
+        session = CarLifeSession(
+            "127.0.0.1", "127.0.0.1", ports=ports, emit=lambda event: None, bridge=bridge,
+            first_video_timeout=2.0, video_timeout=0.25, heartbeat_interval=0.1,
+        )
+        runner = threading.Thread(target=session.run, daemon=True)
+        runner.start()
+        try:
+            deadline = time.time() + 3.0
+            with condition:
+                while len(accepted) < 7 and time.time() < deadline:
+                    condition.wait(timeout=0.05)
+            self.assertEqual(len(accepted), 7)
+            accepted[1].sendall(encode_frame(1, 0x20001, b"video"))
+            deadline = time.time() + 2.0
+            while time.time() < deadline and not bridge.video:
+                time.sleep(0.02)
+            self.assertEqual(bridge.video, [b"video"])
+            runner.join(timeout=3.0)
+            self.assertFalse(runner.is_alive())
+            self.assertEqual(session._error, "VIDEO_TIMEOUT")
+            self.assertEqual(bridge.close_calls, [True])
+        finally:
+            session.cancel()
+            self.cleanup(listeners, accepted)
+
+
 if __name__ == "__main__":
     unittest.main()

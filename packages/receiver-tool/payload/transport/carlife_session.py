@@ -145,7 +145,8 @@ PROJECTION_SUBSCRIBE = bytes([8, 2, 18, 2, 8, 0, 18, 2, 8, 2])
 
 class CarLifeSession:
     def __init__(self, local_address, peer_address, ports=CARLIFE_PORTS, drop_uid=None,
-                 emit=None, connect_timeout=5.0, heartbeat_interval=1.0, bridge=None):
+                 emit=None, connect_timeout=5.0, heartbeat_interval=1.0, bridge=None,
+                 video_timeout=12.0, first_video_timeout=12.0):
         self.local_address = local_address
         self.peer_address = peer_address
         self.ports = tuple(ports)
@@ -153,6 +154,8 @@ class CarLifeSession:
         self.emit = emit or (lambda event: print(json.dumps(event, separators=(",", ":")), flush=True))
         self.connect_timeout = float(connect_timeout)
         self.heartbeat_interval = float(heartbeat_interval)
+        self.video_timeout = float(video_timeout)
+        self.first_video_timeout = float(first_video_timeout)
         self.bridge = bridge
         self._sockets = []
         self._threads = []
@@ -180,6 +183,9 @@ class CarLifeSession:
         self._prompt_timer = None
         self._navigation_module_active = None
         self._music_module_active = None
+        self._started_at = None
+        self._connected_at = None
+        self._last_video_at = None
 
     def _emit(self, event):
         try:
@@ -222,6 +228,20 @@ class CarLifeSession:
                     return
 
         threading.Thread(target=loop, name="carwith-heartbeat", daemon=True).start()
+
+    def _watchdog(self):
+        timeout = min(self.video_timeout, self.first_video_timeout)
+        interval = max(0.05, min(1.0, timeout / 4.0))
+        while not self._done.wait(interval):
+            now = time.monotonic()
+            if self._last_video_at is not None:
+                if now - self._last_video_at > self.video_timeout:
+                    self._finish("VIDEO_TIMEOUT")
+                    return
+            elif self._connected_at is not None:
+                if now - self._connected_at > self.first_video_timeout:
+                    self._finish("FIRST_VIDEO_TIMEOUT")
+                    return
 
     def _connect(self):
         self._drop_privileges()
@@ -436,6 +456,7 @@ class CarLifeSession:
         if index == 1 and frame.service == 0x20001 and frame.payload:
             self._video_frames += 1
             self._video_bytes += len(frame.payload)
+            self._last_video_at = time.monotonic()
             if self.bridge:
                 if self._video_clock is None:
                     self._video_clock = time.monotonic()
@@ -504,15 +525,21 @@ class CarLifeSession:
     def cancel(self):
         self._finish("cancelled")
 
+    def disconnect(self):
+        self._finish("disconnected")
+
     def run(self):
         try:
+            self._started_at = time.monotonic()
             if not self._connect():
                 return self._error
+            self._connected_at = time.monotonic()
             self._emit({"event": "status", "stage": "tcp_channels_ready"})
             for index, sock in enumerate(self._sockets):
                 thread = threading.Thread(target=self._reader, args=(index,), name="carwith-channel-%d" % index, daemon=True)
                 self._threads.append(thread)
                 thread.start()
+            threading.Thread(target=self._watchdog, name="carwith-watchdog", daemon=True).start()
             self._send(0, 0x18001, bytes([8, 1, 16, 1]))
             self._done.wait()
         except Exception as exc:

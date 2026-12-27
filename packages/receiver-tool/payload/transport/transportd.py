@@ -637,6 +637,7 @@ class TransportDaemon:
         }
         with self.lock:
             self.active = active
+            self.last_error = None
         if source == "direct":
             self._set_direct_state("connected", phone=candidate.get("bluetoothAddress"))
         log("session {} starting {} -> {} via {} source={} transport={}".format(
@@ -756,6 +757,7 @@ class TransportDaemon:
             if error:
                 self.last_error = str(error)
             log("session {} worker done error={}".format(active["session"], error))
+            self._write_status(state="running", message=active["message"])
 
     def _read_worker(self, active):
         process = active["process"]

@@ -2,12 +2,13 @@
 
 独立实现的 BMW MGU / iDrive 7 CarWith 无线接收与导航桥接项目。项目采用 GPL-3.0-only，不修改原 `mgu-carlife-plus` 的源码树，不修改原厂固件或原厂二进制文件。
 
-当前最新版本：`v0.4.0`
+当前最新版本：`v0.4.1`
 
-- Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.4.0>
+- Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.4.1>
 - MGU Store 目录：<https://github.com/HinSIU/carwith-mgu/releases/tag/catalog>
 - 回滚与显示适配层风险说明：[docs/v0.3.0-display-adapter.md](docs/v0.3.0-display-adapter.md)
 - WLAN Direct 风险与回滚说明：[docs/v0.4.0-wlan-direct.md](docs/v0.4.0-wlan-direct.md)
+- 断连自动清理说明：[docs/v0.4.1-disconnect-fix.md](docs/v0.4.1-disconnect-fix.md)
 - 版本变更记录：[CHANGELOG.md](CHANGELOG.md)
 
 ## 目前已经实现并实车验证的功能
@@ -30,8 +31,8 @@
 具体包括：
 
 1. **独立 MGU Store 组件**
-   - 接收器工具：`carwith-receiver@0.4.0`
-   - OAP 应用：`carwith_projection@0.4.0`
+   - 接收器工具：`carwith-receiver@0.4.1`
+   - OAP 应用：`carwith_projection@0.4.1`
    - 专用传输 UID：`61010`
    - 自动生成 `/var/opt/mgu-uplink/uids.d/carwith-receiver`，不依赖手工放行 `nobody`/`65534`
    - `CarWith Bridge` 声明 `requires.carwith-receiver`；只点击 `CarWith Bridge` 安装/更新时，MGU Store/updater 会自动安装或更新 `CarWith Receiver` 及其 `mgu-python`/`mgu-deploy` 依赖
@@ -51,6 +52,7 @@
 4. **中控投屏与音频**
    - 原生显示桥接适配层把 CarWith 视频送到原厂 CarLife 显示平面
    - 中控可正常显示 CarWith 画面
+   - `v0.4.1` 增加首帧/视频流看门狗：手机断连或视频流停止 12 秒后自动结束会话、关闭桥接并清理原厂 CarLife 状态，避免车机停留在“已连接”画面
    - 已实现 `carwith-mediasource.service` 自动选择已连接手机的蓝牙媒体源；实车已验证无需手动切换蓝牙音频即可出声
    - 如果自动切换未触发，仍可在车机媒体菜单中手动选择手机蓝牙音频作为回退
 
@@ -159,7 +161,7 @@ nft list table inet mgu_uplink | grep 65534 || echo "65534 cleaned"
 
 1. 构建/发布时自动生成 U盘目录（本地构建命令只生成文件，不安装到任何设备）：
    ```sh
-   python tools/build-release.py --out dist --tag v0.4.0 --repo HinSIU/carwith-mgu
+   python tools/build-release.py --out dist --tag v0.4.1 --repo HinSIU/carwith-mgu
    ```
    生成：
    ```text
@@ -169,7 +171,7 @@ nft list table inet mgu_uplink | grep 65534 || echo "65534 cleaned"
    ├── carwith_projection@<version>.tgz
    └── carwith-receiver@<version>.tgz
    ```
-   同时生成带版本号的压缩包 `dist/carwith-mgu-usb-<version>.zip`（当前为 `dist/carwith-mgu-usb-0.4.0.zip`）。
+   同时生成带版本号的压缩包 `dist/carwith-mgu-usb-<version>.zip`（当前为 `dist/carwith-mgu-usb-0.4.1.zip`）。
    - `mgu-copy.json` 自动写入 `{"copyOf":"github:HinSIU/carwith-mgu"}`，与在线来源保持一致，因此之前通过在线来源安装的组件可以直接从 U盘更新；
    - `catalog.json` 中的 `artifact.url` 使用同目录相对文件名，产物大小和 sha256 与发布包一致；
    - U盘内目录名保持 `mgu-repo/carwith-mgu/` 不带版本号，避免升级后新旧目录并存；版本号只体现在发布压缩包文件名和内部 `catalog.json` 的组件版本中。
@@ -348,7 +350,7 @@ python tools/run-checks.py
 会执行：
 
 - Python compileall
-- Python unittest（当前 50+ 测试）
+- Python unittest（当前 52+ 测试）
 - Node 测试（媒体源选择测试）
 - JSON 校验
 - JS 语法检查
@@ -356,17 +358,17 @@ python tools/run-checks.py
 生成发布包：
 
 ```sh
-python tools/build-release.py --out dist --tag v0.4.0 --repo HinSIU/carwith-mgu
+python tools/build-release.py --out dist --tag v0.4.1 --repo HinSIU/carwith-mgu
 ```
 
 产物：
 
 ```text
 dist/
-├── carwith-receiver@0.4.0.tgz
-├── carwith_projection@0.4.0.tgz
+├── carwith-receiver@0.4.1.tgz
+├── carwith_projection@0.4.1.tgz
 ├── catalog.json
-├── carwith-mgu-usb-0.4.0.zip        # 解压到 U盘根目录即可离线安装/更新
+├── carwith-mgu-usb-0.4.1.zip        # 解压到 U盘根目录即可离线安装/更新
 ├── usb/mgu-repo/carwith-mgu/        # 直接复制到 U盘根目录的 mgu-repo
 └── receiver-fixture/
 ```
@@ -374,8 +376,8 @@ dist/
 推送 `v*.*.*` tag 时，GitHub Actions 会自动运行检查、构建并发布版本 Release 以及 `catalog` Release（Release 同时附带带版本号的 `carwith-mgu-usb-<version>.zip`）：
 
 ```sh
-git tag v0.4.0
-git push origin v0.4.0
+git tag v0.4.1
+git push origin v0.4.1
 ```
 
 > 每次发布新版本都必须同步更新 `CHANGELOG.md` 和 Release 说明，明确记录改动内容。

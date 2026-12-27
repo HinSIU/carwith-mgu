@@ -2,6 +2,14 @@
 
 本项目每次发布新版本都必须更新本文件和 GitHub Release 说明，写清改动内容、适用范围和已知限制。
 
+## 0.4.1 · 断连自动清理与看门狗修复
+
+- 修复手机实际断连（Wi-Fi 丢失/无 TCP FIN）后会话不结束、车机仍显示连接 CarWith 的问题。
+- `CarLifeSession` 增加首帧/视频看门狗：连接后 12 秒内没有视频首帧，或视频流开始后 12 秒内没有新视频帧，即结束会话、关闭显示桥接并发送 stop 命令清理原厂 CarLife 状态。
+- `transport.json` 新会话开始时清除旧 `lastError`；看门狗错误码为 `FIRST_VIDEO_TIMEOUT` / `VIDEO_TIMEOUT`。
+- 新增首帧超时和视频流停止超时测试，验证桥接 `stop` 被调用。
+- U盘离线包：`carwith-mgu-usb-0.4.1.zip`（`mgu-repo/carwith-mgu/`）；只点击 CarWith Bridge 自动更新 CarWith Receiver。
+
 ## 0.4.0 · WLAN Direct / P2P 实验性直连与依赖安装体验
 
 - 新增实验性 WLAN Direct / P2P 直连（`carwith-transport` 蓝牙协商 + wpa_supplicant P2P / 原厂 `wlan_bridge`，复用显示/音频/导航 worker）。
