@@ -8,6 +8,7 @@
 - **进一步减负**：仅入口状态在启动时发送初始资源，子页首次打开再 `updateResources`；二维码控件初始状态与原生图片控件一致（首次渲染即隐藏，调试开启时才显示）。v0.8.1 的底图缓存、进度小图层、移除封面光环等继续生效。
 - **调试 Web 默认自动开启**：`carwith-ui.service` 启动后自动尝试在手机热点 IP 上开启只读调试接口/Web 页面（默认端口 `8787`）；热点尚未连上时保持等待，热点上线后自动监听；用户在应用“手机调试”页关闭开关后不再自动开启（直到服务/车机重启）；可用 `--no-auto-debug` 关闭自动启动。即使 CarWith Bridge 界面暂时无法打开，也可直接用手机热点内电脑访问 `http://<车机热点IP>:8787/` 查看状态/日志并下载 `carwith-debug-*.tgz`。
 - **调试状态落盘**：`carwith-ui` 每秒将调试接口状态写入 `/run/carwith/debug-api.json`（开关、监听、端口、URL、入站规则状态、错误），诊断包与调试数据包新增 `debug-api.json`、`someip/generator.json`；`/var/opt/carwith/diagnostics/carwith-diag-latest.tgz` 仍每 60 秒自动生成。
+- **U盘包依赖完整**：`cluster-render@0.11.4.tgz` 原样保存于 `vendor/idrive-apps/` 作为构建后备（SHA-256 校验，来源仍为 `robertnisipeanu/idrive-apps` Release），避免 CI 下载上游 Release 遇 403 时离线包遗漏 `mgu-repo/idrive-apps/` 依赖；`build-release.py` 增加重试。
 - U盘离线包：`carwith-mgu-usb-0.8.2.zip`。
 
 ## 0.8.1 · 实车问题修复：性能、安装流程、天气/车辆数据、歌词与媒体视觉

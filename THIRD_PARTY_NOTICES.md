@@ -84,5 +84,13 @@ SOFTWARE.
 
 - MGU Python 3 environment (provided by `mgu-python` on the head unit)
 - Node.js 8.16.2 / ES2017 compatibility is required for future MGU app code
+- **robertnisipeanu/idrive-apps — `cluster-render@0.11.4.tgz`** (GPL-3.0-or-later
+  for the cluster-render service; MPL-2.0 for the client JS inside it): the exact
+  upstream release asset from
+  `https://github.com/robertnisipeanu/idrive-apps/releases/download/cluster-render%400.11.4/cluster-render%400.11.4.tgz`
+  (SHA-256 `8be89a9ee68ce7ec112682dab0ce2c19f244dc8beb68ccb28bfebfe185880269`) is
+  vendored unmodified at `vendor/idrive-apps/cluster-render@0.11.4.tgz` only as a
+  build fallback for the U盘 offline package when GitHub's asset CDN is
+  unavailable; it is not modified or repackaged by this project.
 - Existing optional MGU components (`mgu-uplink`, `cluster-render`) are runtime
   dependencies of specific modes/features and are not bundled here.

@@ -14,3 +14,4 @@ captures/
 *.log
 .DS_Store
 Thumbs.db
+!vendor/idrive-apps/cluster-render@0.11.4.tgz

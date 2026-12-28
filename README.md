@@ -169,7 +169,7 @@
 - MGU Store / `mgu-deploy >= 0.8.2`
 - `mgu-python >= 1.0.2`（实车验证为 1.0.4）
 - `mgu-uplink >= 0.7.34`（实车验证为 0.7.34；手机热点上行、应用 Wi-Fi 设置与调试 API 地址来源，通过其 `/run/mgu-uplink/ctl.sock` 控制）
-- `cluster-render >= 0.11.4`（仪表盘展示依赖，MGU Store 自动安装）。**来源确认**：`cluster-render@0.11.4.tgz` 来自 `https://github.com/robertnisipeanu/idrive-apps` 的 Release（不是本仓库自行打包）；U盘离线包把它放在 `mgu-repo/idrive-apps/` 并附 `mgu-copy.json`（`copyOf: github:robertnisipeanu/idrive-apps`）与 SHA-256 校验。`build-release.py` 会下载并校验，若无法访问该 Release 则 U盘包会省略该依赖并给出警告；本仓库当前构建产物已包含此 TGZ
+- `cluster-render >= 0.11.4`（仪表盘展示依赖，MGU Store 自动安装）。**来源确认**：`cluster-render@0.11.4.tgz` 来自 `https://github.com/robertnisipeanu/idrive-apps` 的 Release（不是本仓库自行打包）；U盘离线包把它放在 `mgu-repo/idrive-apps/` 并附 `mgu-copy.json`（`copyOf: github:robertnisipeanu/idrive-apps`）与 SHA-256 校验。`build-release.py` 优先使用本地缓存，其次校验仓库内原样保存的上游 TGZ 副本 `vendor/idrive-apps/cluster-render@0.11.4.tgz`（SHA-256 与上游一致，仅作构建后备，未重新打包），最后才联网下载；因此 U盘离线包始终包含 `mgu-repo/idrive-apps/cluster-render@0.11.4.tgz`
 - 车机 Node.js `8.16.2`（ES2017）
 - 原厂 CarLife 文件处于 `P18_23w44.2-1-3` 基线
 - 原厂 `carlife.service` 用户为 UID `13005`，并存在 `/usr/lib/libschedconfig.so.1`
@@ -224,7 +224,7 @@ nft list table inet mgu_uplink | grep 65534 || echo "65534 cleaned"
    ├── carwith_projection@<version>.tgz
    └── carwith-receiver@<version>.tgz
    ```
-   同时生成带版本号的压缩包 `dist/carwith-mgu-usb-<version>.zip`（当前为 `dist/carwith-mgu-usb-0.8.1.zip`）；如果构建时能获取到 `cluster-render` 依赖，U盘目录和压缩包还会包含 `mgu-repo/idrive-apps/`（`cluster-render@0.11.4.tgz`），离线安装时自动满足仪表盘展示依赖。
+   同时生成带版本号的压缩包 `dist/carwith-mgu-usb-<version>.zip`（当前为 `dist/carwith-mgu-usb-0.8.2.zip`）；U盘目录和压缩包始终包含 `mgu-repo/idrive-apps/`（`cluster-render@0.11.4.tgz` 来自 `robertnisipeanu/idrive-apps`，构建时优先使用校验过的本地/仓库内原样副本，离线安装时自动满足仪表盘展示依赖）。
    - `mgu-copy.json` 自动写入 `{"copyOf":"github:HinSIU/carwith-mgu"}`，与在线来源保持一致，因此之前通过在线来源安装的组件可以直接从 U盘更新；
    - `catalog.json` 中的 `artifact.url` 使用同目录相对文件名，产物大小和 sha256 与发布包一致；
    - U盘内目录名保持 `mgu-repo/carwith-mgu/` 不带版本号，避免升级后新旧目录并存；版本号只体现在发布压缩包文件名和内部 `catalog.json` 的组件版本中。
@@ -451,7 +451,7 @@ python tools/run-checks.py
 会执行：
 
 - Python compileall
-- Python unittest（当前 81 个测试，含 UI 服务、调试 API/Web 页面/数据包、nft 规则、手动连接状态机、应用界面构造、天气 stdout 模式）
+- Python unittest（当前 83 个测试，含 UI 服务、调试 API/Web 页面/数据包、nft 规则、手动连接状态机、应用界面构造、天气 stdout 模式、调试自动开启与端口占用恢复）
 - Node 测试（当前 7 个：媒体源选择、仪表盘渲染、cluster 服务、车辆数据桥/服务、应用 UI 模型与运行时模拟）
 - JSON 校验
 - JS 语法检查
@@ -466,10 +466,10 @@ python tools/build-release.py --out dist --tag v0.8.2 --repo HinSIU/carwith-mgu
 
 ```text
 dist/
-├── carwith-receiver@0.8.1.tgz
-├── carwith_projection@0.8.1.tgz
+├── carwith-receiver@0.8.2.tgz
+├── carwith_projection@0.8.2.tgz
 ├── catalog.json
-├── carwith-mgu-usb-0.8.1.zip        # 解压到 U盘根目录即可离线安装/更新
+├── carwith-mgu-usb-0.8.2.zip        # 解压到 U盘根目录即可离线安装/更新
 ├── usb/mgu-repo/carwith-mgu/        # 直接复制到 U盘根目录的 mgu-repo
 └── receiver-fixture/
 ```

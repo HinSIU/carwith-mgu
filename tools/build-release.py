@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import shutil
 import tarfile
+import time
 import urllib.request
 import zipfile
 
@@ -120,23 +121,35 @@ def cluster_render_bytes(out_dir):
     artifact = CLUSTER_RENDER["artifact"]
     cache_dir = ROOT / ".cache"
     cache = cache_dir / artifact["name"]
-    if cache.is_file():
-        data = cache.read_bytes()
+    # Local build cache first, then the exact upstream copy vendored in the
+    # repository (so CI never silently publishes a USB zip without the
+    # cluster-render dependency when GitHub's asset CDN rate-limits a runner).
+    local_candidates = [cache, ROOT / "vendor" / "idrive-apps" / artifact["name"]]
+    for candidate in local_candidates:
+        if not candidate.is_file():
+            continue
+        data = candidate.read_bytes()
         if len(data) == artifact["size"] and sha(data) == artifact["sha256"]:
             return data
-    try:
-        request = urllib.request.Request(artifact["url"], headers={"User-Agent": "carwith-mgu-build"})
-        with urllib.request.urlopen(request, timeout=60) as response:
-            data = response.read()
-    except Exception as exc:
-        print("warning: cluster-render USB dependency not downloaded: " + str(exc))
-        return None
-    if len(data) != artifact["size"] or sha(data) != artifact["sha256"]:
-        print("warning: cluster-render artifact checksum mismatch; USB dependency omitted")
-        return None
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    cache.write_bytes(data)
-    return data
+        print("warning: ignored invalid cluster-render copy: " + str(candidate))
+    last_error = None
+    for attempt in range(3):
+        try:
+            request = urllib.request.Request(artifact["url"], headers={"User-Agent": "carwith-mgu-build"})
+            with urllib.request.urlopen(request, timeout=60) as response:
+                data = response.read()
+        except Exception as exc:
+            last_error = exc
+            time.sleep(2 * (attempt + 1))
+            continue
+        if len(data) != artifact["size"] or sha(data) != artifact["sha256"]:
+            print("warning: cluster-render artifact checksum mismatch; USB dependency omitted")
+            return None
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        cache.write_bytes(data)
+        return data
+    print("warning: cluster-render USB dependency not downloaded: " + str(last_error))
+    return None
 
 
 def write_usb_cluster_render(out_dir):
