@@ -24,7 +24,7 @@ function parseArgs(argv) {
         manifest: path.join(__dirname, 'vehicle_manifest.json'),
         db: '/etc/oap/someip/someip-interfaces.json',
         someipModule: process.env.CARWITH_SOMEIP_MODULE || '',
-        intervalMs: 500,
+        intervalMs: 200,
     };
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i];
@@ -594,7 +594,10 @@ function main() {
                 applyTorque(v && v.actualValueTorqueCrankshaft);
             },
             statusSwitchDriveDynamicSport2: (v) => {
-                if (v && num(v.displayBoostPressure) !== null) ST.boostBar = v.displayBoostPressure;
+                // FES displayBoostPressure is transmitted in 0.01 bar units.
+                if (!v || num(v.displayBoostPressure) === null) return;
+                const bar = Math.round(v.displayBoostPressure * 0.01 * 100) / 100;
+                if (bar >= 0 && bar <= 10) ST.boostBar = bar;
             },
         }));
         watches.push(watch('de.bmw.infotainment.KombiIF', '1', {

@@ -17,6 +17,8 @@ sys.path.insert(0, str(ROOT / "packages" / "receiver-tool" / "payload"))
 
 from ui.ui_service import (  # noqa: E402
     DebugApi,
+    DisplaySettings,
+    HotspotRecovery,
     NftFirewall,
     TransportControl,
     UiService,
@@ -262,6 +264,100 @@ class UiServiceTests(unittest.TestCase):
         self.assertIn("1024-65535", res["error"])
         self.assertFalse(service.handle({"cmd": "unknown"})["ok"])
         self.assertFalse(service.handle("not a dict")["ok"])
+
+
+class DisplayAndHotspotTests(unittest.TestCase):
+    def test_transport_snapshot_reports_connected_and_bridge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            status = Path(tmp) / "transport.json"
+            status.write_text(json.dumps({
+                "state": "running", "session": "s1", "videoFrames": 0,
+                "bridge": {"active": True, "nativeReady": True, "musicRouteState": 4},
+            }), encoding="utf-8")
+            snap = TransportControl(Path(tmp) / "transport.sock", status).snapshot()
+            self.assertTrue(snap["active"])
+            self.assertTrue(snap["connected"])
+            self.assertTrue(snap["bridge"]["active"])
+            self.assertEqual(snap["bridge"]["musicRouteState"], 4)
+
+    def test_display_settings_persist_and_ui_commands(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = Path(tmp) / "run"
+            config = Path(tmp) / "cfg"
+            runtime.mkdir()
+            config.mkdir()
+            cfg_path = config / "config.json"
+            cfg_path.write_text(json.dumps({"version": 1, "mode": "phone_hotspot"}), encoding="utf-8")
+            uplink = FakeUplink("172.20.10.2")
+            service = UiService(runtime, config, uplink=uplink, transport=FakeTransport(),
+                                debug=FakeDebug(), version="0.10.0")
+            self.assertEqual(service.handle({"cmd": "status"})["status"]["display"],
+                             {"media": True, "top": True, "bc": True})
+            res = service.handle({"cmd": "display-set", "key": "media", "on": False})
+            self.assertTrue(res["ok"])
+            self.assertEqual(service.handle({"cmd": "status"})["status"]["display"],
+                             {"media": False, "top": True, "bc": True})
+            disk = json.loads(cfg_path.read_text(encoding="utf-8"))
+            self.assertEqual(disk["mode"], "phone_hotspot", "existing config keys preserved")
+            self.assertEqual(disk["display"], {"media": False, "top": True, "bc": True})
+            run_display = json.loads((runtime / "display.json").read_text(encoding="utf-8"))
+            self.assertIs(run_display["media"], False)
+            self.assertIs(run_display["bc"], True)
+            # A fresh service reloads persisted switches from config.json.
+            again = DisplaySettings(runtime, config)
+            self.assertEqual(again.snapshot(), {"media": False, "top": True, "bc": True})
+            bad = service.handle({"cmd": "display-set", "key": "weather", "on": True})
+            self.assertFalse(bad["ok"])
+            self.assertIn("未知", bad["error"])
+
+    def test_hotspot_recovery_rescans_and_reconnects_saved_network(self):
+        class Uplink:
+            def __init__(self):
+                self.calls = []
+                self.snap = {
+                    "online": False,
+                    "wifi": {
+                        "available": True, "enabled": True, "link": "idle", "scanning": False,
+                        "saved": ["HHHHH"], "networks": [],
+                    },
+                }
+
+            def snapshot(self):
+                return self.snap
+
+            def request(self, payload):
+                self.calls.append(dict(payload))
+                return {"ok": True}
+
+        uplink = Uplink()
+        now = [100.0]
+        recovery = HotspotRecovery(uplink, clock=lambda: now[0], scan_gap=8.0, connect_gap=12.0,
+                                   log_fn=lambda _m: None)
+        recovery.tick()
+        self.assertEqual(uplink.calls, [{"op": "wifi-scan"}])
+        now[0] += 3.0
+        recovery.tick()
+        self.assertEqual(len(uplink.calls), 1, 'scan throttled')
+        # Saved network appears in scan results -> reconnect saved SSID (no psk).
+        uplink.snap["wifi"]["networks"] = [
+            {"ssid": "Other", "saved": False},
+            {"ssid": "HHHHH", "saved": True},
+        ]
+        now[0] += 6.0
+        recovery.tick()
+        self.assertEqual(uplink.calls[-1], {"op": "wifi-connect", "ssid": "HHHHH"})
+        now[0] += 1.0
+        recovery.tick()
+        self.assertEqual(len(uplink.calls), 2, 'connect throttled')
+        # Wi-Fi explicitly disabled by user: recovery must not touch it.
+        uplink.snap["wifi"]["enabled"] = False
+        now[0] += 20.0
+        recovery.tick()
+        self.assertEqual(len(uplink.calls), 2)
+        # Online clears reconnect tracking.
+        uplink.snap["online"] = True
+        recovery.tick()
+        self.assertEqual(len(uplink.calls), 2)
 
 
 class NftFirewallTests(unittest.TestCase):

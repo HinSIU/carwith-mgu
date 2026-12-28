@@ -15,13 +15,15 @@ const path = require('path');
 const APP_PATH = path.join(__dirname, '..', '..', 'packages', 'projection-app', 'src', 'app.js');
 const STATE_NAMES = {
     main: 'ST_CarWith_Main', wifi: 'ST_CarWith_Wifi', forget: 'ST_CarWith_Forget', debug: 'ST_CarWith_Debug',
+    display: 'ST_CarWith_Display',
 };
 const COMPONENT_NAMES = [
-    'homeStatus', 'homeSub', 'homePrimary', 'homeWifi', 'homeDebug', 'homeNote',
+    'homeStatus', 'homeSub', 'homePrimary', 'homeWifi', 'homeDebug', 'homeNote', 'homeDisplay',
     'wifiStatus', 'wifiNote', 'wifiPower', 'wifi5', 'wifiScan', 'wifiListHeader', 'wifiList', 'wifiEmpty', 'wifiForget',
     'forgetStatus', 'forgetNote', 'forgetList', 'forgetEmpty',
     'debugStatus', 'debugSub', 'debugNote', 'debugToggle', 'debugPort', 'debugAddress', 'debugQr',
     'debugApiHeader', 'debugApiStatus', 'debugApiDebug', 'debugApiLogs', 'debugHint',
+    'displayStatus', 'displayNote', 'displayMedia', 'displayTop', 'displayBc', 'displayHint',
 ];
 
 function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
@@ -65,6 +67,7 @@ async function main() {
             source: '', manualHold: false, manualSearching: false, lastAction: '', lastError: '', videoFrames: 0, bridge: {},
         },
         debug: { requested: false, listening: false, port: 8787, ip: '', url: '', error: '' },
+        display: { media: true, top: true, bc: true },
     };
     const requests = [];
     let occupiedPort = 8787;
@@ -153,6 +156,14 @@ async function main() {
                 d.error = '';
                 d.url = '';
                 response.message = '调试接口已关闭';
+            }
+        } else if (cmd === 'display-set') {
+            if (!state.display) state.display = { media: true, top: true, bc: true };
+            if (['media', 'top', 'bc'].indexOf(req.key) < 0) {
+                response = { ok: false, error: '未知显示项目' };
+            } else {
+                state.display[req.key] = !!req.on;
+                response.message = '显示设置已更新';
             }
         } else if (cmd === 'debug-port') {
             const d = state.debug;
@@ -367,6 +378,7 @@ async function main() {
         assert.strictEqual(col('homePrimary', 'Text2ndCol'), '手机热点内发现并连接');
         assert.strictEqual(col('homeWifi', 'Text2ndCol'), 'PhoneAP · 已连接 ›');
         assert.strictEqual(col('homeDebug', 'Text2ndCol'), '接口已关闭 ›');
+        assert.strictEqual(col('homeDisplay', 'Text2ndCol'), '媒体开 · 顶部开 · BC开 ›');
 
         // Manual connect -> searching / cancel label
         components.homePrimary.trigger(0);
@@ -427,9 +439,34 @@ async function main() {
         assert.deepStrictEqual(requests.filter((r) => r.cmd === 'wifi-forget').pop(), { cmd: 'wifi-forget', ssid: 'OldNet' });
         await waitFor(() => text('forgetNote') === '已忘记 OldNet', 3000, 'forget note');
 
+        // Display settings page: independent media / top / BC switches
+        rhmi._show('main');
+        await waitFor(() => states.main.visible, 2000, 'back to main for display');
+        await sleep(450);
+        components.homeDisplay.trigger(0);
+        await waitFor(() => states.display.visible, 2000, 'display page');
+        await waitFor(() => text('displayStatus') === '显示区域 3/3 已开启', 3000, 'display status');
+        assert.strictEqual(col('displayMedia', 'Text2ndCol'), '开');
+        assert.strictEqual(col('displayTop', 'Text2ndCol'), '开');
+        assert.strictEqual(col('displayBc', 'Text2ndCol'), '开');
+        await sleep(450);
+        components.displayMedia.trigger(0);
+        await waitFor(() => counts['display-set'] === 1, 3000, 'display media toggle request');
+        assert.deepStrictEqual(requests.filter((r) => r.cmd === 'display-set').pop(),
+            { cmd: 'display-set', key: 'media', on: false });
+        await waitFor(() => text('displayStatus') === '显示区域 2/3 已开启' && col('displayMedia', 'Text2ndCol') === '关',
+            3000, 'display media off');
+        await sleep(450);
+        components.displayTop.trigger(0);
+        await waitFor(() => counts['display-set'] === 2, 3000, 'display top toggle request');
+        await waitFor(() => text('displayStatus') === '显示区域 1/3 已开启' && col('displayTop', 'Text2ndCol') === '关',
+            3000, 'display top off');
+        assert.strictEqual(state.display.bc, true, 'BC card stays independently enabled');
+
         // Back to main then open debug page
         rhmi._show('main');
         await waitFor(() => states.main.visible, 2000, 'back to main');
+        await waitFor(() => col('homeDisplay', 'Text2ndCol') === '媒体关 · 顶部关 · BC开 ›', 3000, 'home display label');
         await sleep(450);
         components.homeDebug.trigger(0);
         await waitFor(() => states.debug.visible, 2000, 'debug page');

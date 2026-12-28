@@ -63,6 +63,30 @@ assert.strictEqual(home.primary.action, 'disconnect');
 assert.strictEqual(home.primary.left, '断开 CarWith');
 assert.strictEqual(home.primary.right, '手机：Xiaomi 15');
 
+// Explicit connected flag from carwith-ui snapshot overrides a zero counter.
+home = model.homeView(baseStatus({
+    transport: { state: 'running', active: true, session: 's1', peer: '172.20.10.9', phoneName: 'Xiaomi 15',
+        videoFrames: 0, connected: true, bridge: {} },
+}), '');
+assert.strictEqual(home.status, 'CarWith 已连接 · Xiaomi 15');
+assert.strictEqual(home.primary.action, 'disconnect');
+assert.strictEqual(model.transportState(baseStatus({
+    uplink: { online: false, wifi: { link: 'online', ssid: 'PhoneAP' } },
+})).t.state === 'idle', true);
+assert.strictEqual(model.homeView(baseStatus({
+    uplink: { online: false, wifi: { link: 'online', ssid: 'PhoneAP', ip: '172.20.10.2' } },
+})).sub, '手机热点：已连接 PhoneAP');
+
+// Display settings page defaults and independent switches.
+let display = model.displayView(baseStatus(), '');
+assert.strictEqual(display.status, '显示区域 3/3 已开启');
+assert.deepStrictEqual([display.media.right, display.top.right, display.bc.right], ['开', '开', '开']);
+display = model.displayView(baseStatus({ display: { media: false, top: true, bc: false } }), '');
+assert.strictEqual(display.status, '显示区域 1/3 已开启');
+assert.strictEqual(display.media.right, '关');
+assert.strictEqual(display.bc.right, '关');
+assert.strictEqual(display.label, '媒体关 · 顶部开 · BC关');
+
 // Handshake before first video or bridge active is still "connecting".
 home = model.homeView(baseStatus({
     transport: { state: 'running', active: true, session: 's1', peer: '172.20.10.9', videoFrames: 0, bridge: {} },

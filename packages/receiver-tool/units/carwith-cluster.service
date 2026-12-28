@@ -5,7 +5,7 @@ Wants=carwith-transport.service
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/node /var/opt/carwith-receiver/current/payload/cluster/cluster_media.js --media /run/carwith/media.json --cover /run/carwith/media-cover.bin --socket /dev/shm/cluster-render/render.sock --target map --vehicle /run/carwith/vehicle.json
+ExecStart=/usr/bin/node /var/opt/carwith-receiver/current/payload/cluster/cluster_media.js --media /run/carwith/media.json --cover /run/carwith/media-cover.bin --socket /dev/shm/cluster-render/render.sock --target map --vehicle /run/carwith/vehicle.json --display-settings /run/carwith/display.json
 Restart=always
 RestartSec=5
 SyslogIdentifier=carwith-cluster

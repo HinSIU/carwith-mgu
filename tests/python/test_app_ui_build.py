@@ -16,12 +16,12 @@ class AppUiBuildTests(unittest.TestCase):
         layout = app_build.render_layout()
         root = ET.fromstring(layout)
         containers = root.findall("container")
-        self.assertEqual([c.attrib["id"] for c in containers], ["1", "2", "3", "4"])
-        self.assertEqual([c.attrib.get("widget") for c in containers], ["LT_State_Wide"] * 4)
-        self.assertEqual([c.attrib["id"] for c in containers if c.find("property[@id='9']") is not None], ["2", "3", "4"])
+        self.assertEqual([c.attrib["id"] for c in containers], ["1", "2", "3", "4", "5"])
+        self.assertEqual([c.attrib.get("widget") for c in containers], ["LT_State_Wide"] * 5)
+        self.assertEqual([c.attrib["id"] for c in containers if c.find("property[@id='9']") is not None], ["2", "3", "4", "5"])
         parents = {c.attrib["id"]: (c.find("property[@id='9']").attrib["value"] if c.find("property[@id='9']") is not None else None)
                    for c in containers}
-        self.assertEqual(parents, {"1": None, "2": "1", "3": "2", "4": "1"})
+        self.assertEqual(parents, {"1": None, "2": "1", "3": "2", "4": "1", "5": "1"})
 
         ids = []
         for c in containers:
@@ -53,12 +53,13 @@ class AppUiBuildTests(unittest.TestCase):
         self.assertEqual(containers["4"]["properties"]["ParentState"]["value"], 1)
         names = set(app_build.component_names(description))
         expected = {
-            "homeStatus", "homeSub", "homePrimary", "homeWifi", "homeDebug", "homeNote",
+            "homeStatus", "homeSub", "homePrimary", "homeWifi", "homeDebug", "homeNote", "homeDisplay",
             "wifiStatus", "wifiNote", "wifiPower", "wifi5", "wifiScan", "wifiListHeader",
             "wifiList", "wifiEmpty", "wifiForget",
             "forgetStatus", "forgetNote", "forgetList", "forgetEmpty",
             "debugStatus", "debugSub", "debugNote", "debugToggle", "debugPort", "debugAddress", "debugQr",
             "debugApiHeader", "debugApiStatus", "debugApiDebug", "debugApiLogs", "debugHint",
+            "displayStatus", "displayNote", "displayMedia", "displayTop", "displayBc", "displayHint",
         }
         self.assertTrue(expected.issubset(names), sorted(expected - names))
         comps = {}

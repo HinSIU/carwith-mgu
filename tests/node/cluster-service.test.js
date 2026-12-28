@@ -45,6 +45,7 @@ async function main() {
     const mediaPath = path.join(tmp, 'media.json');
     const coverPath = path.join(tmp, 'media-cover.bin');
     const vehiclePath = path.join(tmp, 'vehicle.json');
+    const displayPath = path.join(tmp, 'display.json');
 
     fs.writeFileSync(mediaPath, JSON.stringify({
         active: true, title: '晴天', artist: '周杰伦', album: '叶惠美',
@@ -128,7 +129,7 @@ async function main() {
         child = cp.spawn(process.execPath, [
             MEDIA_SCRIPT,
             '--media', mediaPath, '--cover', coverPath, '--socket', socketPath,
-            '--vehicle', vehiclePath,
+            '--vehicle', vehiclePath, '--display-settings', displayPath,
             '--target', 'map',
         ], { stdio: ['ignore', 'ignore', 'pipe'] });
         child.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
@@ -142,7 +143,7 @@ async function main() {
         assert.strictEqual(mapLayers.length, 3, 'map target: base + eq + knob (no cover halo)');
         assert.strictEqual(panelLayers.length, 2, 'panel target: top + bc');
         assert.ok(mapLayers.some((l) => l.class === 'content' && l.contend === 1 && l.w === 1088 && l.h === 480));
-        assert.ok(mapLayers.some((l) => l.class === 'overlay' && l.x === 520 && l.y === 252 && l.w === 288 && l.h === 40));
+        assert.ok(mapLayers.some((l) => l.class === 'overlay' && l.x === 520 && l.y === 232 && l.w === 288 && l.h === 56));
         assert.ok(mapLayers.some((l) => l.class === 'overlay' && l.x === 312 && l.y === 418 && l.w === 502 && l.h === 44));
         assert.ok(!mapLayers.some((l) => l.x === 296 && l.y === 62), 'cover halo layer was removed');
         const top = panelLayers.find((l) => l.x === 720 && l.y === 22);
@@ -167,7 +168,7 @@ async function main() {
         // The large 1088x480 base frame stays cached while only small overlays animate.
         assert.strictEqual(frameCounts.get(baseLayer.ref), baseFrameBefore, 'base frame must not re-render for position updates');
         // Media animation overlays keep updating while active.
-        const eqLayer = mapLayers.find((l) => l.x === 520 && l.y === 252);
+        const eqLayer = mapLayers.find((l) => l.x === 520 && l.y === 232);
         assert.ok(frameCounts.get(eqLayer.ref) >= 3, 'equalizer should animate');
 
         // One BC button click switches to static page 2 (no animated light effects).
@@ -201,6 +202,24 @@ async function main() {
         assert.strictEqual(frameCounts.get(top.ref), topFrameBefore + 2, 'top redraws once for a new heading');
         await sleep(400);
         assert.strictEqual(frameCounts.get(top.ref), topFrameBefore + 2, 'same heading/altitude does not redraw the top layer');
+
+        // Independent display switches hide/release only the chosen OEM area.
+        fs.writeFileSync(displayPath, JSON.stringify({ media: true, top: false, bc: false }));
+        await waitFor(() => visible.get(top.ref) === false && visible.get(bc.ref) === false,
+            3000, 'top and BC hidden by display switches');
+        assert.ok(mapLayers.every((l) => visible.get(l.ref) === true), 'media stays visible when only top/BC off');
+        fs.writeFileSync(displayPath, JSON.stringify({ media: false, top: false, bc: false }));
+        await waitFor(() => mapLayers.every((l) => visible.get(l.ref) === false),
+            3000, 'media hidden by display switch while still active');
+        assert.ok(visible.get(top.ref) === false && visible.get(bc.ref) === false);
+        const hiddenEqCount = frameCounts.get(eqLayer.ref) || 0;
+        await sleep(400);
+        assert.strictEqual(frameCounts.get(eqLayer.ref) || 0, hiddenEqCount,
+            'hidden media equalizer stops animating');
+        fs.writeFileSync(displayPath, JSON.stringify({ media: true, top: true, bc: true }));
+        await waitFor(() => mapLayers.every((l) => visible.get(l.ref) === true) &&
+            visible.get(top.ref) === true && visible.get(bc.ref) === true,
+        3000, 'display switches re-enable all areas');
 
         // Media inactive: all three map layers hide and stop animating.
         await sleep(150);

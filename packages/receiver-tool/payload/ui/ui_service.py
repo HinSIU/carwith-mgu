@@ -207,7 +207,8 @@ class UplinkClient:
         for item in networks:
             if item["saved"] and item["ssid"] not in saved:
                 saved.append(item["ssid"])
-        online = status.get("state") == "online"
+        online = status.get("state") == "online" or (
+            wifi.get("link") in ("online", "connected") and bool(wifi.get("ip")))
         ip = self.current_ip() or (clean_text(wifi.get("ip"), 64) or None if online else None)
         device = status.get("device") if isinstance(status.get("device"), dict) else {}
         return {
@@ -248,6 +249,120 @@ class UplinkClient:
         return {"ok": False, "error": translate_uplink_error(reply.get("error"))}
 
 
+class DisplaySettings:
+    """Persisted per-area display switches (media / top xView / BC card).
+
+    The settings live in /var/opt/carwith/config.json under "display" and are
+    mirrored to /run/carwith/display.json for carwith-cluster to poll.
+    """
+
+    KEYS = ("media", "top", "bc")
+
+    def __init__(self, runtime_dir, config_dir):
+        self.runtime_path = Path(runtime_dir) / "display.json"
+        self.config_path = Path(config_dir) / "config.json"
+        self.state = {key: True for key in self.KEYS}
+        self.load()
+        if self.runtime_path.parent.exists():
+            self.write_runtime()
+
+    def load(self):
+        cfg = read_json(self.config_path) or {}
+        raw = cfg.get("display") if isinstance(cfg.get("display"), dict) else {}
+        for key in self.KEYS:
+            self.state[key] = raw.get(key) is not False
+
+    def snapshot(self):
+        return dict(self.state)
+
+    def write_runtime(self):
+        try:
+            payload = {"version": 1}
+            payload.update(self.state)
+            payload["updatedAt"] = int(time.time() * 1000)
+            write_json_atomic(self.runtime_path, payload, mode=0o644)
+        except OSError as exc:
+            log("display settings runtime write failed: " + str(exc))
+
+    def set(self, key, on):
+        if key not in self.KEYS:
+            return {"ok": False, "error": "未知显示项目"}
+        self.state[key] = bool(on)
+        cfg = read_json(self.config_path)
+        if not isinstance(cfg, dict):
+            cfg = {"version": 1}
+        cfg["display"] = self.snapshot()
+        try:
+            write_json_atomic(self.config_path, cfg, mode=0o600)
+        except OSError as exc:
+            log("display settings save failed: " + str(exc))
+            return {"ok": False, "error": "显示设置保存失败，请稍后重试"}
+        self.write_runtime()
+        return {"ok": True, "display": self.snapshot()}
+
+
+class HotspotRecovery:
+    """Keep trying to find/join the saved phone hotspot after boot.
+
+    mgu-uplink may scan once before the phone hotspot is ready. While offline,
+    periodically rescan and auto-join the first saved network that appears.
+    """
+
+    def __init__(self, uplink, clock=time.time, scan_gap=8.0, connect_gap=12.0, log_fn=None):
+        self.uplink = uplink
+        self.clock = clock
+        self.scan_gap = scan_gap
+        self.connect_gap = connect_gap
+        self.log = log_fn or log
+        self.last_scan = 0.0
+        self.last_enable = 0.0
+        self.last_connect = {}
+
+    def tick(self, snapshot=None):
+        snap = snapshot if isinstance(snapshot, dict) else self.uplink.snapshot()
+        if snap.get("online"):
+            self.last_connect.clear()
+            return
+        wifi = snap.get("wifi") if isinstance(snap.get("wifi"), dict) else {}
+        if not wifi.get("available"):
+            return
+        now = self.clock()
+        if not wifi.get("enabled"):
+            # Respect an explicit Wi-Fi off choice from the app; recovery only
+            # rescans/rejoins saved networks while Wi-Fi is enabled.
+            return
+        link = str(wifi.get("link") or "")
+        if wifi.get("scanning") or link in ("scanning", "connecting"):
+            return
+        saved = [str(name) for name in (wifi.get("saved") if isinstance(wifi.get("saved"), list) else []) if name]
+        if not saved:
+            return
+        saved_set = set(saved)
+        target = None
+        for item in (wifi.get("networks") if isinstance(wifi.get("networks"), list) else []):
+            if not isinstance(item, dict):
+                continue
+            ssid = clean_text(item.get("ssid"), MAX_SSID)
+            if not ssid:
+                continue
+            if item.get("saved") or item.get("current") or ssid in saved_set:
+                target = ssid
+                break
+        if target:
+            if now - self.last_connect.get(target, 0.0) >= self.connect_gap:
+                self.last_connect[target] = now
+                result = self.uplink.request({"op": "wifi-connect", "ssid": target})
+                if isinstance(result, dict) and not result.get("ok"):
+                    self.log("auto recovery: reconnect " + target + " failed: " + str(result.get("error") or ""))
+                else:
+                    self.log("auto recovery: reconnecting saved hotspot " + target)
+            return
+        if now - self.last_scan >= self.scan_gap:
+            self.last_scan = now
+            self.uplink.request({"op": "wifi-scan"})
+            self.log("auto recovery: rescanning hotspot networks")
+
+
 class TransportControl:
     def __init__(self, socket_path, status_path):
         self.socket_path = Path(socket_path)
@@ -256,12 +371,31 @@ class TransportControl:
     def snapshot(self):
         status = read_json(self.status_path) or {}
         state = clean_text(status.get("state"), 32) or "idle"
+        active = bool(status.get("session"))
+        video_frames = int_or(status.get("videoFrames"), 0) or 0
+        raw_bridge = status.get("bridge") if isinstance(status.get("bridge"), dict) else {}
+        bridge = {
+            "audioBridge": int_or(raw_bridge.get("audioBridge"), 0) or 0,
+            "projectionInfoBridge": int_or(raw_bridge.get("projectionInfoBridge"), 0) or 0,
+            "nativeReady": bool(raw_bridge.get("nativeReady")),
+            "active": bool(raw_bridge.get("active")),
+            "musicRouteState": int_or(raw_bridge.get("musicRouteState"), -1),
+            "musicConfigured": bool(raw_bridge.get("musicConfigured")),
+            "musicFocusRequested": bool(raw_bridge.get("musicFocusRequested")),
+            "musicPaused": bool(raw_bridge.get("musicPaused")),
+            "musicAnnounced": bool(raw_bridge.get("musicAnnounced")),
+            "musicLastDrop": clean_text(raw_bridge.get("musicLastDrop"), 32),
+            "videoFrames": int_or(raw_bridge.get("videoFrames"), 0) or 0,
+        }
+        connected = active and (
+            video_frames > 0 or bridge["active"] or bridge["nativeReady"] or bridge["videoFrames"] > 0)
         return {
             "available": bool(status),
             "state": state,
             "message": clean_text(status.get("message"), 120),
             "session": clean_text(status.get("session"), 40),
-            "active": bool(status.get("session")),
+            "active": active,
+            "connected": connected,
             "peer": clean_text(status.get("peer"), 64),
             "phoneName": clean_text(status.get("phoneName"), 120),
             "source": clean_text(status.get("source"), 32),
@@ -269,7 +403,8 @@ class TransportControl:
             "manualSearching": bool(status.get("manualSearching")),
             "lastAction": clean_text(status.get("lastAction"), 32),
             "lastError": clean_text(status.get("lastError"), 80),
-            "videoFrames": int_or(status.get("videoFrames"), 0) or 0,
+            "videoFrames": video_frames,
+            "bridge": bridge,
         }
 
     def request(self, command):
@@ -627,7 +762,7 @@ class DebugApi:
             netd = read_json(self.runtime_dir / "status.json")
             if netd is not None:
                 add_bytes("netd-status.json", (json.dumps(netd, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
-            for name in ("transport", "nav", "media", "vehicle", "vehicle-extra", "debug-api"):
+            for name in ("transport", "nav", "media", "vehicle", "vehicle-extra", "debug-api", "display"):
                 value = read_json(self.runtime_dir / (name + ".json"))
                 if value is not None:
                     add_bytes(name + ".json", (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
@@ -695,7 +830,7 @@ class DebugApi:
                 log("debug status failed: " + str(exc))
                 payload["statusError"] = "状态读取失败"
             files = {}
-            for name in ("status", "transport", "nav", "media", "vehicle"):
+            for name in ("status", "transport", "nav", "media", "vehicle", "display"):
                 files[name] = read_json(self.runtime_dir / (name + ".json"))
             payload["files"] = files
             payload["debug"] = self.snapshot()
@@ -842,7 +977,7 @@ class DebugApi:
 
 class UiService:
     def __init__(self, runtime_dir, config_dir, uplink=None, transport=None, debug=None,
-                 version=None):
+                 version=None, display=None, hotspot=None):
         self.runtime_dir = Path(runtime_dir)
         self.config_dir = Path(config_dir)
         self.version = version if version is not None else read_component_version()
@@ -852,6 +987,8 @@ class UiService:
             self.runtime_dir / "transport.sock", self.runtime_dir / "transport.json")
         self.debug = debug or DebugApi(
             self.runtime_dir, self.config_dir, self.uplink, self.collect_status)
+        self.display = display or DisplaySettings(self.runtime_dir, self.config_dir)
+        self.hotspot = hotspot or HotspotRecovery(self.uplink)
 
     def collect_status(self):
         return {
@@ -859,7 +996,14 @@ class UiService:
             "uplink": self.uplink.snapshot(),
             "transport": self.transport.snapshot(),
             "debug": self.debug.snapshot(),
+            "display": self.display.snapshot(),
         }
+
+    def tick(self):
+        try:
+            self.hotspot.tick()
+        except Exception as exc:
+            log("hotspot recovery failed: " + str(exc))
 
     def _wifi_command(self, request):
         cmd = request.get("cmd")
@@ -915,6 +1059,11 @@ class UiService:
             if port is None or not (MIN_DEBUG_PORT <= port <= MAX_DEBUG_PORT):
                 return {"ok": False, "error": "端口范围应为 1024-65535"}
             result = self.debug.set_port(port)
+            result["status"] = self.collect_status()
+            return result
+        if cmd == "display-set":
+            key = clean_text(request.get("key"), 16)
+            result = self.display.set(key, is_true(request.get("on")))
             result["status"] = self.collect_status()
             return result
         return {"ok": False, "error": "未知指令"}
@@ -1012,6 +1161,7 @@ def main(argv=None):
     def monitor():
         while not stop.wait(1.0):
             try:
+                service.tick()
                 service.debug.tick()
                 write_debug_state()
             except Exception as exc:

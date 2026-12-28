@@ -4,7 +4,9 @@
 // Keeps all Chinese copy and state-to-screen mapping testable without oap-sdk.
 
 function isConnectedTransport(t) {
-    if (!t || !t.active) return false;
+    if (!t) return false;
+    if (t.connected === true) return true;
+    if (!t.active && !t.session) return false;
     if (t.videoFrames > 0) return true;
     const b = t.bridge || {};
     return !!(b.active || b.nativeReady || b.videoFrames > 0);
@@ -12,8 +14,8 @@ function isConnectedTransport(t) {
 
 function transportState(status) {
     const t = (status && status.transport) || {};
-    const active = !!(t.active || t.session);
-    const connected = active && isConnectedTransport(t);
+    const active = !!(t.active || t.session || t.connected);
+    const connected = isConnectedTransport(t);
     const searching = !!t.manualSearching || (!active && t.state === 'searching');
     const connecting = !connected && (active || searching || t.state === 'connecting');
     return {
@@ -26,10 +28,33 @@ function transportState(status) {
     };
 }
 
+function displayLabel(display) {
+    const d = display && typeof display === 'object' ? display : {};
+    const items = [['媒体', d.media !== false], ['顶部', d.top !== false], ['BC', d.bc !== false]];
+    return items.map(function (item) { return item[0] + (item[1] ? '开' : '关'); }).join(' · ');
+}
+
+function displayView(status, note) {
+    const d = (status && status.display && typeof status.display === 'object') ? status.display : {};
+    const media = d.media !== false;
+    const top = d.top !== false;
+    const bc = d.bc !== false;
+    const count = (media ? 1 : 0) + (top ? 1 : 0) + (bc ? 1 : 0);
+    const row = function (on) { return on ? '开' : '关'; };
+    return {
+        status: '显示区域 ' + count + '/3 已开启',
+        note: note ? String(note) : '关闭后对应区域恢复原厂显示；设置会保存到车机配置',
+        media: { left: '中央媒体区', right: row(media), on: media },
+        top: { left: '顶部 xView', right: row(top), on: top },
+        bc: { left: 'BC 功能卡', right: row(bc), on: bc },
+        label: displayLabel(d),
+    };
+}
+
 function uplinkSubtitle(status) {
     const u = (status && status.uplink) || {};
     const wifi = u.wifi || {};
-    if (u.online) {
+    if (u.online || wifi.link === 'online' || wifi.link === 'connected') {
         const name = wifi.ssid || u.name || '手机热点';
         return '手机热点：已连接 ' + name;
     }
@@ -66,8 +91,9 @@ function homeView(status, note) {
         primary = { action: 'connect', left: '连接 CarWith', right: '手机热点内发现并连接' };
     }
 
+    const uplinkOnline = !!(u.online || wifi.link === 'online' || wifi.link === 'connected');
     let wifiRight = '未连接';
-    if (u.online) wifiRight = (wifi.ssid || u.name || '已连接') + ' · 已连接';
+    if (uplinkOnline) wifiRight = (wifi.ssid || u.name || '已连接') + ' · 已连接';
     else if (wifi.ssid) wifiRight = wifi.ssid;
 
     let debugRight = '接口已关闭';
@@ -88,6 +114,7 @@ function homeView(status, note) {
         primary: primary,
         wifiRight: wifiRight + ' ›',
         debugRight: debugRight + ' ›',
+        displayRight: displayLabel(status && status.display) + ' ›',
         note: shownNote,
         state: s,
     };
@@ -160,7 +187,8 @@ function debugView(status, note) {
     let statusText = '调试接口 已关闭';
     if (d.listening) statusText = '调试接口 已开启';
     else if (d.requested) statusText = '调试接口 等待手机热点';
-    const sub = u.online
+    const uplinkOnline = !!(u.online || wifi.link === 'online' || wifi.link === 'connected');
+    const sub = uplinkOnline
         ? '手机热点：已连接 ' + (wifi.ssid || u.name || '') + (u.ip ? ' · ' + u.ip : '')
         : '手机热点：未连接，请先连接手机热点';
     let autoNote = '';
@@ -202,6 +230,8 @@ module.exports = {
     wifiView: wifiView,
     forgetView: forgetView,
     debugView: debugView,
+    displayView: displayView,
+    displayLabel: displayLabel,
     transportState: transportState,
     networkLabel: networkLabel,
     parsePort: parsePort,

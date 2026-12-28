@@ -1,15 +1,16 @@
 # Projection App
 
-OAP 应用 ID：`carwith_projection`，当前版本：`0.9.0`。
+OAP 应用 ID：`carwith_projection`，当前版本：`0.10.0`。
 
 当前实现：
 
-- 四页中文 ID7 RHMI 原生界面（`build.py` 生成 `application.xml` 与 `uiDescription.json`，`src/wireless.xml` 为生成结果的源文件副本）：
-  - `CarWith 连接`：状态、手动连接/取消/断开、Wi-Fi 设置与手机调试入口；
+- 五页中文 ID7 RHMI 原生界面（`build.py` 生成 `application.xml` 与 `uiDescription.json`，`src/wireless.xml` 为生成结果的源文件副本）：
+  - `CarWith 连接`：状态、手动连接/取消/断开、Wi-Fi 设置、手机调试与显示设置入口；
   - `Wi-Fi 设置`：Wi-Fi 开关、允许 5 GHz、扫描、网络列表、忘记已保存网络入口；
   - `忘记已保存网络`：已保存网络列表，点击即忘记并显示结果；
-  - `手机调试`：调试接口开关、端口修改、访问地址、访问地址二维码、只读接口说明。
-- `src/app.js`：仅当页面可见时每 1 秒通过 `/run/carwith-ui.sock` 读取聚合状态；无变化不写 HMI；页面隐藏停止轮询；无自绘、无动画、无图片资源。
+  - `手机调试`：调试接口开关、端口修改、访问地址、访问地址二维码、只读接口说明；
+  - `显示设置`：独立开关中央媒体区 / 顶部 xView / BC 功能卡，关闭后恢复原厂显示（`v0.10.0`）。
+- `src/app.js`：初始化即通过 `/run/carwith-ui.sock` 开始 1 秒状态轮询（不依赖页面 visible 事件，修复界面停在“未连接”）；页面可见期间每 1 秒刷新，页面全部隐藏停止轮询；无自绘、无动画、无图片资源；Wi-Fi 命令超时 10 秒；仅调试页可见时更新二维码。
 - `src/ui_model.js`：纯视图状态模型（中文文案、按钮状态、列表行、端口/密码校验），可在 Node 离线测试。
 - `src/speller.js`：调用 ID7 系统输入键盘（Wi-Fi 密码、调试端口）。
 - `src/qr_png.js` + `src/qrcodegen.js`：调试接口开启时离线生成访问地址二维码 PNG，通过 RHMI ResourceBundle 显示到 `debugQr` 图片控件；关闭/断开时清理临时文件与资源句柄。qrcodegen 为 Project Nayuki（MIT），许可头保留在文件内。
@@ -25,6 +26,6 @@ OAP 应用 ID：`carwith_projection`，当前版本：`0.9.0`。
 
 后续工作：
 
-1. 实车验证四页界面、系统输入键盘、`mgu-uplink` 转发、手动连接与调试 API；
+1. 实车验证五页界面、系统输入键盘、`mgu-uplink` 转发、手动连接、调试 API 与显示区域开关；
 2. 根据实车反馈修正布局/文案/错误提示；
 3. 导航调试页等支撑界面按需完善。

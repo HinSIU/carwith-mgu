@@ -1,7 +1,7 @@
-# CarWith MGU Bridge — 项目计划（v0.9.4 后）
+# CarWith MGU Bridge — 项目计划（v0.10.0 后）
 
 - 更新日期：2026-12-28
-- 当前基线：`v0.9.4`
+- 当前基线：`v0.10.0`
 - 目标车型：2023 BMW G32 630GT，MGU / iDrive 7，带 HUD
 - 固件基线：`P18_23w44.2-1-3`
 - 手机基线：小米 CarWith `4.0.25-20261125`，CarLife+ `8.8.5`
@@ -15,7 +15,8 @@
 - 实车调试包修复说明：[v0.9.1-fixes.md](v0.9.1-fixes.md)（封面边框方案展示图旧稿：[cover-frame-design.png](cover-frame-design.png)）
 - 自动蓝牙音频/顶部海拔/新设计说明：[v0.9.2-fixes.md](v0.9.2-fixes.md)（中央媒体 Apple 风格极简玻璃设计方案：[media-apple-glass-design.png](media-apple-glass-design.png)）
 - 方案 C 实现/顶部字体说明：[v0.9.3-fixes.md](v0.9.3-fixes.md)（图标设计已被 v0.9.4 文字方案取代）
-- 顶部文字指南针说明：[v0.9.4-fixes.md](v0.9.4-fixes.md)（预览：[top-bar-compass.png](top-bar-compass.png)）
+- 顶部文字指南针说明：[v0.9.4-fixes.md](v0.9.4-fixes.md)（历史预览：[top-bar-compass.png](top-bar-compass.png)）
+- 实车问题修复/顶部 xView/媒体与 BC 优化/应用显示开关：[v0.10.0-fixes.md](v0.10.0-fixes.md)
 
 ---
 
@@ -31,19 +32,19 @@
 - 所有自绘展示保留关闭/回滚能力；数据缺失时优雅降级，不因单类数据失败拖垮连接、仪表或其它服务；
 - 实车验证优先于继续堆叠未验证功能；涉及 `cluster-render`/HUD 目标冲突时，以原厂安全显示和可回退为前提。
 
-## 2. v0.9.4 已交付基线
+## 2. v0.10.0 已交付基线
 
 | 模块 | 当前状态 |
 |---|---|
 | 手机热点发现与 CarLife 会话 | 已实车验证 |
-| 中控投屏、音频自动切换 | 投屏已实车验证；`v0.9.2` 修复自动切换 HMI 菜单首次读取超时（3500 ms 超时 + 1800 ms 周期重试），待实车复测 |
+| 中控投屏、音频自动切换、热点恢复 | 投屏已实车验证；`v0.10.0` 修复 `nativeMusic` 粘滞/路由报告阻塞、30 分钟重试与手机名后备匹配，并增加热点自动重扫重连，待实车复测 |
 | 媒体/歌词解析（`0x10035`/`0x10036`） | 已实现，随 v0.6.0 展示待实车验证 |
 | 导航数据采集（`0x10030`/`0x10026` → `nav.json`） | 已实车抓包确认，已送入原厂桥接 guidance |
-| 仪表盘中央媒体展示与顶部日期/海拔/方向 | v0.6.0 首次实现；v0.9.1 删除天气显示、改为单行歌词（不联网）并去掉两个音乐符号；v0.9.2 顶部日期后显示海拔（xView/GPS 高度）；v0.9.3 实现方案 C 极简玻璃封面/进度条；v0.9.4 去掉点分隔，顶部显示 `日期  海拔 xx m  方向 度数°`（统一 26px 白色同字体，航向来自 GPSData/Positioning） |
-| 右侧多功能 BC 三页 | v0.6.0 首次实现；v0.9.0 重构为 BC1 车辆状态 / BC2 油耗里程 / BC3 性能数据（G-force、Max G、单位跟随车机设置）；v0.9.1 修复 TASU 注入并适配 P18 实际单位字段，待实车验证 |
+| 仪表盘中央媒体展示与顶部 xView | v0.6.0 首次实现；v0.9.1 删除天气/在线歌词并为单行歌词；v0.9.2 顶部海拔；v0.9.3 方案 C；v0.9.4 文字方向；v0.10.0 顶部改为 `[海拔图标] 10m  南184° [指南针图标]` 36px 同尺寸图标/去日期，中央媒体两行居中歌词/光效进度条/无边框阴影封面/均衡条随播放状态/背景羽化/行距加大 |
+| 右侧多功能 BC 三页 | v0.6.0 首次实现；v0.9.0 重构三页（G-force、Max G、单位跟随）；v0.9.1 TASU/单位修复；v0.10.0 字号放大、去页点、G 仪表半径 78、快速刷新 200ms/120ms、涡轮压力 `×0.01 bar`，待实车验证 |
 | 车辆数据桥 `carwith-vehicle.service` | v0.6.0 首次实现；v0.9.1 修复 `getSomeip is not a function`（兼容 someip 模块对象），12V 电压/变速箱油温/燃油流量待实车验证；v0.9.2 新增 GPSData/Positioning 海拔（`altitudeM`）；v0.9.4 新增航向（`headingDeg/headingSource/headingAt`） |
 | 天气抓取 | v0.9.1 按用户要求删除天气显示与 `weather_fetch.py` | 
-| MGU 应用界面（CarWith 连接 / Wi-Fi / 忘记网络 / 手机调试） | v0.7.0 首次实现；v0.8.1 启动容错；v0.8.2 修复入口打开时序；v0.8.3 修正 oap-sdk `initialized` 生命周期与入口点注册；v0.9.1 修正 `application.xml` 文字组件 `type="text"`→`type="label"` 并加入应用日志落盘/调试包收集，待实车验证 |
+| MGU 应用界面（CarWith 连接 / Wi-Fi / 忘记网络 / 手机调试 / 显示设置） | v0.7.0 首次实现；v0.8.3 `initialized` 生命周期；v0.9.1 修正 XML `label` 并落盘日志；v0.10.0 新增显示设置独立开关、初始化即轮询状态修复“未连接”、隐藏页不更新二维码，待实车验证 |
 | 手动连接/断开与暂停自动连接 | v0.7.0 首次实现，待实车验证 |
 | 手机调试只读 HTTP API（`/api/status`、`/api/debug`、`/api/logs`） | v0.7.0 首次实现；v0.8.2 随服务自动开启并落盘状态；v0.8.3 同时在 `mgu_uplink` 与 `ip filter input` 放行入站，待实车验证 |
 | 调试 Web 页面、应用内二维码与调试数据包下载 | v0.8.0 首次实现，待实车验证 |
@@ -82,7 +83,7 @@
 - 中央屏使用 `map` target（slot `0x100`，1088×480 @ world 416,120）；
 - 媒体展示：放大模糊封面背景 + 两侧大括号轮廓羽化、左侧封面（`v0.9.3` 方案 C：1px 极细玻璃边 + 左上椭圆高光弧 + 多层柔和投影）、右侧标题/歌手/专辑、单行歌词（仅 CarLife 最新推送的一句，高亮 + 下划线，不联网）、底部进度条（`v0.9.3` 方案 C：4px 深色玻璃胶囊底轨 + 纯白→浅冰灰蓝渐变、无圆点无脉冲、弱化时间标签）；
 - 小图层动效：均衡条、时间/进度填充小图层；
-- 顶部日期/海拔/方向附加层：`panel` target（slot `0x203`），480×78 @ world 720,22，无底图/无边框/无竖线，居中显示 `日期  海拔 xx m  西北 293°`（`v0.9.1` 删除天气显示与联网抓取；`v0.9.2` 增加 xView/GPS 海拔，缺失 `海拔 --`；`v0.9.4` 去掉点分隔，三段统一 26px 白色同字体；航向缺失显示 `方向 --`）；
+- 顶部 xView：`panel` target（slot `0x203`），480×78 @ world 720,22，无底图/无边框/无竖线，`v0.10.0` 删除日期/“海拔”文字，居中显示 `[海拔图标] 10m  南184° [指南针图标]`（同 36px 尺寸矢量图标，缺失 `--` / `方向 --`）；
 - 顶部实际渲染预览：[top-bar-compass.png](top-bar-compass.png)（文字方向 + 度数，v0.9.3 图标方案已取消）；
 - 媒体不活跃或会话结束时隐藏媒体图层并释放中央区域，恢复原厂中央地图；
 - 设计过程图：[media-apple-glass-design.png](media-apple-glass-design.png)（v0.9.2 方案对比，方案 C 已实现；旧稿 [cover-frame-design.png](cover-frame-design.png) 已被替代）。
@@ -215,7 +216,8 @@ HUD 后续只做 **导航相关数据展示**，不投放 CarLife 视频流、�
 - v0.9.2 自动蓝牙音频/顶部海拔/新设计说明：[v0.9.2-fixes.md](v0.9.2-fixes.md)
 - 中央媒体 Apple 风格极简玻璃设计方案展示图：[media-apple-glass-design.png](media-apple-glass-design.png)
 - v0.9.3 方案 C 实现/顶部字体说明：[v0.9.3-fixes.md](v0.9.3-fixes.md)
-- v0.9.4 顶部去点/文字指南针说明：[v0.9.4-fixes.md](v0.9.4-fixes.md)
+- v0.9.4 顶部去点/文字指南针说明（历史）：[v0.9.4-fixes.md](v0.9.4-fixes.md)
+- v0.10.0 实车问题修复/顶部 xView/媒体与 BC 优化/应用显示开关：[v0.10.0-fixes.md](v0.10.0-fixes.md)
 - 顶部实际渲染预览：[top-bar-compass.png](top-bar-compass.png)
 - 项目进度：[progress.md](progress.md)
 - 第一阶段实施方案（历史）：[phase1-implementation-plan.md](phase1-implementation-plan.md)

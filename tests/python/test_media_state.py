@@ -112,6 +112,23 @@ class MediaTrackerTests(unittest.TestCase):
         self.assertEqual(events[0]["state"]["durationMs"], 300000)
         self.assertNotIn("coverBytes", events[0])
 
+    def test_cover_is_tied_to_current_track(self):
+        tracker = MediaTracker()
+        old_cover = b"\xff\xd8\xff\xe0old-cover"
+        new_cover = b"\xff\xd8\xff\xe0new-cover"
+        tracker.observe(0x10035, media_payload("晴天", "周杰伦", "叶惠美", cover=old_cover), 1000)
+        # New track without cover must drop the previous song's artwork.
+        events = tracker.observe(0x10035, media_payload("七里香", "周杰伦", "七里香",
+                                                        song_id="track2", duration=300), 2000)
+        self.assertFalse(events[0]["state"]["cover"]["present"])
+        self.assertNotIn("coverBytes", events[0])
+        # A follow-up metadata message for the same track carries the new art.
+        events = tracker.observe(0x10035, media_payload("七里香", "周杰伦", "七里香", cover=new_cover,
+                                                        song_id="track2", duration=300), 2500)
+        self.assertTrue(events[0]["state"]["cover"]["present"])
+        self.assertEqual(events[0]["coverBytes"], new_cover)
+        self.assertEqual(events[0]["state"]["title"], "七里香")
+
     def test_transportd_writes_media_state_and_cover(self):
         with tempfile.TemporaryDirectory() as tmp:
             daemon = TransportDaemon(

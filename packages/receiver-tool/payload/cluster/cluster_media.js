@@ -41,6 +41,7 @@ function parseArgs(argv) {
         socket: DEFAULT_SOCKET,
         target: 'map',
         vehicle: DEFAULT_VEHICLE,
+        displaySettings: process.env.CARWITH_DISPLAY_JSON || '/run/carwith/display.json',
         python: process.env.CARWITH_PYTHON || '/var/opt/mgu-python/current/bin/python3',
         noPanel: false,
         dumpDir: '',
@@ -52,6 +53,7 @@ function parseArgs(argv) {
         else if (a === '--socket' && i + 1 < argv.length) out.socket = argv[++i];
         else if (a === '--target' && i + 1 < argv.length) out.target = argv[++i];
         else if (a === '--vehicle' && i + 1 < argv.length) out.vehicle = argv[++i];
+        else if (a === '--display-settings' && i + 1 < argv.length) out.displaySettings = argv[++i];
         else if (a === '--python' && i + 1 < argv.length) out.python = argv[++i];
         else if (a === '--no-panel') out.noPanel = true;
         else if (a === '--dump-dir' && i + 1 < argv.length) out.dumpDir = argv[++i];
@@ -557,15 +559,34 @@ function drawEllipseArc(cv, cx, cy, rx, ry, a0, a1, width, color) {
     }
 }
 
-function drawGradientBar(cv, x, y, w, h, radius, colorFn) {
-    // horizontal gradient in small segments, respecting rounded ends by clipping via rounded rect per segment
-    const seg = 4;
-    for (let dx = 0; dx < w; dx += seg) {
-        const ww = Math.min(seg, w - dx);
-        const col = colorFn((dx + ww / 2) / Math.max(1, w));
-        const color = [col[0], col[1], col[2], col.length > 3 ? col[3] : 255];
-        cv.fillRoundRect(x + dx, y, ww + (dx + ww >= w ? 0 : 0.6), h, radius, color);
+function fillRoundRectGradient(cv, x, y, w, h, radius, colorFn) {
+    // Single continuous anti-aliased capsule with a per-pixel horizontal
+    // gradient: avoids the blocky/scalloped segments of per-segment fills.
+    const r = Math.min(radius, w / 2, h / 2);
+    const x0 = Math.max(0, Math.floor(x));
+    const y0 = Math.max(0, Math.floor(y));
+    const x1 = Math.min(cv.w, Math.ceil(x + w));
+    const y1 = Math.min(cv.h, Math.ceil(y + h));
+    for (let py = y0; py < y1; py++) {
+        for (let px = x0; px < x1; px++) {
+            const dx = px + 0.5 - (x + w / 2);
+            const dy = py + 0.5 - (y + h / 2);
+            const qx = Math.abs(dx) - (w / 2 - r);
+            const qy = Math.abs(dy) - (h / 2 - r);
+            const outside = Math.sqrt(Math.max(qx, 0) * Math.max(qx, 0) + Math.max(qy, 0) * Math.max(qy, 0));
+            const dist = outside + Math.min(Math.max(qx, qy), 0) - r;
+            const coverage = clamp(0.5 - dist, 0, 1);
+            if (coverage <= 0) continue;
+            const t = clamp((px + 0.5 - x) / Math.max(1, w), 0, 1);
+            const col = colorFn(t);
+            const color = [col[0], col[1], col[2], col.length > 3 ? col[3] : 255];
+            cv.blend(px, py, color[0], color[1], color[2], (color[3] / 255) * coverage);
+        }
     }
+}
+
+function drawGradientBar(cv, x, y, w, h, radius, colorFn) {
+    fillRoundRectGradient(cv, x, y, w, h, radius, colorFn);
 }
 
 function fmtTime(ms) {
@@ -623,15 +644,17 @@ function renderBackground(cover) {
         cv.fillGradient('#05080f', '#080d15');
     }
     // Wide lens mask: the blurred cover fills almost the whole media area with
-    // a soft edge, slightly wider in the middle, plus warm/cool glow.
+    // a soft edge, slightly wider in the middle, plus warm/cool glow. The
+    // top/bottom feather is deliberately broad so the blurred cover blends
+    // into the dark backdrop instead of ending on a hard edge.
     for (let y = 0; y < HEIGHT; y++) {
         const t = clamp((y - 8) / (472 - 8), 0, 1);
         const bulge = Math.sin(Math.PI * t);
-        const xL = 84 - 58 * bulge;
-        const xR = WIDTH - 84 + 58 * bulge;
-        const fy = smoothstep(y / 20) * smoothstep((HEIGHT - y) / 20);
+        const xL = 76 - 42 * bulge;
+        const xR = WIDTH - 76 + 42 * bulge;
+        const fy = smoothstep(y / 64) * smoothstep((HEIGHT - y) / 64);
         for (let x = 0; x < WIDTH; x++) {
-            const a = smoothstep((x - xL) / 26) * smoothstep((xR - x) / 26) * fy;
+            const a = smoothstep((x - xL) / 52) * smoothstep((xR - x) / 52) * fy;
             const i = (y * WIDTH + x) * 4;
             const bgR = cv.data[i], bgG = cv.data[i + 1], bgB = cv.data[i + 2];
             // darken cover, then blend with dark background by the soft mask
@@ -664,6 +687,41 @@ function renderBackground(cover) {
     return cv;
 }
 
+function wrapLyricLines(font, text, maxWidth, size) {
+    const value = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!value) return [];
+    if (textWidth(font, value, size) <= maxWidth) return [value];
+    const codes = charCodePoints(value);
+    let best = null;
+    let bestDiff = Infinity;
+    for (let i = 1; i < codes.length; i++) {
+        const a = String.fromCodePoint.apply(null, codes.slice(0, i));
+        const b = String.fromCodePoint.apply(null, codes.slice(i));
+        const wa = textWidth(font, a, size);
+        const wb = textWidth(font, b, size);
+        if (wa <= maxWidth && wb <= maxWidth) {
+            const diff = Math.abs(wa - wb);
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                best = [a, b];
+            }
+        }
+    }
+    if (best) return best;
+    let cut = 0;
+    for (let i = 1; i < codes.length; i++) {
+        const a = String.fromCodePoint.apply(null, codes.slice(0, i));
+        if (textWidth(font, a, size) <= maxWidth) cut = i;
+        else break;
+    }
+    if (cut > 0) {
+        const first = String.fromCodePoint.apply(null, codes.slice(0, cut));
+        const rest = String.fromCodePoint.apply(null, codes.slice(cut));
+        return [fitText(font, first, maxWidth, size), fitText(font, rest, maxWidth, size)];
+    }
+    return [fitText(font, value, maxWidth, size)];
+}
+
 function renderMediaBase(media, cover, font, background) {
     const cv = new Canvas(WIDTH, HEIGHT);
     if (background && background.length === WIDTH * HEIGHT * 4) {
@@ -671,15 +729,13 @@ function renderMediaBase(media, cover, font, background) {
     } else {
         renderBackground(cover).data.copy(cv.data);
     }
-    // Option C cover frame: restrained glass hairline (minimal, no frosted
-    // bezel). Layered soft shadow + thin dark glass plate + 1px bright rim and
-    // a top-left specular arc; keeps the cover artwork as the focus.
-    cv.fillRoundRect(307, 77, 202, 202, 30, [0, 0, 0, 24]);
-    cv.fillRoundRect(308, 77, 200, 201, 29, [0, 0, 0, 40]);
-    cv.fillRoundRect(309, 78, 198, 199, 28, [0, 0, 0, 60]);
-    cv.fillRoundRect(310, 79, 196, 196, 27, [0, 0, 0, 82]);
-    cv.fillRoundRect(310, 76, 196, 196, 26, [8, 12, 20, 150]);
-    cv.strokeRoundRect(310, 76, 196, 196, 26, 1, [255, 255, 255, 30]);
+    // Cover artwork: no frame/border or highlight arc; only a layered soft
+    // drop shadow gives the artwork depth against the blurred background.
+    cv.fillRoundRect(304, 84, 208, 208, 34, [0, 0, 0, 26]);
+    cv.fillRoundRect(306, 85, 204, 204, 32, [0, 0, 0, 42]);
+    cv.fillRoundRect(308, 86, 200, 200, 30, [0, 0, 0, 62]);
+    cv.fillRoundRect(310, 87, 196, 196, 28, [0, 0, 0, 86]);
+    cv.fillRoundRect(311, 88, 194, 194, 26, [0, 0, 0, 112]);
     if (cover) {
         const thumb = squareCrop(cover, 184);
         cv.drawRgba(thumb, 184, 184, 316, 82, 184, 184, 20);
@@ -687,53 +743,53 @@ function renderMediaBase(media, cover, font, background) {
         // No music-note glyph placeholder; keep a plain dark rounded tile.
         cv.fillRoundRect(316, 82, 184, 184, 20, [20, 32, 48, 255]);
     }
-    cv.strokeRoundRect(315, 81, 186, 186, 21, 1.5, [0, 0, 0, 135]);
-    cv.strokeRoundRect(316, 82, 184, 184, 20, 1, [255, 255, 255, 112]);
-    drawEllipseArc(cv, 408, 174, 92, 92, 203 * Math.PI / 180, 297 * Math.PI / 180,
-        1.1, [255, 255, 255, 200]);
-    // title / artist / album
+    // title / artist / album with more generous line spacing
     const title = String(media.title || media.artist || '');
-    drawOutlinedText(cv, font, title, 524, 128, 290, 42, [255, 255, 255, 255], 'left', true);
-    if (media.artist && media.artist !== title) drawOutlinedText(cv, font, media.artist, 524, 164, 290, 22, [216, 228, 242, 255], 'left', false);
-    if (media.album) drawOutlinedText(cv, font, media.album, 524, 190, 290, 17, [148, 168, 191, 255], 'left', false);
-    cv.fillRect(524, 210, 286, 1, [255, 255, 255, 26]);
+    drawOutlinedText(cv, font, title, 524, 120, 290, 42, [255, 255, 255, 255], 'left', true);
+    if (media.artist && media.artist !== title) drawOutlinedText(cv, font, media.artist, 524, 172, 290, 24, [216, 228, 242, 255], 'left', false);
+    if (media.album) drawOutlinedText(cv, font, media.album, 524, 206, 290, 18, [148, 168, 191, 255], 'left', false);
+    cv.fillRect(524, 226, 286, 1, [255, 255, 255, 26]);
 
-    // CarLife pushes only the line that just started; show that single line
-    // (no online LRC lookup and no second/previous line).
+    // CarLife pushes only the current line; long lines are split into two
+    // centered rows (no online LRC lookup and no previous/next line, and no
+    // underline beam under the lyric).
     const lyrics = Array.isArray(media.lyrics) ? media.lyrics : [];
     const current = lyrics.length ? String(lyrics[lyrics.length - 1] || '') : '';
+    const lyricMax = 500;
     if (current) {
-        // soft glow duplicate + dark outline
-        cv.drawText(font, current, 316, textTop(352, 34), 500, 34, [69, 214, 255, 90], 'left', true);
-        drawOutlinedText(cv, font, current, 316, 352, 500, 34, [255, 255, 255, 255], 'left', true);
-        // underline beam gradient
-        const beamW = 340;
-        for (let dx = 0; dx < beamW; dx += 4) {
-            const t = dx / beamW;
-            const a = Math.round(150 * (1 - t));
-            cv.fillRect(316 + dx, 366, 4, 2, [69, 214, 255, a]);
+        const needsWrap = textWidth(font, current, 34) > lyricMax;
+        const lyricSize = needsWrap ? 28 : 34;
+        const lines = wrapLyricLines(font, current, lyricMax, lyricSize).slice(0, 2);
+        const baselines = lines.length > 1 ? [340, 386] : [356];
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+            cv.drawText(font, line, 316, textTop(baselines[i], lyricSize) + 2, lyricMax, lyricSize, [69, 214, 255, 80], 'center', true);
+            drawOutlinedText(cv, font, line, 316, baselines[i], lyricMax, lyricSize, [255, 255, 255, 255], 'center', true);
         }
     } else {
-        drawOutlinedText(cv, font, '\u6682\u65e0\u6b4c\u8bcd', 316, 368, 500, 26, [140, 156, 174, 220], 'left', false);
+        drawOutlinedText(cv, font, '\u6682\u65e0\u6b4c\u8bcd', 316, 368, lyricMax, 26, [140, 156, 174, 220], 'center', false);
     }
 
-    // Option C progress track: 4px ultra-thin dark glass capsule. The pure
-    // white fill and time labels live in the small renderKnob overlay so
-    // progress updates never re-render this frame.
-    cv.fillRoundRect(316, 436, 494, 4, 2, [4, 8, 14, 140]);
-    cv.strokeRoundRect(316, 436, 494, 4, 2, 0.7, [255, 255, 255, 30]);
+    // Thin dark glass progress track; the glowing fill and larger time labels
+    // live in the small renderKnob overlay so progress updates stay cheap.
+    cv.fillRoundRect(316, 434, 494, 6, 3, [4, 8, 14, 145]);
+    cv.strokeRoundRect(316, 434, 494, 6, 3, 0.7, [255, 255, 255, 34]);
     return cv.data;
 }
 
 const EQ_HEIGHTS = [6, 12, 18, 9, 24, 14, 8, 20, 12, 26, 10, 16, 22, 8, 14, 20, 11, 28, 16, 8, 22, 13, 18, 9];
+const EQ_W = 288;
+const EQ_H = 56;
 
 function renderEq(phase) {
-    const cv = new Canvas(288, 40);
-    const bottom = 34;
+    // Taller equalizer bars, positioned close to the divider line under the
+    // title/artist/album block (layer moved up to y=232).
+    const cv = new Canvas(EQ_W, EQ_H);
+    const bottom = EQ_H - 6;
     for (let i = 0; i < EQ_HEIGHTS.length; i++) {
-        const base = EQ_HEIGHTS[i];
+        const base = EQ_HEIGHTS[i] * 1.65;
         const osc = 0.62 + 0.38 * (0.5 + 0.5 * Math.sin(phase * (4.2 + (i % 5) * 0.45) + i * 0.9));
-        const h = Math.max(4, Math.round(base * osc));
+        const h = Math.max(7, Math.round(base * osc));
         const x = 4 + i * 12;
         const col = eqColor(i / (EQ_HEIGHTS.length - 1));
         cv.fillRoundRect(x, bottom - h, 4.5, h, 2.2, [col[0], col[1], col[2], 235]);
@@ -742,22 +798,25 @@ function renderEq(phase) {
 }
 
 function renderKnob(phase, frac, positionMs, durationMs, font) {
-    // Option C: 4px track, pure white fill, no thumb/pulse; understated time
-    // labels. Kept in the small overlay so progress updates stay cheap.
+    // Glowing thin progress bar (no thumb/dot); bright core + soft bloom, with
+    // larger time labels. Kept in the small overlay so updates stay cheap.
     const cv = new Canvas(502, 44);
     const f = clamp(frac, 0, 1);
     if (f > 0.0005) {
-        const fillW = Math.max(4, 494 * f);
-        drawGradientBar(cv, 4, 18, fillW, 4, 2, function (t) {
-            const c = mixRgb([250, 252, 255], [220, 234, 250], t);
-            return [c[0], c[1], c[2], 236];
+        const fillW = Math.max(6, 494 * f);
+        // soft outer bloom + brighter inner glow behind the core line
+        cv.fillRoundRect(2, 12, Math.min(498, fillW + 4), 16, 8, [176, 218, 255, 26]);
+        cv.fillRoundRect(3, 14, Math.min(497, fillW + 2), 11, 5.5, [206, 234, 255, 46]);
+        drawGradientBar(cv, 4, 16, fillW, 6, 3, function (t) {
+            const c = mixRgb([255, 255, 255], [206, 232, 255], t);
+            return [c[0], c[1], c[2], 242];
         });
     }
     if (font) {
         const position = Number(positionMs) || 0;
         const duration = Number(durationMs) || 0;
-        drawPlainText(cv, font, fmtTime(position), 4, 33, 120, 12, [212, 222, 236, 205], 'left', false);
-        drawPlainText(cv, font, '-' + fmtTime(Math.max(0, duration - position)), 378, 33, 120, 12, [150, 164, 184, 190], 'right', false);
+        drawPlainText(cv, font, fmtTime(position), 4, 39, 140, 16, [224, 235, 247, 228], 'left', false);
+        drawPlainText(cv, font, '-' + fmtTime(Math.max(0, duration - position)), 362, 39, 136, 16, [168, 182, 202, 210], 'right', false);
     }
     return cv.data;
 }
@@ -773,8 +832,8 @@ function dateLabel(now) {
 
 function altitudeLabel(altitudeM) {
     return (typeof altitudeM === 'number' && isFinite(altitudeM))
-        ? ('\u6d77\u62d4 ' + Math.round(altitudeM) + ' m')
-        : '\u6d77\u62d4 --';
+        ? (Math.round(altitudeM) + 'm')
+        : '--';
 }
 
 const COMPASS_DIRS = ['\u5317', '\u4e1c\u5317', '\u4e1c', '\u4e1c\u5357',
@@ -784,30 +843,109 @@ function compassLabel(headingDeg) {
     if (typeof headingDeg !== 'number' || !isFinite(headingDeg)) return '\u65b9\u5411 --';
     const deg = ((headingDeg % 360) + 360) % 360;
     const dir = COMPASS_DIRS[Math.round(deg / 45) % 8];
-    return dir + ' ' + Math.round(deg) + '\u00b0';
+    return dir + Math.round(deg) + '\u00b0';
+}
+
+/* How far the lowest visible glyph of a text sits below the drawText
+ * baseline parameter (font atlas top offsets included), in pixels. Used to
+ * bottom-align text segments and icons on one horizontal line. */
+function textBottomOffset(font, text, size) {
+    const scale = size / font.meta.size;
+    const codes = charCodePoints(String(text || ''));
+    let lowest = 0;
+    for (let i = 0; i < codes.length; i++) {
+        const glyph = glyphFor(font, codes[i]);
+        if (!glyph) continue;
+        const bottom = (glyph[5] + glyph[3]) * scale;
+        if (bottom > lowest) lowest = bottom;
+    }
+    return lowest - size * 0.82;
+}
+
+/* Minimal xView-style altitude icon: 36px box, bottom-aligned with the text.
+ * Two mountain peaks plus a small upward marker. */
+function drawAltitudeIcon(cv, x, bottom, size, color) {
+    const left = x + size * 0.06;
+    const right = x + size * 0.94;
+    const baseY = bottom - size * 0.05;
+    const topY = bottom - size;
+    const pts = [
+        [left, baseY],
+        [x + size * 0.32, bottom - size * 0.80],
+        [x + size * 0.46, bottom - size * 0.42],
+        [x + size * 0.65, bottom - size * 0.66],
+        [right, baseY],
+    ];
+    for (let i = 0; i < pts.length - 1; i++) {
+        cv.drawLine(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], 2.8, color);
+    }
+    cv.drawLine(left, bottom - size * 0.035, right, bottom - size * 0.035, 2.2, [color[0], color[1], color[2], 170]);
+    // small upward arrow at the right shoulder (xView altitude cue)
+    const ax = x + size * 0.82;
+    const arrowTop = topY + size * 0.04;
+    cv.drawLine(ax, baseY - size * 0.08, ax, arrowTop, 2.2, [color[0], color[1], color[2], 220]);
+    cv.drawLine(ax - size * 0.08, arrowTop + size * 0.09, ax, arrowTop, 2.2, [color[0], color[1], color[2], 220]);
+    cv.drawLine(ax + size * 0.08, arrowTop + size * 0.09, ax, arrowTop, 2.2, [color[0], color[1], color[2], 220]);
+}
+
+/* Minimal compass icon: 36px box, bottom-aligned with the text. Ring +
+ * cardinal ticks + needle aligned to heading. */
+function drawCompassIcon(cv, x, bottom, size, color, headingDeg) {
+    const cx = x + size / 2;
+    const r = size * 0.46;
+    const cy = bottom - r - size * 0.015;
+    cv.strokeCircle(cx, cy, r, 2.4, color);
+    for (let k = 0; k < 4; k++) {
+        const a = k * Math.PI / 2;
+        const r1 = r - 1.5;
+        const r2 = r - 4.5;
+        cv.drawLine(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1,
+            cx + Math.cos(a) * r2, cy + Math.sin(a) * r2, 1.8,
+            [color[0], color[1], color[2], 190]);
+    }
+    const heading = (typeof headingDeg === 'number' && isFinite(headingDeg)) ? headingDeg : 0;
+    const rad = heading * Math.PI / 180;
+    const nx = Math.sin(rad), ny = -Math.cos(rad);
+    const needle = r * 0.66;
+    cv.drawLine(cx - nx * needle, cy - ny * needle, cx + nx * needle, cy + ny * needle, 2.2,
+        [color[0], color[1], color[2], 130]);
+    cv.drawLine(cx, cy, cx + nx * needle, cy + ny * needle, 3.4, color);
+    cv.fillCircle(cx, cy, 2.6, [8, 14, 24, 255]);
+    cv.strokeCircle(cx, cy, 2.4, 1.8, color);
 }
 
 function renderTopCard(now, font, altitudeM, headingDeg) {
-    // Date, then altitude, then text compass (direction + degrees), separated
-    // only by spaces (no dot separators); weather is no longer shown.
+    // xView-style top bar: altitude icon + value, then text compass + compass
+    // icon. Icons use the same size as the text and all segments share one
+    // bottom horizontal line. The date and weather are not displayed.
     const cv = new Canvas(480, 78);
     const f = font || fontForTop;
-    const parts = [dateLabel(now), altitudeLabel(altitudeM), compassLabel(headingDeg)];
-    // 26px keeps all three segments (date + altitude + compass text) on one
-    // centered line inside 480px with comfortable margins.
-    const size = 26;
-    const gap = '  ';
-    const wGap = textWidth(f, gap, size);
-    const widths = parts.map(function (part) { return textWidth(f, part, size); });
-    let total = wGap * (parts.length - 1);
-    widths.forEach(function (w) { total += w; });
-    let x = Math.max(10, Math.round((480 - total) / 2));
-    for (let i = 0; i < parts.length; i++) {
-        if (i > 0) x += wGap;
-        drawOutlinedText(cv, f, parts[i], x, 49, Math.ceil(widths[i]) + 4, size,
-            [242, 246, 251, 255], 'left', false);
-        x += widths[i];
+    const altText = altitudeLabel(altitudeM);
+    const compText = compassLabel(headingDeg);
+    const iconGap = 10;
+    const segGap = 26;
+    let size = 36;
+    let wAlt = textWidth(f, altText, size);
+    let wComp = textWidth(f, compText, size);
+    let total = size + iconGap + wAlt + segGap + wComp + iconGap + size;
+    while (total > 464 && size > 20) {
+        size -= 1;
+        wAlt = textWidth(f, altText, size);
+        wComp = textWidth(f, compText, size);
+        total = size + iconGap + wAlt + segGap + wComp + iconGap + size;
     }
+    let x = Math.max(8, Math.round((480 - total) / 2));
+    const bottom = Math.round(39 + size * 0.70);
+    const ink = [242, 246, 251, 255];
+    drawAltitudeIcon(cv, x, bottom, size, ink);
+    x += size + iconGap;
+    const altBase = Math.round(bottom - textBottomOffset(f, altText, size));
+    drawOutlinedText(cv, f, altText, x, altBase, Math.ceil(wAlt) + 6, size, ink, 'left', false);
+    x += wAlt + segGap;
+    const compBase = Math.round(bottom - textBottomOffset(f, compText, size));
+    drawOutlinedText(cv, f, compText, x, compBase, Math.ceil(wComp) + 6, size, ink, 'left', false);
+    x += wComp + iconGap;
+    drawCompassIcon(cv, x, bottom, size, ink, headingDeg);
     return cv.data;
 }
 let fontForTop = null;
@@ -924,9 +1062,10 @@ function drawBcProgress(cv, x, y, w, fraction, color) {
 /* BC1: vehicle status - TPMS around the cockpit car sprite + 12V / temps. */
 function renderBC1(vehicle, font) {
     const cv = new Canvas(392, 338);
-    drawRadialGlow(cv, 196, 102, 118, 108, [42, 110, 168], 0.18);
+    drawRadialGlow(cv, 196, 116, 132, 118, [42, 110, 168], 0.18);
 
-    const carX = 153, carY = 14, carW = 86, carH = 173;
+    // Larger top-view car/TPMS area: near native sprite size (108x216 -> 112x224).
+    const carX = 140, carY = 8, carW = 112, carH = 224;
     const sprite = getCarSprite();
     if (sprite) {
         cv.drawRgba(sprite.data, sprite.w, sprite.h, carX, carY, carW, carH, 0);
@@ -934,23 +1073,23 @@ function renderBC1(vehicle, font) {
     const scale = carH / 216;
     const frontCy = carY + 47 * scale;
     const rearCy = carY + 167 * scale;
-    const barW = 9, barH = 28;
+    const barW = 10, barH = 32;
     const leftX = carX + 4;
     const rightX = carX + carW - 4 - barW;
     const bars = [[leftX, frontCy], [rightX, frontCy], [leftX, rearCy], [rightX, rearCy]];
     for (let i = 0; i < bars.length; i++) {
         const bx = bars[i][0], bcy = bars[i][1];
         const by = bcy - barH / 2;
-        cv.fillRoundRect(bx - 2, by - 2, barW + 4, barH + 4, 5.5, [196, 210, 226, 34]);
+        cv.fillRoundRect(bx - 2, by - 2, barW + 4, barH + 4, 6, [196, 210, 226, 34]);
         cv.fillRoundRect(bx, by, barW, barH, 4, [30, 39, 52, 250]);
         cv.strokeRoundRect(bx, by, barW, barH, 4, 1.4, [205, 220, 236, 225]);
-        cv.fillRoundRect(bx + 3, by + 6, 3, barH - 12, 1.5, [116, 150, 184, 130]);
+        cv.fillRoundRect(bx + 3, by + 7, 3.4, barH - 14, 1.7, [116, 150, 184, 130]);
     }
     const axleYs = [frontCy, rearCy];
     for (let i = 0; i < axleYs.length; i++) {
         const cy = axleYs[i];
-        cv.drawLine(leftX - 16, cy, leftX - 4, cy, 1.5, [142, 160, 182, 115]);
-        cv.drawLine(rightX + barW + 4, cy, rightX + barW + 16, cy, 1.5, [142, 160, 182, 115]);
+        cv.drawLine(leftX - 12, cy, leftX - 3, cy, 1.5, [142, 160, 182, 115]);
+        cv.drawLine(rightX + barW + 3, cy, rightX + barW + 12, cy, 1.5, [142, 160, 182, 115]);
     }
 
     const units = vehicleUnits(vehicle);
@@ -961,26 +1100,27 @@ function renderBC1(vehicle, font) {
         const corner = labels[i];
         const pf = unitsMod.formatPressure(tpmsValue(vehicle, corner, 'pressureBar'), units, 1);
         const tf = unitsMod.formatTemp(tpmsValue(vehicle, corner, 'tempC'), units);
-        const pBase = axleCy - 6 + 31 * 0.41;
-        const tBase = axleCy + 18 + 15 * 0.41;
-        const tx = left ? 132 : 260;
+        const pBase = axleCy - 9 + 35 * 0.41;
+        const tBase = axleCy + 20 + 18 * 0.41;
+        const tx = left ? 126 : 264;
         if (left) {
-            drawRightOutlined(cv, font, pf.unit, tx, pBase, 11, BC_UNIT, false);
-            const uw = textWidth(font, pf.unit, 11);
-            drawRightOutlined(cv, font, pf.number, tx - uw - 5, pBase, 31, BC_WHITE, true);
-            drawRightOutlined(cv, font, tf.text, tx, tBase, 15, BC_TEMP, false);
+            drawRightOutlined(cv, font, pf.unit, tx, pBase, 13, BC_UNIT, false);
+            const uw = textWidth(font, pf.unit, 13);
+            drawRightOutlined(cv, font, pf.number, tx - uw - 5, pBase, 35, BC_WHITE, true);
+            drawRightOutlined(cv, font, tf.text, tx, tBase, 18, BC_TEMP, false);
         } else {
-            const nw = textWidth(font, pf.number, 31);
-            drawLeftOutlined(cv, font, pf.number, tx, pBase, 31, BC_WHITE, true);
-            drawPlainText(cv, font, pf.unit, tx + nw + 5, pBase, 40, 11, BC_UNIT, 'left', false);
-            drawPlainText(cv, font, tf.text, tx, tBase, 80, 15, BC_TEMP, 'left', false);
+            const nw = textWidth(font, pf.number, 35);
+            drawLeftOutlined(cv, font, pf.number, tx, pBase, 35, BC_WHITE, true);
+            drawPlainText(cv, font, pf.unit, tx + nw + 5, pBase, 44, 13, BC_UNIT, 'left', false);
+            drawPlainText(cv, font, tf.text, tx, tBase, 90, 18, BC_TEMP, 'left', false);
         }
     }
 
-    // bottom vitals: battery voltage/percent on one line, three temperatures
-    cv.fillRect(14, 203, 364, 1, [255, 255, 255, 30]);
+    // Compact bottom vitals strip: tighter label/value spacing frees height
+    // for the larger TPMS/car area above.
+    cv.fillRect(12, 250, 368, 1, [255, 255, 255, 32]);
     const dividers = [124, 209, 295];
-    for (let i = 0; i < dividers.length; i++) cv.fillRect(dividers[i], 210, 1, 82, [255, 255, 255, 28]);
+    for (let i = 0; i < dividers.length; i++) cv.fillRect(dividers[i], 256, 1, 64, [255, 255, 255, 30]);
     const cols = [
         [69, '\u84c4\u7535\u6c60'],
         [167, '\u6c34\u6e29'],
@@ -988,27 +1128,22 @@ function renderBC1(vehicle, font) {
         [337, '\u53d8\u901f\u7bb1'],
     ];
     for (let i = 0; i < cols.length; i++) {
-        drawPlainText(cv, font, cols[i][1], cols[i][0] - 45, 226, 90, 13.5, BC_LABEL, 'center', false);
+        drawPlainText(cv, font, cols[i][1], cols[i][0] - 50, 268, 100, 17, BC_LABEL, 'center', false);
     }
     const v12 = finiteOrNull(vehicle && vehicle.v12);
     const soc = finiteOrNull(vehicle && vehicle.soc12);
-    const vTxt = v12 !== null ? v12.toFixed(1) + 'V' : '--';
-    const pTxt = soc !== null ? Math.round(soc) + '%' : '--';
-    const parts = [vTxt, '/', pTxt];
-    const gaps = 2.5;
-    let size = 20;
-    while (size > 12) {
-        const totalW = textWidth(font, parts[0], size) + textWidth(font, parts[1], size) + textWidth(font, parts[2], size) + gaps * 2;
-        if (totalW <= 104) break;
-        size -= 0.5;
-    }
-    const ws = [textWidth(font, parts[0], size), textWidth(font, parts[1], size), textWidth(font, parts[2], size)];
-    let x = 69 - (ws[0] + ws[1] + ws[2] + gaps * 2) / 2;
-    const colors = [BC_WHITE, BC_UNIT, BC_WHITE];
-    for (let i = 0; i < parts.length; i++) {
-        drawLeftOutlined(cv, font, parts[i], x, 270.5, size, colors[i], i !== 1);
-        x += ws[i] + gaps;
-    }
+    const vNum = v12 !== null ? v12.toFixed(1) : '--';
+    const pNum = soc !== null ? String(Math.round(soc)) : '--';
+    // Battery voltage/state-of-charge stacked vertically with V and % as
+    // separate units, styled like the other readings: large white bold number
+    // plus smaller blue-gray unit; the two-line block's center aligns with the
+    // adjacent temperature value centers.
+    const battNumSize = 18;
+    const battUnitSize = 10;
+    drawValueUnitCentered(cv, font, 69, 292, vNum, 'V', battNumSize, battUnitSize,
+        BC_WHITE, BC_UNIT, true, true);
+    drawValueUnitCentered(cv, font, 69, 311, pNum, '%', battNumSize, battUnitSize,
+        BC_WHITE, BC_UNIT, true, true);
     const temps = [
         [167, vehicle && vehicle.coolantTempC],
         [252, vehicle && vehicle.oilTempC],
@@ -1016,9 +1151,8 @@ function renderBC1(vehicle, font) {
     ];
     for (let i = 0; i < temps.length; i++) {
         const tf = unitsMod.formatTemp(temps[i][1], units);
-        drawValueUnitCentered(cv, font, temps[i][0], 272, tf.number, tf.unit, 28, 12.5, BC_WHITE, BC_UNIT, true, true);
+        drawValueUnitCentered(cv, font, temps[i][0], 304, tf.number, tf.unit, 34, 15, BC_WHITE, BC_UNIT, true, true);
     }
-    drawPageDots(cv, 0);
     return cv.data;
 }
 
@@ -1029,46 +1163,45 @@ function renderBC2(vehicle, font) {
     drawRadialGlow(cv, 312, 244, 108, 100, [69, 166, 255], 0.10);
     const units = vehicleUnits(vehicle);
 
-    // top row: total mileage / trip mileage
-    cv.fillRoundRect(22, 25, 3, 14, 1.5, [69, 214, 255, 235]);
-    drawPlainText(cv, font, '\u603b\u91cc\u7a0b', 36, 36, 140, 14, BC_LABEL, 'left', false);
-    const odo = unitsMod.formatDistance(vehicle && vehicle.odoKm, units);
-    drawValueUnitLeft(cv, font, 22, 108, odo.number, odo.unit, 42, 14, BC_WHITE, BC_UNIT, true);
-    cv.fillRect(198, 22, 1, 118, [255, 255, 255, 26]);
-
-    cv.fillRoundRect(212, 25, 3, 14, 1.5, [132, 169, 206, 235]);
-    drawPlainText(cv, font, '\u884c\u7a0b\u91cc\u7a0b', 226, 36, 140, 14, BC_LABEL, 'left', false);
+    // top row: trip mileage / total mileage (positions swapped)
+    cv.fillRoundRect(20, 28, 3.5, 18, 1.75, [69, 214, 255, 235]);
+    drawPlainText(cv, font, '\u884c\u7a0b\u91cc\u7a0b', 36, 43, 150, 19, BC_LABEL, 'left', false);
     const trip = unitsMod.formatDistance(vehicle && vehicle.tripKm, units);
-    drawValueUnitLeft(cv, font, 212, 108, trip.number, trip.unit, 42, 14, BC_WHITE, BC_UNIT, true);
-    cv.fillRect(22, 154, 350, 1, [255, 255, 255, 26]);
+    drawValueUnitLeft(cv, font, 20, 122, trip.number, trip.unit, 46, 18, BC_WHITE, BC_UNIT, true);
+    cv.fillRect(198, 26, 1, 132, [255, 255, 255, 28]);
+
+    cv.fillRoundRect(212, 28, 3.5, 18, 1.75, [132, 169, 206, 235]);
+    drawPlainText(cv, font, '\u603b\u91cc\u7a0b', 228, 43, 150, 19, BC_LABEL, 'left', false);
+    const odo = unitsMod.formatDistance(vehicle && vehicle.odoKm, units);
+    drawValueUnitLeft(cv, font, 212, 122, odo.number, odo.unit, 46, 18, BC_WHITE, BC_UNIT, true);
+    cv.fillRect(20, 174, 352, 1, [255, 255, 255, 28]);
 
     // bottom row: instant fuel / trip average fuel
-    cv.fillRoundRect(22, 172, 3, 14, 1.5, [255, 180, 92, 235]);
-    drawPlainText(cv, font, '\u77ac\u65f6\u6cb9\u8017', 36, 183, 140, 14, BC_LABEL, 'left', false);
+    cv.fillRoundRect(20, 192, 3.5, 18, 1.75, [255, 180, 92, 235]);
+    drawPlainText(cv, font, '\u77ac\u65f6\u6cb9\u8017', 36, 207, 150, 19, BC_LABEL, 'left', false);
     const inst = unitsMod.formatFuel(vehicle && vehicle.instFuelL100, units);
-    drawValueUnitLeft(cv, font, 22, 246, inst.number, inst.unit, 42, 13, BC_WHITE, BC_UNIT, true);
-    drawBcProgress(cv, 22, 268, 162, inst.fraction, BC_ORANGE);
-    cv.fillRect(198, 170, 1, 122, [255, 255, 255, 26]);
+    drawValueUnitLeft(cv, font, 20, 274, inst.number, inst.unit, 46, 17, BC_WHITE, BC_UNIT, true);
+    drawBcProgress(cv, 20, 298, 162, inst.fraction, BC_ORANGE);
+    cv.fillRect(198, 190, 1, 132, [255, 255, 255, 28]);
 
-    cv.fillRoundRect(212, 172, 3, 14, 1.5, [166, 236, 255, 235]);
-    drawPlainText(cv, font, '\u884c\u7a0b\u5e73\u5747\u6cb9\u8017', 226, 183, 150, 14, BC_LABEL, 'left', false);
+    cv.fillRoundRect(212, 192, 3.5, 18, 1.75, [166, 236, 255, 235]);
+    drawPlainText(cv, font, '\u884c\u7a0b\u5e73\u5747\u6cb9\u8017', 228, 207, 160, 19, BC_LABEL, 'left', false);
     const avg = unitsMod.formatFuel(vehicle && vehicle.avgFuelL100, units);
-    drawValueUnitLeft(cv, font, 212, 246, avg.number, avg.unit, 42, 13, BC_WHITE, BC_UNIT, true);
-    drawBcProgress(cv, 212, 268, 162, avg.fraction, BC_LIGHT_CYAN);
-    drawPageDots(cv, 1);
+    drawValueUnitLeft(cv, font, 212, 274, avg.number, avg.unit, 46, 17, BC_WHITE, BC_UNIT, true);
+    drawBcProgress(cv, 212, 298, 162, avg.fraction, BC_LIGHT_CYAN);
     return cv.data;
 }
 
 /* BC3: performance - G-force meter + Max G record + power / torque / boost. */
 function renderBC3(vehicle, font) {
     const cv = new Canvas(392, 338);
-    drawRadialGlow(cv, 96, 98, 100, 100, [255, 154, 74], 0.09);
-    drawRadialGlow(cv, 300, 100, 100, 100, [69, 166, 255], 0.10);
+    drawRadialGlow(cv, 96, 120, 100, 100, [255, 154, 74], 0.09);
+    drawRadialGlow(cv, 300, 122, 100, 100, [69, 166, 255], 0.10);
     const units = vehicleUnits(vehicle);
 
-    const cx = 196, cy = 86, R = 60;
-    cv.fillCircle(cx, cy, R, [8, 14, 24, 190]);
-    cv.strokeCircle(cx, cy, R, 1.6, [143, 166, 191, 130]);
+    const cx = 196, cy = 122, R = 78;
+    cv.fillCircle(cx, cy, R, [8, 14, 24, 195]);
+    cv.strokeCircle(cx, cy, R, 1.8, [143, 166, 191, 140]);
     cv.strokeCircle(cx, cy, R * 0.66, 1, [255, 255, 255, 42]);
     cv.strokeCircle(cx, cy, R * 0.33, 1, [255, 255, 255, 32]);
     cv.drawLine(cx - R, cy, cx + R, cy, 1, [255, 255, 255, 26]);
@@ -1076,10 +1209,10 @@ function renderBC3(vehicle, font) {
     for (let k = 0; k < 24; k++) {
         const ang = k * Math.PI / 12;
         const r1 = R - 2;
-        const r2 = R - (k % 6 === 0 ? 7 : 4);
+        const r2 = R - (k % 6 === 0 ? 9 : 5);
         cv.drawLine(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1,
             cx + Math.cos(ang) * r2, cy + Math.sin(ang) * r2,
-            k % 6 === 0 ? 1.4 : 1, k % 6 === 0 ? [196, 214, 232, 110] : [196, 214, 232, 60]);
+            k % 6 === 0 ? 1.6 : 1.1, k % 6 === 0 ? [196, 214, 232, 120] : [196, 214, 232, 66]);
     }
     const gLong = finiteOrNull(vehicle && vehicle.gLong);
     const gLat = finiteOrNull(vehicle && vehicle.gLat);
@@ -1092,37 +1225,40 @@ function renderBC3(vehicle, font) {
         const gy = cy + vy * R;
         const fracs = [0.28, 0.52, 0.76];
         for (let i = 0; i < fracs.length; i++) {
-            cv.fillCircle(cx + (gx - cx) * fracs[i], cy + (gy - cy) * fracs[i], 3.4, [69, 214, 255, 40 + i * 30]);
+            cv.fillCircle(cx + (gx - cx) * fracs[i], cy + (gy - cy) * fracs[i], 4, [69, 214, 255, 40 + i * 30]);
         }
-        cv.fillCircle(gx, gy, 12, [69, 214, 255, 58]);
-        cv.fillCircle(gx, gy, 7, [69, 214, 255, 120]);
-        cv.fillCircle(gx, gy, 4.6, [255, 255, 255, 255]);
-        cv.strokeCircle(gx, gy, 4.6, 2, [69, 214, 255, 255]);
+        cv.fillCircle(gx, gy, 14, [69, 214, 255, 58]);
+        cv.fillCircle(gx, gy, 8, [69, 214, 255, 120]);
+        cv.fillCircle(gx, gy, 5.4, [255, 255, 255, 255]);
+        cv.strokeCircle(gx, gy, 5.4, 2.2, [69, 214, 255, 255]);
     }
-    cv.fillCircle(cx, cy, 2, [255, 255, 255, 130]);
+    cv.fillCircle(cx, cy, 2.4, [255, 255, 255, 135]);
 
-    // longitudinal / lateral G values (no unit)
-    drawPlainText(cv, font, '\u7eb5\u5411 G', 76 - 45, 73, 90, 13, BC_LABEL, 'center', false);
-    drawCenteredText(cv, font, unitsMod.formatG(gLong, true), 76, 100, 100, 24, BC_ORANGE, true, true);
-    drawPlainText(cv, font, '\u6a2a\u5411 G', 316 - 45, 73, 90, 13, BC_LABEL, 'center', false);
-    drawCenteredText(cv, font, unitsMod.formatG(gLat, true), 316, 100, 100, 24, BC_CYAN, true, true);
+    // longitudinal / lateral G values (no unit), moved outward to clear the
+    // enlarged gauge
+    const gLeftCx = 58, gRightCx = 334;
+    drawPlainText(cv, font, '\u7eb5\u5411 G', gLeftCx - 52, 104, 104, 17, BC_LABEL, 'center', false);
+    drawCenteredText(cv, font, unitsMod.formatG(gLong, true), gLeftCx, 148, 104, 32, BC_ORANGE, true, true);
+    drawPlainText(cv, font, '\u6a2a\u5411 G', gRightCx - 52, 104, 104, 17, BC_LABEL, 'center', false);
+    drawCenteredText(cv, font, unitsMod.formatG(gLat, true), gRightCx, 148, 104, 32, BC_CYAN, true, true);
 
-    // Max G pill
+    // Max G pill moved above the enlarged gauge with a visible gap between
+    // pill bottom (y=30) and gauge top (y=cy-R=44).
     const maxLabel = 'Max G';
     const maxValue = unitsMod.formatMaxG(vehicle && vehicle.maxG);
-    const lw = textWidth(font, maxLabel, 12);
-    const vw = textWidth(font, maxValue, 16);
-    const totalRw = lw + 6 + vw;
-    const pillW = totalRw + 24;
+    const lw = textWidth(font, maxLabel, 15);
+    const vw = textWidth(font, maxValue, 20);
+    const totalRw = lw + 8 + vw;
+    const pillW = totalRw + 30;
     const pillX = cx - pillW / 2;
-    cv.fillRoundRect(pillX, 151, pillW, 23, 11.5, [8, 14, 24, 150]);
-    cv.strokeRoundRect(pillX, 151, pillW, 23, 11.5, 1, [255, 255, 255, 30]);
-    drawPlainText(cv, font, maxLabel, pillX + 12, 167.5, lw + 8, 12, BC_LABEL, 'left', false);
-    drawPlainText(cv, font, maxValue, pillX + 12 + lw + 6, 168, vw + 8, 16, BC_WHITE, 'left', true);
+    cv.fillRoundRect(pillX, 2, pillW, 28, 14, [8, 14, 24, 165]);
+    cv.strokeRoundRect(pillX, 2, pillW, 28, 14, 1, [255, 255, 255, 38]);
+    drawPlainText(cv, font, maxLabel, pillX + 15, 21.5, lw + 10, 15, BC_LABEL, 'left', false);
+    drawPlainText(cv, font, maxValue, pillX + 15 + lw + 8, 22, vw + 10, 20, BC_WHITE, 'left', true);
 
-    cv.fillRect(22, 184, 348, 1, [255, 255, 255, 26]);
+    cv.fillRect(20, 220, 352, 1, [255, 255, 255, 28]);
     const dividers = [136, 256];
-    for (let i = 0; i < dividers.length; i++) cv.fillRect(dividers[i], 190, 1, 108, [255, 255, 255, 28]);
+    for (let i = 0; i < dividers.length; i++) cv.fillRect(dividers[i], 226, 1, 104, [255, 255, 255, 30]);
     const cols = [
         { cx: 78, label: '\u529f\u7387', fmt: unitsMod.formatPower(vehicle && vehicle.powerKw, units), color: BC_CYAN, frac: null },
         { cx: 196, label: '\u626d\u77e9', fmt: unitsMod.formatTorque(vehicle && vehicle.torqueNm, units), color: BC_VIOLET, frac: null },
@@ -1132,11 +1268,10 @@ function renderBC3(vehicle, font) {
     cols[2].frac = boostBar !== null ? clamp(boostBar / 1.6, 0, 1) : 0;
     for (let i = 0; i < cols.length; i++) {
         const c = cols[i];
-        drawPlainText(cv, font, c.label, c.cx - 50, 201, 100, 13, BC_LABEL, 'center', false);
-        drawValueUnitCentered(cv, font, c.cx, 252, c.fmt.number, c.fmt.unit, 31, 12, BC_WHITE, BC_UNIT, true, true);
-        drawBcProgress(cv, c.cx - 36, 274, 72, c.frac !== null ? c.frac : c.fmt.fraction, c.color);
+        drawPlainText(cv, font, c.label, c.cx - 56, 247, 112, 17, BC_LABEL, 'center', false);
+        drawValueUnitCentered(cv, font, c.cx, 300, c.fmt.number, c.fmt.unit, 35, 16, BC_WHITE, BC_UNIT, true, true);
+        drawBcProgress(cv, c.cx - 38, 314, 76, c.frac !== null ? c.frac : c.fmt.fraction, c.color);
     }
-    drawPageDots(cv, 2);
     return cv.data;
 }
 
@@ -1151,6 +1286,29 @@ function fileKey(file) {
 
 function readJson(file) {
     try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return null; }
+}
+
+function readDisplaySettings(file) {
+    const raw = readJson(file);
+    const d = raw && typeof raw === 'object'
+        ? (raw.display && typeof raw.display === 'object' ? raw.display : raw)
+        : {};
+    return {
+        media: d.media !== false,
+        top: d.top !== false,
+        bc: d.bc !== false,
+    };
+}
+
+const PAUSE_HOLD_MS = 2200;
+
+// Equalizer/animation state follows CarLife progress updates: while position
+// keeps advancing the bars animate; once progress stops (paused) they freeze.
+function playbackActive(media, lastPositionChangeAt, now) {
+    if (!media || !media.active) return false;
+    if (media.paused === true || media.playing === false) return false;
+    const changedAt = Number(lastPositionChangeAt) || 0;
+    return (Number(now) || 0) - changedAt <= PAUSE_HOLD_MS;
 }
 
 function writeRaw(file, buf) {
@@ -1192,12 +1350,17 @@ function main() {
     if (args.dumpDir) { dumpFrames(args, font); return; }
 
     const state = {
-        media: null, cover: null, coverSha: '', bgData: null, bgSha: '', mediaKey: '', mediaVisible: false,
+        media: null, cover: null, coverSha: '', coverToken: '', coverFailToken: '',
+        bgData: null, bgSha: '', mediaKey: '', mediaVisualKey: '', mediaVisible: false,
         positionFrac: 0, positionMs: 0, durationMs: 0,
-        dateKey: '', topVehicleKey: '', topAltitudeM: null, topHeadingDeg: null,
+        lastPositionMs: null, lastPositionChangeAt: Date.now(), playing: false,
+        eqPhase: 0, eqPausedDrawn: true,
+        topVehicleKey: '', topAltitudeM: null, topHeadingDeg: null,
         topDrawnAltitude: undefined, topDrawnHeading: undefined,
         vehicle: null, vehicleKey: '', bcPage: 1, bcClicks: 0, bcInit: false, bcVisualKey: '',
+        display: readDisplaySettings(args.displaySettings), displayApplied: '',
     };
+    state.displayApplied = [state.display.media, state.display.top, state.display.bc].join('|');
     let layer = { base: 0, eq: 0, knob: 0, top: 0, bc: 0 };
     let crReady = false;
     const cr = new ClusterRender('carwith_media', args.socket);
@@ -1212,7 +1375,7 @@ function main() {
 
     function createLayers() {
         layer.base = cr.image({ target: args.target, klass: 'content', z: 0, x: 0, y: 0, w: WIDTH, h: HEIGHT, iw: WIDTH, ih: HEIGHT, visible: false, contend: true });
-        layer.eq = cr.image({ target: args.target, klass: 'overlay', z: 2, x: 520, y: 252, w: 288, h: 40, iw: 288, ih: 40, visible: false, contend: false });
+        layer.eq = cr.image({ target: args.target, klass: 'overlay', z: 2, x: 520, y: 232, w: EQ_W, h: EQ_H, iw: EQ_W, ih: EQ_H, visible: false, contend: false });
         layer.knob = cr.image({ target: args.target, klass: 'overlay', z: 3, x: 312, y: 418, w: 502, h: 44, iw: 502, ih: 44, visible: false, contend: false });
         if (!args.noPanel) {
             layer.top = cr.image({ target: 'panel', klass: 'overlay', z: 20, x: 720, y: 22, w: 480, h: 78, iw: 480, ih: 78, visible: true, contend: false });
@@ -1221,35 +1384,79 @@ function main() {
     }
 
     function mediaBaseFrame(media) {
-        const sha = state.coverSha || '';
-        if (!state.bgData || state.bgSha !== sha) {
+        if (!state.bgData || state.bgSha !== state.coverToken) {
             state.bgData = renderBackground(state.cover).data;
-            state.bgSha = sha;
+            state.bgSha = state.coverToken;
         }
         return renderMediaBase(media, state.cover, font, state.bgData);
     }
 
+    function hideMediaLayers() {
+        [layer.base, layer.eq, layer.knob].forEach(function (r) { setVisible(r, false); });
+    }
+
+    function showMedia() {
+        if (!crReady || !state.mediaVisible || !state.media) return;
+        sendLayer(layer.base, mediaBaseFrame(state.media));
+        setVisible(layer.base, true);
+        sendLayer(layer.eq, renderEq(state.eqPhase || 0));
+        setVisible(layer.eq, true);
+        sendLayer(layer.knob, renderKnob(state.eqPhase || 0, state.positionFrac, state.positionMs, state.durationMs, font));
+        setVisible(layer.knob, true);
+        state.eqPausedDrawn = !state.playing;
+    }
+
+    function showTop() {
+        if (!crReady || !layer.top) return;
+        sendLayer(layer.top, renderTopCard(new Date(), font, state.topAltitudeM, state.topHeadingDeg));
+        setVisible(layer.top, true);
+        state.topDrawnAltitude = state.topAltitudeM;
+        state.topDrawnHeading = state.topHeadingDeg;
+    }
+
+    function showBc() {
+        if (!crReady || !layer.bc) return;
+        const page = state.bcPage;
+        const vehicle = state.vehicle || {};
+        sendLayer(layer.bc, page === 3 ? renderBC3(vehicle, font) : (page === 2 ? renderBC2(vehicle, font) : renderBC1(vehicle, font)));
+        setVisible(layer.bc, true);
+        state.bcVisualKey = page + '|' + bcDataKey(vehicle);
+    }
+
     function sendAll() {
         if (!crReady) return;
-        if (state.mediaVisible && state.media) {
-            const phase = Date.now() / 1000;
-            sendLayer(layer.base, mediaBaseFrame(state.media));
-            setVisible(layer.base, true);
-            sendLayer(layer.eq, renderEq(phase));
-            setVisible(layer.eq, true);
-            sendLayer(layer.knob, renderKnob(phase, state.positionFrac, state.positionMs, state.durationMs, font));
-            setVisible(layer.knob, true);
-        } else {
-            [layer.base, layer.eq, layer.knob].forEach(function (r) { setVisible(r, false); });
-        }
+        if (state.display.media && state.mediaVisible && state.media) showMedia();
+        else hideMediaLayers();
         if (layer.top) {
-            sendLayer(layer.top, renderTopCard(new Date(), font, state.topAltitudeM, state.topHeadingDeg));
-            setVisible(layer.top, true);
+            if (state.display.top) showTop();
+            else setVisible(layer.top, false);
         }
         if (layer.bc) {
-            const page = state.bcPage;
-            sendLayer(layer.bc, page === 3 ? renderBC3(state.vehicle, font) : (page === 2 ? renderBC2(state.vehicle, font) : renderBC1(state.vehicle, font)));
-            setVisible(layer.bc, true);
+            if (state.display.bc) showBc();
+            else setVisible(layer.bc, false);
+        }
+    }
+
+    function applyDisplay(force) {
+        const next = readDisplaySettings(args.displaySettings);
+        const key = [next.media, next.top, next.bc].join('|');
+        if (!force && key === state.displayApplied) return;
+        const prev = state.displayApplied;
+        state.display = next;
+        state.displayApplied = key;
+        if (prev && prev !== key) {
+            log('display toggles media=' + next.media + ' top=' + next.top + ' bc=' + next.bc);
+        }
+        if (!crReady) return;
+        if (!next.media) hideMediaLayers();
+        else if (state.mediaVisible && state.media) showMedia();
+        if (layer.top) {
+            if (next.top) showTop();
+            else setVisible(layer.top, false);
+        }
+        if (layer.bc) {
+            if (next.bc) showBc();
+            else setVisible(layer.bc, false);
         }
     }
 
@@ -1257,6 +1464,7 @@ function main() {
         crReady = true;
         log('cluster-render ready; target=' + args.target + ' panel=' + (!args.noPanel));
         if (!layer.base) createLayers();
+        applyDisplay(true);
         sendAll();
     });
     cr.on('refused', function (op, ref, reason) { log('cluster-render refused ' + op + ' ref=' + ref + ': ' + reason); });
@@ -1267,64 +1475,80 @@ function main() {
     cr.connect();
 
     function refreshMedia(force) {
-        const key = fileKey(args.media);
+        const key = fileKey(args.media) + '|' + fileKey(args.cover);
         if (!force && key === state.mediaKey) return;
         state.mediaKey = key;
         let media = readJson(args.media);
         if (media && media.state && typeof media.state === 'object') media = media.state;
         const coverInfo = media && media.cover ? media.cover : {};
         const sha = coverInfo.present ? String(coverInfo.sha256 || '') : '';
-        if (sha !== state.coverSha || force) {
+        const coverKey = fileKey(args.cover);
+        const token = [sha, coverKey, media && media.title || '', media && media.artist || ''].join('|');
+        if (force || token !== state.coverToken) {
+            let decoded = null;
+            if (sha) {
+                try {
+                    decoded = decodeCover(fs.readFileSync(args.cover));
+                    if (!decoded) log('cover decode returned no image');
+                } catch (e) {
+                    decoded = null;
+                    log('cover decode failed: ' + (e && e.message || e));
+                }
+            }
+            if (sha && !decoded && state.coverFailToken !== token) {
+                // Retry once on the next poll before accepting a missing cover.
+                state.coverFailToken = token;
+                state.mediaKey = '';
+                return;
+            }
+            state.coverFailToken = '';
+            state.coverToken = token;
             state.coverSha = sha;
+            state.cover = decoded;
             state.bgData = null;
             state.bgSha = '';
-            state.cover = null;
-            if (sha) {
-                try { state.cover = decodeCover(fs.readFileSync(args.cover)); if (!state.cover) log('cover decode returned no image'); } catch (e) { state.cover = null; }
-            }
         }
         const lyrics = media && Array.isArray(media.lyrics) ? media.lyrics : [];
         const active = !!(media && media.active && (media.title || media.artist));
         const wasVisible = state.mediaVisible;
+        const now = Date.now();
+        const pos = Number(media && media.positionMs) || 0;
         state.media = media;
         state.mediaVisible = active;
-        state.positionMs = Number(media && media.positionMs) || 0;
+        state.positionMs = pos;
         state.durationMs = Number(media && media.durationMs) || 0;
-        state.positionFrac = state.durationMs > 0 ? clamp(state.positionMs / state.durationMs, 0, 1) : 0;
+        state.positionFrac = state.durationMs > 0 ? clamp(pos / state.durationMs, 0, 1) : 0;
         if (!active) {
+            state.playing = false;
+            state.lastPositionMs = null;
             if (wasVisible) {
-                [layer.base, layer.eq, layer.knob].forEach(function (r) { setVisible(r, false); });
+                hideMediaLayers();
                 log('media hidden');
             }
             state.mediaKey = key;
             return;
         }
+        if (force || !wasVisible || state.lastPositionMs === null || pos !== state.lastPositionMs) {
+            state.lastPositionChangeAt = now;
+        }
+        state.lastPositionMs = pos;
+        state.playing = playbackActive(media, state.lastPositionChangeAt, now);
         // Progress/time updates are drawn only in the small renderKnob overlay;
         // the expensive 1088x480 base frame changes only with track/cover/lyrics.
         const visualKey = [
             media && media.active ? 1 : 0, media && media.title || '', media && media.artist || '', media && media.album || '',
-            lyrics.join('\n'), sha,
+            lyrics.join('\n'), sha, token,
         ].join('|');
         if (force || visualKey !== state.mediaVisualKey) {
             state.mediaVisualKey = visualKey;
-            if (crReady) {
-                const phase = Date.now() / 1000;
-                sendLayer(layer.base, mediaBaseFrame(state.media));
-                setVisible(layer.base, true);
-                sendLayer(layer.eq, renderEq(phase));
-                setVisible(layer.eq, true);
-                sendLayer(layer.knob, renderKnob(phase, state.positionFrac, state.positionMs, state.durationMs, font));
-                setVisible(layer.knob, true);
-            }
-            log('media shown title=' + (media.title || ''));
-        } else if (!wasVisible && crReady) {
-            sendAll();
+            if (crReady && state.display.media) showMedia();
+            log('media shown title=' + (media.title || '') + ' cover=' + sha.slice(0, 12));
+        } else if (!wasVisible && crReady && state.display.media) {
+            showMedia();
         }
     }
 
     function refreshTop(force) {
-        const now = new Date();
-        const date = dateLabel(now);
         const vkey = fileKey(args.vehicle);
         if (force || vkey !== state.topVehicleKey) {
             state.topVehicleKey = vkey;
@@ -1339,16 +1563,10 @@ function main() {
             state.topAltitudeM = alt;
             state.topHeadingDeg = heading;
         }
-        if (!force && date === state.dateKey &&
+        if (!force &&
             state.topAltitudeM === state.topDrawnAltitude &&
             state.topHeadingDeg === state.topDrawnHeading) return;
-        state.dateKey = date;
-        state.topDrawnAltitude = state.topAltitudeM;
-        state.topDrawnHeading = state.topHeadingDeg;
-        if (crReady && layer.top) {
-            sendLayer(layer.top, renderTopCard(now, font, state.topAltitudeM, state.topHeadingDeg));
-            setVisible(layer.top, true);
-        }
+        if (crReady && layer.top && state.display.top) showTop();
     }
 
     function bcDataKey(v) {
@@ -1382,11 +1600,7 @@ function main() {
         state.vehicle = vehicle;
         const visualKey = page + '|' + bcDataKey(vehicle);
         if (!force && page === oldPage && visualKey === state.bcVisualKey) return;
-        state.bcVisualKey = visualKey;
-        if (crReady && layer.bc) {
-            sendLayer(layer.bc, page === 3 ? renderBC3(vehicle, font) : (page === 2 ? renderBC2(vehicle, font) : renderBC1(vehicle, font)));
-            setVisible(layer.bc, true);
-        }
+        if (crReady && layer.bc && state.display.bc) showBc();
     }
 
     refreshMedia(true);
@@ -1394,22 +1608,32 @@ function main() {
     refreshBC(true);
 
     const poll = setInterval(function () {
+        try { applyDisplay(false); } catch (e) { log('display refresh: ' + (e && e.message || e)); }
         try { refreshMedia(false); } catch (e) { log('media refresh: ' + (e && e.message || e)); }
         try { refreshTop(false); } catch (e) { log('top refresh: ' + (e && e.message || e)); }
         try { refreshBC(false); } catch (e) { log('bc refresh: ' + (e && e.message || e)); }
-    }, 250);
+    }, 120);
 
     const anim = setInterval(function () {
         if (!crReady) return;
-        const phase = Date.now() / 1000;
-        if (state.mediaVisible) {
-            try {
-                sendLayer(layer.eq, renderEq(phase));
+        if (!state.display.media || !state.mediaVisible || !state.media) return;
+        try {
+            if (state.playing) {
+                state.eqPhase = (state.eqPhase || 0) + 0.125;
+                state.eqPausedDrawn = false;
+                sendLayer(layer.eq, renderEq(state.eqPhase));
                 if (layer.eq) setVisible(layer.eq, true);
-                sendLayer(layer.knob, renderKnob(phase, state.positionFrac, state.positionMs, state.durationMs, font));
+                sendLayer(layer.knob, renderKnob(state.eqPhase, state.positionFrac, state.positionMs, state.durationMs, font));
                 if (layer.knob) setVisible(layer.knob, true);
-            } catch (e) { log('animation: ' + (e && e.message || e)); }
-        }
+            } else if (!state.eqPausedDrawn) {
+                // Paused: draw one frozen equalizer frame, then stop updating.
+                sendLayer(layer.eq, renderEq(state.eqPhase || 0));
+                if (layer.eq) setVisible(layer.eq, true);
+                sendLayer(layer.knob, renderKnob(state.eqPhase || 0, state.positionFrac, state.positionMs, state.durationMs, font));
+                if (layer.knob) setVisible(layer.knob, true);
+                state.eqPausedDrawn = true;
+            }
+        } catch (e) { log('animation: ' + (e && e.message || e)); }
     }, 125);
 
     function stop() {
@@ -1433,6 +1657,10 @@ module.exports = {
     renderKnob: renderKnob,
     renderTopCard: renderTopCard,
     compassLabel: compassLabel,
+    altitudeLabel: altitudeLabel,
+    wrapLyricLines: wrapLyricLines,
+    playbackActive: playbackActive,
+    PAUSE_HOLD_MS: PAUSE_HOLD_MS,
     renderBC1: renderBC1,
     renderBC2: renderBC2,
     renderBC3: renderBC3,

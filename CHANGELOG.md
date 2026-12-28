@@ -2,6 +2,23 @@
 
 本项目每次发布新版本都必须更新本文件和 GitHub Release 说明，写清改动内容、适用范围和已知限制。
 
+## 0.10.0 · 实车连接/音频修复、顶部 xView 图标、中央媒体与 BC 优化、应用显示开关
+
+- **连接问题**：
+  - `carwith-ui` 新增 `HotspotRecovery`：手机热点离线且 Wi-Fi 已开启、存在保存网络时，自动每 8 秒重扫、发现已保存网络后每 12 秒重连（不重复输密码）；用户手动关闭 Wi-Fi 时不打扰。应用 Wi-Fi 命令超时提高到 10 秒，修复 `wifi-enable failed: ui socket timeout`。
+  - **连接后无声**：调试包显示 `carwith-mediasource` 在首次 `Bluetooth media source not ready` 后未再成功，且 `bridge.musicRouteState=4/announced` 曾短暂出现导致 `nativeMusic` 粘滞。现 `nativeMusic/paused` 不再锁存，本车 route=4 仍可能无实际 PCM，故桥接路由报告不再阻止蓝牙媒体源自动选择；重试窗口延长到 30 分钟，支持 CarWith 手机名作为菜单名匹配后备，并记录目标不满足原因；仅在菜单确认选中后置 `sourceDone`。
+- **顶部卡片（xView）**：删除日期，改为 `[海拔图标] 10m  南184° [指南针图标]`；删除“海拔”文字，统一 36px 字号与同尺寸简约矢量图标（山峰+上升箭头、圆环刻度+随航向旋转指针），自动缩放居中；仅海拔/航向变化时重绘。
+- **中央媒体区**：
+  - 封面/背景修正：媒体缓存键加入 `media-cover.bin` 状态，封面令牌包含 sha256/文件状态/标题/歌手，切歌清空旧背景；解码失败先重试且不沿用旧封面；`media_state.py` 增加同曲补封面与换歌清封面回归测试。
+  - 均衡条跟随播放：进度 2.2 秒无变化或暂停状态时冻结，播放时跳动；均衡条层高 40→56px、柱高加高并上移到标题/歌手/专辑下方分隔线附近（y=232）。
+  - 歌词居中，超宽自动均衡拆成两行并带省略号收敛；删除歌词下方横线。
+  - 进度条改为 6px 玻璃底轨 + 逐像素连续平滑渐变亮芯 + 柔和泛光（无圆点、无锯齿分段），时间字体 12px→16px。
+  - 歌名/歌手/专辑行距加大（基线 120/172/206，分隔线 226）；背景上下羽化 20px→64px、左右 52px；封面移除所有描边/高光弧，仅保留多层阴影。
+- **BC 卡片**：三页字号整体放大；BC1 上方俯视车辆/胎压图放大到 112×224、轮胎条同步加大，下方标签与数值间距收紧并压缩底部高度（分隔线 y=250）；`蓄电池` 电压/电量上下垂直两行，数值白色粗体、`V`/`%` 独立小号灰蓝单位（参照其他温度数值样式），两行中心与水温/机油/变速箱数值中心水平对齐；BC2 `行程里程` 与 `总里程` 位置互换；`vehicle_bridge.js` 默认刷新 500ms→200ms、`cluster_media.js` 轮询 250ms→120ms；G-force 仪表半径 60→78、圆心调整到 (196,122) 并外移纵/横向 G 数值，`Max G` 胶囊移至仪表上方并留间距；删除底部页点并调整内容位置；涡轮压力按 `displayBoostPressure × 0.01 bar` 修正（raw 110 → 1.10 bar）。
+- **OAP 应用**：新增第 5 页“显示设置”，独立开关中央媒体区/顶部 xView/BC 功能卡；设置写入 `config.json.display` 并镜像 `/run/carwith/display.json`，`carwith-cluster.service` 增加 `--display-settings` 参数即时隐藏/恢复对应原厂区域。`carwith-ui` 传输快照补 `connected/bridge`、`online` 兼容 wifi.link；应用初始化/入口打开即刷新状态（不再依赖 visible 事件），修复界面停在“未连接”；隐藏页面不再更新二维码，消除 `INVALID_MODELID` 日志；Wi-Fi/调试命令超时提升到 10s（大于 `carwith-ui` 8s 转发超时）；全部页面隐藏时释放二维码资源与临时文件。
+- **测试/文档/设计图**：更新 Node/Python 测试并新增显示开关、热点恢复、封面绑定等用例；新增 `docs/v0.10.0-fixes.md`，同步 README/进度/计划/版本号 `0.10.0`；同步生成实际渲染设计图 `docs/top-bar-xview-design.png`、`docs/media-v0.10-design.png`、`docs/bc-v0.10-cards-design.png` 与整体预览 `docs/cluster-v0.10-preview.png`；`python tools/run-checks.py` 通过（82 Python + 8 Node）。
+- **U盘离线包**：`carwith-mgu-usb-0.10.0.zip`（4,083,100 字节，SHA256 `fa77e26c4a22594324757daea2d578d747e7918a8ecbddcf5f2d51d3a29dc741`），包含 `carwith-receiver@0.10.0.tgz`、`carwith_projection@0.10.0.tgz`、`cluster-render@0.11.4.tgz`。
+
 ## 0.9.4 · 顶部去分隔点、指南针改为文字方向与度数（如 西北 293°）
 
 - **顶部日期与海拔之间不再使用点连接**：`renderTopCard` 去掉 `·` 分隔点，三段信息仅用空格分隔并整体居中：`12月28日 周一  海拔 45 m  西北 293°`；日期、海拔、方向统一 26px 白色同字体（30px 时三段总宽约 488px 超出 480px，26px 约 423px 留白均衡）。

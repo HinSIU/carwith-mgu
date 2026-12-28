@@ -62,6 +62,7 @@ UI_STATES = [
             _row(14, "homeWifi", "Wi-Fi 设置", "未连接 ›"),
             _row(15, "homeDebug", "手机调试", "接口已关闭 ›"),
             _text(16, "homeNote", ""),
+            _row(17, "homeDisplay", "显示设置", "媒体开 · 顶部开 · BC开 ›"),
         ],
     },
     {
@@ -108,6 +109,19 @@ UI_STATES = [
             _row(49, "debugApiDebug", "/api/debug", "调试数据汇总"),
             _row(50, "debugApiLogs", "/api/logs?lines=100", "最近服务日志"),
             _text(51, "debugHint", "手机可扫描二维码打开调试页；同一手机热点下的电脑可直接访问访问地址（默认关闭，重启车机后关闭；只读、不写入）"),
+        ],
+    },
+    {
+        "id": 5, "name": "ST_CarWith_Display", "parent": 1, "title": "显示设置",
+        "groups": (501, 502),
+        "components": [
+            _title(60, "显示设置"),
+            _label(61, "displayStatus", "显示区域 3/3 已开启"),
+            _text(62, "displayNote", "关闭后对应区域恢复原厂显示；设置会保存到车机配置"),
+            _row(63, "displayMedia", "中央媒体区", "开"),
+            _row(64, "displayTop", "顶部 xView", "开"),
+            _row(65, "displayBc", "BC 功能卡", "开"),
+            _text(66, "displayHint", "可独立关闭中央媒体区、顶部 xView 或 BC 功能卡，关闭后立即恢复原厂对应区域，重新开启后恢复绘制"),
         ],
     },
 ]

@@ -58,7 +58,7 @@ function fixture() {
         x => x.devices.push(x.phone),
         x => x.menu.menuEntries.push(x.entry),
         x => x.phone.active.push('CARPLAY'),
-        x => x.now = 45000,
+        x => x.now = 2000000,
         x => x.now = 100,
         x => x.onRead = () => { x.current = null; },
         x => x.onRead = () => { x.menu.selectedEntryId = '88'; },
@@ -70,10 +70,18 @@ function fixture() {
         await x.tick();
         assert.equal(x.calls.length, 0, String(change));
     }
+    // Bridge route=4/announced=true can still produce no audible PCM on this
+    // head unit; it must not block automatic Bluetooth media-source selection.
     const pcm = fixture();
     await pcm.tick({nativeMusic: true});
     await pcm.tick();
-    assert(!pcm.calls.length);
+    assert.equal(pcm.calls.length, 1, 'native route report does not block Bluetooth source selection');
+    // CarWith phone name can match the menu entry when friendlyName differs.
+    const sessionName = fixture();
+    sessionName.session.name = sessionName.entry.name;
+    sessionName.phone.friendlyName = 'Bluetooth Marketing Name';
+    await sessionName.tick();
+    assert.equal(sessionName.calls.length, 1, 'session phone name fallback matches');
     const paused = fixture();
     await paused.tick({paused: true});
     assert(!paused.calls.length);

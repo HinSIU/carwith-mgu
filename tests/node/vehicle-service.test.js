@@ -148,6 +148,7 @@ async function main() {
         assert.ok(Math.abs(snapshot.powerKw - 80.4) < 0.1, 'powerKw: ' + snapshot.powerKw);
         assert.strictEqual(snapshot.avgFuelL100, 8.6);
         assert.strictEqual(snapshot.instFuelL100, 7.8);
+        assert.strictEqual(snapshot.boostBar, 1.1, 'FES displayBoostPressure is 0.01 bar units');
         assert.strictEqual(snapshot.v12, 12.4);
         assert.strictEqual(snapshot.altitudeM, 45, 'GPS height decoded from xView/GPS extended data');
         assert.strictEqual(snapshot.altitudeSource, 'gps');

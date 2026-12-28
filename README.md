@@ -2,10 +2,10 @@
 
 独立实现的 BMW MGU / iDrive 7 CarWith 无线接收、仪表盘重绘与手机调试项目。项目采用 **GPL-3.0-only**，不修改原 `mgu-carlife-plus` 源码树，不修改原厂固件或原厂二进制文件。
 
-- 当前最新版本：**v0.9.4**
-- Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.9.4>
+- 当前最新版本：**v0.10.0**
+- Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.10.0>
 - MGU Store 目录：<https://github.com/HinSIU/carwith-mgu/releases/tag/catalog>
-- 离线 U 盘包：`dist/carwith-mgu-usb-0.9.4.zip`（4,077,005 字节，SHA256 `b75439fd507eb4431cc68e6019b9caaf3879167d2d0b80ca7d9d6c040a314a75`）
+- 离线 U 盘包：`dist/carwith-mgu-usb-0.10.0.zip`（4,083,100 字节，SHA256 `fa77e26c4a22594324757daea2d578d747e7918a8ecbddcf5f2d51d3a29dc741`）
 
 ---
 
@@ -59,13 +59,13 @@ CarWith Receiver（root 工具组件，systemd 常驻服务）
 ### 1.3 主要功能
 
 1. **手机热点无线连接 CarWith**：默认 `phone_hotspot` 模式，自动发现并连接手机 CarLife 服务；支持手动连接/取消/断开并暂停自动连接。
-2. **中控投屏与音频**：显示桥接适配层在原厂中控 CarLife 界面显示 CarWith 画面；自动切换蓝牙媒体源（`v0.9.2` 在 HMI 菜单首次读取超时后周期重试，无需手动切换）；手机断连或视频流停止 12 秒后看门狗自动清理会话。
-3. **仪表盘中央媒体与顶部日期/海拔/方向**：封面模糊背景、封面/标题/歌手/专辑、单行歌词（仅显示 CarLife 最新推送的一句，高亮 + 下划线，不联网）、极简玻璃风格底部进度条（`v0.9.3` 方案 C：4px 纯白填充无圆点）、均衡条；顶部居中显示 `日期  海拔 xx m  西北 293°`（无分隔点，三段同 26px 白色字体；海拔来自 xView/GPS 高度，方向/度数来自 GPS 航向）。
-4. **右侧多功能 BC 三页卡片**：`BC1 车辆状态`、`BC2 油耗里程`、`BC3 性能数据`（G-force 仪表、Max G、功率、扭矩、涡轮压力）；方向盘左侧 BC 按键短按三页循环，不自动切页。
-5. **单位跟随车机设置**：温度、压力、里程、油耗、功率、扭矩全部按车机单位设置换算显示。
-6. **MGU 应用界面**：四页中文 ID7 RHMI 界面（CarWith 连接 / Wi-Fi 设置 / 忘记已保存网络 / 手机调试），支持系统输入键盘、Wi-Fi 扫描/连接/忘记网络。
-7. **手机调试能力**：只读调试 HTTP API + 中文 Web 页面（实时状态、调试数据、最近日志、`carwith-debug-*.tgz` 数据包下载），应用内显示访问地址二维码；状态落盘 `/run/carwith/debug-api.json`。
-8. **诊断与工具**：`carwith-netd` 每 60 秒自动生成诊断包；仓库提供协议解析、抓包回放、脱敏、离线测试和自动发布工具。
+2. **中控投屏与音频**：显示桥接适配层在原厂中控 CarLife 界面显示 CarWith 画面；自动切换蓝牙媒体源（`v0.10.0` 修复桥接 `route=4` 报告导致停止重试、CarWith 手机名后备匹配、持续重试至菜单确认）；手机断连或视频流停止 12 秒后看门狗自动清理会话。
+3. **顶部 xView 与中央媒体**：顶部改为 xView 样式：`[海拔图标] 10m  南184° [指南针图标]`（无日期/无中文字，36px 同字号矢量图标）；中央媒体封面模糊背景、无边框仅阴影封面、标题/歌手/专辑、居中可拆分两行单句歌词（不联网）、光效无圆点进度条与大号时间、播放时跳动/暂停静止的均衡条。
+4. **右侧多功能 BC 三页卡片**：`BC1 车辆状态`、`BC2 油耗里程`、`BC3 性能数据`（加大 G-force 仪表、Max G、功率、扭矩、涡轮压力）；无页点指示；方向盘左侧 BC 按键短按三页循环，不自动切页；快速数据 200ms/120ms 刷新。
+5. **单位跟随车机设置**：温度、压力、里程、油耗、功率、扭矩全部按车机单位设置换算显示；涡轮压力按 `0.01 bar × raw` 解码。
+6. **MGU 应用界面**：五页中文 ID7 RHMI 界面（CarWith 连接 / Wi-Fi 设置 / 忘记已保存网络 / 手机调试 / 显示设置），支持系统输入键盘、Wi-Fi 扫描/连接/忘记网络，以及独立开关中央媒体区/顶部 xView/BC 功能卡恢复原厂区域。
+7. **手机调试能力**：只读调试 HTTP API + 中文 Web 页面（实时状态、调试数据、最近日志、`carwith-debug-*.tgz` 数据包下载），应用内显示访问地址二维码；状态落盘 `/run/carwith/debug-api.json`，显示开关镜像 `/run/carwith/display.json`。
+8. **诊断与工具**：`carwith-netd` 每 60 秒自动生成诊断包；`carwith-ui` 后台自动重扫/重连已保存手机热点；仓库提供协议解析、抓包回放、脱敏、离线测试和自动发布工具。
 
 ---
 
@@ -73,31 +73,35 @@ CarWith Receiver（root 工具组件，systemd 常驻服务）
 
 仪表盘展示以原厂 iDrive 7 / 1920×720 仪表为基准叠加显示，当前版本包含中央媒体展示（`map` target）、顶部日期/海拔与右侧三页多功能 BC 卡片（`panel` target）。
 
-### 2.1 多功能 BC 三页卡片（v0.9.0 当前设计）
+### 2.1 多功能 BC 三页卡片（v0.10.0 当前设计）
 
-![多功能 BC 三页设计示意](docs/bc-three-cards-design.png)
+![多功能 BC 三页 v0.10.0 渲染设计图](docs/bc-v0.10-cards-design.png)
 
-- 右侧 `panel` target（slot `0x203`，`392×338 @ 1268,186`，全透明/无边框/无标题行），方向盘左侧 BC 按键短按按 **BC1 → BC2 → BC3 → BC1** 循环切换，底部 3 个页点指示当前页；取消自动切页，三页均静态、无动态光效，仅数据或页面变化时重绘。
+> v0.10.0 实际渲染：字号放大、删除页点、蓄电池电压/电量上下垂直布局（中心水平对齐）、G-force 仪表半径 78、`Max G` 移至仪表上方、涡轮压力 `×0.01 bar`；历史设计稿见 `docs/bc-three-cards-design.png`。
+
+- 右侧 `panel` target（slot `0x203`，`392×338 @ 1268,186`，全透明/无边框/无标题行），方向盘左侧 BC 按键短按按 **BC1 → BC2 → BC3 → BC1** 循环切换；`v0.10.0` 删除底部页点指示并整体放大文字/数值、调整内容位置；取消自动切页，三页均静态、无动态光效，仅数据或页面变化时重绘。
 - **BC1 · 车辆状态**：
-  - Cockpit 预烘焙俯视车辆图（`car_schematic.js`）居中，轮胎条位于前/后轴位置；四轮胎压/胎温文本与对应轮胎条垂直对齐；
-  - 底部四列：`蓄电池`（`12.4V / 77%`，电压与电量同字号、同为白色、斜杠分隔）、`水温`、`机油`、`变速箱`（只显示温度数值，无状态小字）。
+  - 上方胎压/俯视车辆区加大：`car_schematic.js` 俯视车辆图放大到 `112×224`，轮胎条同步加大并位于前/后轴位置；四轮胎压/胎温文本与对应轮胎条垂直对齐；
+  - 下方压缩为紧凑四列：`蓄电池`（电压在上、电量在下垂直排列，`V` 与 `%` 作为独立小号灰蓝单位，数值为白色粗体，两行整体中心与温度数值中心水平对齐）、`水温`、`机油`、`变速箱`（只显示温度数值，无状态小字）；标签与数值间距收紧，为上方俯视车辆图让出高度。
 - **BC2 · 油耗里程**：
-  - 2×2 布局：`总里程`、`行程里程`、`瞬时油耗`、`行程平均油耗`，油耗项带进度条；无小字副标题。
+  - 2×2 布局：`行程里程`、`总里程`、`瞬时油耗`、`行程平均油耗`，油耗项带进度条；无小字副标题。
 - **BC3 · 性能数据**：
-  - 圆形 G-force 仪表（同心圆 + 十字轴 + 刻度 + 当前点/轨迹点），左侧 `纵向 G`、右侧 `横向 G` 仅显示带符号数值（无单位）；
+  - 加大圆形 G-force 仪表（半径 78，同心圆 + 十字轴 + 刻度 + 当前点/轨迹点），左右外移 `纵向 G`、`横向 G` 仅显示带符号数值（无单位）；
   - 仪表下方胶囊显示 `Max G 0.62`（车机实时 G 值计算的最近 60 秒滚动最大值）；
   - 底部三列：`功率`、`扭矩`、`涡轮压力`，各带进度条；负功率/扭矩按 0 显示。
 - **单位跟随车机设置**：温度 `°C/°F`、压力 `bar/psi/kPa`、里程 `km/mi`、油耗 `L/100km / MPG (US) / MPG UK / km/L`、功率 `kW/PS/hp`、扭矩 `N·m/lb-ft` 自动换算；G 值 / Max G 无单位，蓄电池固定 `V`/`%`；单位信号变化后自动重绘。
 - 详细数据来源、单位解码和验证要点：[docs/v0.9.0-bc3cards.md](docs/v0.9.0-bc3cards.md)。
 
-### 2.2 仪表盘中央媒体与顶部日期/海拔
+### 2.2 仪表盘中央媒体与顶部 xView
 
-![中央媒体展示区与叠加层标注布局](docs/idrive7-cluster-media-layout.png)
+![v0.10.0 仪表盘整体预览（中央媒体 + 顶部 xView + BC3）](docs/cluster-v0.10-preview.png)
 
-![中央媒体展示独立图层（1088×480）](docs/idrive7-media-display.png)
+![v0.10.0 中央媒体区渲染设计图（1088×480）](docs/media-v0.10-design.png)
+
+![中央媒体展示独立图层历史布局](docs/idrive7-media-display.png)
 
 - 中央屏替换 `map` target（slot `0x100`，1088×480 @ 416,120）：封面放大模糊背景（`v0.8.3` 扩大为几乎铺满媒体区域并柔和羽化）、侧置封面、标题/歌手/专辑、单行歌词（`v0.9.1` 起只高亮显示 CarLife 最新推送的一句，不联网、不显示第二行）、底部进度条（深色底轨 + 明亮填充/圆点/时间小图层）、均衡条独立小图层；`v0.9.1` 已移除封面右侧两个静态音乐符号，`v0.9.2` 移除无封面占位音符；媒体不活跃时隐藏并释放原厂中央区域。
-- 顶部日期/海拔/方向（`panel` target，`480×78 @ 720,22`）：无底图/无边框/无竖线，居中单行显示 `12月28日 周一  海拔 45 m  西北 293°`（无分隔点；缺失显示 `海拔 --` / `方向 --`）；`v0.9.1` 起删除天气显示与联网抓取，`v0.9.2` 起增加海拔（`GPSData.GPSPositionExtendedCAN.statusHeightGPSCAN`，导航 `Positioning.currentLocation.height` 后备），`v0.9.4` 起去掉点分隔并改为文字方向+度数（`statusHeadingGPSCAN` / `currentLocation.heading` 后备）；三段统一 26px 白色同字体。
+- 顶部 xView（`panel` target，`480×78 @ 720,22`）：无底图/无边框/无竖线，`v0.10.0` 删除日期和“海拔”中文字，居中单行显示 `[海拔图标] 10m  南184° [指南针图标]`（海拔缺失 `--`、航向缺失 `方向 --`）；图标与文字同 36px 尺寸，指南针指针随航向旋转；海拔来自 `GPSData.GPSPositionExtendedCAN.statusHeightGPSCAN`（`Positioning` 后备），航向来自 `statusHeadingGPSCAN`（`currentLocation.heading` 后备）。
 - 顶部实际渲染预览：[docs/top-bar-compass.png](docs/top-bar-compass.png)。
 - 布局源自 `v0.6.0` 设计确认稿；设计说明见 [docs/idrive7-cluster-design.md](docs/idrive7-cluster-design.md)，历史 SVG 源文件见 `docs/idrive7-*.svg`（旧两页 BC 已由 v0.9.0 三页设计替代）。
 
@@ -105,17 +109,16 @@ CarWith Receiver（root 工具组件，systemd 常驻服务）
 
 ![中央媒体 Apple 风格极简玻璃质感方案](docs/media-apple-glass-design.png)
 
-- v0.9.2 设计图对比了：当前亮青渐变+脉冲光环圆点；方案 A · 极简玻璃；方案 B · 通透玻璃板；**方案 C · 克制无圆点**（1px 极细玻璃边 + 左上高光弧；4px 超细进度条、纯白填充、无圆点）。
-- **v0.9.3 已按方案 C 实现**：封面深色半透明底座 + 多层柔和投影 + 1px 白色细玻璃边 + 内侧深色缝线 + 左上椭圆高光弧；进度条 4px 深色玻璃胶囊底轨 + 纯白→浅冰灰蓝渐变 + 无圆点/无脉冲光环；时间标签 12px 弱化浅灰并上移贴近进度条。详见 [docs/v0.9.3-fixes.md](docs/v0.9.3-fixes.md)、[docs/v0.9.2-fixes.md](docs/v0.9.2-fixes.md)。
+- v0.9.2 设计图对比了：当前亮青渐变+脉冲光环圆点；方案 A · 极简玻璃；方案 B · 通透玻璃板；**方案 C · 克制无圆点**（v0.9.3 实现，v0.10.0 继续演进）。
+- **v0.10.0 中央媒体**：封面取消所有描边/缝线/高光弧，仅保留多层柔和阴影；进度条改为 6px 深色玻璃胶囊底轨 + 纯白→浅冰灰蓝渐变亮芯 + 柔和泛光（无圆点/无滑块），时间标签放大到 16px；歌名/歌手/专辑行距加大；背景上下羽化 64px、左右 52px；均衡条播放时跳动、暂停时静止；超长单句歌词居中自动拆分为两行。详见 [docs/v0.10.0-fixes.md](docs/v0.10.0-fixes.md)。
 
-### 2.4 顶部文字指南针（v0.9.4 已实现）
+### 2.4 顶部 xView 图标与文字方向（v0.10.0 已实现）
 
-![顶部日期 + 海拔 + 文字指南针](docs/top-bar-compass.png)
+![顶部 xView 渲染设计图](docs/top-bar-xview-design.png)
 
-- 顶部采用纯文字显示方向与度数：`12月28日 周一  海拔 45 m  西北 293°`；日期与海拔之间不使用点连接，三段仅以空格分隔并整体居中，统一 26px 白色同字体。
-- 八方位按 45° 扇区取整：`北 / 东北 / 东 / 东南 / 南 / 西南 / 西 / 西北`（如 293° → `西北 293°`）；无航向显示 `方向 --`。
-- 航向主来源 `GPSData.GPSPositionExtendedCAN.statusHeadingGPSCAN`（`360 - raw × 1.40625`，255 无效），后备 `Positioning.currentLocation.heading`；`vehicle.json` 新增 `headingDeg/headingSource/headingAt`。
-- v0.9.3 的图标方案已被文字方案取代并移除。详见 [docs/v0.9.4-fixes.md](docs/v0.9.4-fixes.md)。
+- 顶部为 xView 样式单行居中：`[海拔图标] 10m  南184° [指南针图标]`；删除日期与“海拔”中文字，海拔显示 `10m`（缺失 `--`），方向按 45° 扇区取八方位+整数度数（`北/东北/东/东南/南/西南/西/西北`，如 `南184°`，缺失 `方向 --`）。
+- 图标为 36px 同尺寸白色简约矢量：海拔为双峰+上升箭头，指南针为圆环刻度+随航向旋转指针；图标与各段文字按底部水平位置对齐，480px 内自动缩放到合适字号并整体居中。
+- 航向主来源 `GPSData.GPSPositionExtendedCAN.statusHeadingGPSCAN`（`360 - raw × 1.40625`，255 无效），后备 `Positioning.currentLocation.heading`；`vehicle.json` 输出 `headingDeg/headingSource/headingAt`。顶部仅在海拔/航向整数变化时重绘。详见 [docs/v0.10.0-fixes.md](docs/v0.10.0-fixes.md)。
 
 > HUD 展示尚未出设计稿：后续主要展示导航相关数据，具体展示内容、布局与视觉样式待确认后补充。
 
@@ -127,24 +130,26 @@ CarWith Receiver（root 工具组件，systemd 常驻服务）
 
 - **HUD 独立渲染尚未实现**：目前只实现仪表盘中央媒体、日期与 BC 三页卡片；HUD 仅保留后续规划，展示内容、布局和视觉样式均未确定。
 - **WLAN Direct / P2P 直连暂停**：当前只保证手机热点模式（`phone_hotspot`）的验证和使用；WLAN Direct 代码保留但未继续调试，可能存在未修复问题；车机热点模式（`wlan_bridge`）未作为主要验证模式。
-- **CarWith Bridge 应用界面仍需实车复测**：`v0.8.3` 改为 oap-sdk 24.10 的 `initialized` 事件 + 入口点映射/`setAvailability('ENABLED')`；`v0.9.1` 根据实车调试包定位到 `application.xml` 把文字组件写成了 ID7 HMI 不存在的 `type="text"`（应为 `type="label"`），已修正并重新生成 `src/wireless.xml`；同时在 OAP 数据目录写入 `carwith-ui.log` 并纳入调试包，即使界面仍未打开也能看到应用日志。能否在车机上稳定显示四页界面、二维码和 Speller 仍待实车确认。
-- **应用界面功能范围有限**：仅提供四页中文界面，无导航调试页、媒体控制页或更多设置页；只做原生列表/按钮，无自绘/动画/图片资源，布局受车机 HMI 模板约束。
+- **CarWith Bridge 应用界面仍需实车复测**：`v0.8.3` 改为 oap-sdk 24.10 的 `initialized` 事件 + 入口点映射/`setAvailability('ENABLED')`；`v0.9.1` 修正 `application.xml` 文字组件 `type="label"`；`v0.10.0` 新增第 5 页显示设置，应用初始化即轮询状态修复界面停在“未连接”，二维码仅调试页可见以消除 `INVALID_MODELID`。五页界面、二维码、Speller、状态显示与显示开关仍待实车确认。
+- **应用界面功能范围有限**：仅提供五页中文界面（连接 / Wi-Fi / 忘记网络 / 手机调试 / 显示设置），无导航调试页或更多媒体控制页；只做原生列表/按钮，无自绘/动画/图片资源。
 - **BC 车辆数据依赖车型/固件信号**：
   - 12V 电压、DME 燃油流量（瞬时油耗）、EGS 变速箱油温依赖 `InternalTasu` 只读 UDS 在该车的 DME/EGS 是否应答，不应答时仍显示 `--`；
   - 瞬时油耗只在行驶（≥5 km/h）且燃油流量可用时显示，静止时显示 `--`；
   - 总里程/行程里程依赖 `KombiIF.statusRangeTankStatus.mileageKilometre` 与 `statusBordcomputerTravelData.wayPassed`；
   - G-force 与 Max G 依赖 `CDS2` 纵/横向加速度字段，Max G 默认为最近 60 秒滚动最大值；
-  - 某车机未提供功率/扭矩单位字段时保持 `kW`/`N·m`；功率/扭矩为带符号曲轴扭矩钳制非负后的数值，仅供参考；
+  - 某车机未提供功率/扭矩单位字段时保持 `kW`/`N·m`；功率/扭矩为带符号曲轴扭矩钳制非负后的数值，仅供参考；涡轮压力按 `displayBoostPressure × 0.01 bar` 换算；
   - BC 按键依赖转向柱 `de.bmw.body.Light` 的 bit `0x40`，以 `KombiIF.statusKombiSelection` 为后备。
 - **歌词仅单行且不联网**：CarLife 协议只推送当前句，`v0.9.1` 起不再拉取在线 LRC，也不再显示第二行/上一句/下一句，只高亮显示最新推送的一句；无歌词时显示“暂无歌词”。
 - **天气显示已删除**：`v0.9.1` 起顶部不再显示天气，不再联网抓取天气，也不再依赖手机热点访问 Open-Meteo；`v0.9.2` 起日期后改为显示海拔。
-- **自动蓝牙音频切换仍需实车复测**：`v0.9.2` 针对 `get:menu()` 1400 ms 超时增加了超时时间与 45 秒窗口内每 1800 ms 周期重试；若自动切换仍无声，请提供新调试包查看 `carwith-mediasource` 日志（是否仍超时、菜单名称是否与手机蓝牙名称不一致或缺少 focus 报告）。
+- **自动蓝牙音频切换仍需实车复测**：`v0.10.0` 修复桥接 `route=4/announced` 导致 `nativeMusic` 粘滞停止重试的问题，并将重试窗口延长到 30 分钟、支持 CarWith 手机名后备匹配、日志记录目标不满足原因；若仍无声请提供新调试包查看 `carwith-mediasource` 日志。
+- **热点偶发搜不到/连不上**：`carwith-ui` 后台在 Wi-Fi 开启且有已保存网络时每 8 秒重扫、看到已保存网络后每 12 秒重连；用户手动关闭 Wi-Fi 时不会自动打开。仍待实车确认开机时序稳定。
+- **显示区域开关**：应用“显示设置”页可独立关闭中央媒体区/顶部 xView/BC 功能卡，设置保存在 `/var/opt/carwith/config.json` 并镜像到 `/run/carwith/display.json`；关闭后隐藏对应 `cluster-render` 图层。中央媒体关闭释放 `map` target，三项全关释放 `panel` target；若仅关 BC 而顶部仍开，原厂 `0x200` BC 卡片是否恢复取决于 `cluster-render` 的 `panel` target 占用策略，待实车确认。
 - **海拔依赖 GPS/xView 高度信号**：优先 `GPSData.GPSPositionExtendedCAN.statusHeightGPSCAN`（`raw - 32768` 米），后备 `Positioning.currentLocation.height`；若车辆未广播有效高度或字段不可用则显示 `海拔 --`。当前固定以米显示，不随英制单位换算。
-- **顶栏文字较密**：日期 + 海拔 + 方向三段同时显示，统一使用 26px 字号以适应 480px 宽度；若航向不可用显示 `方向 --`。
+- **顶部 xView 样式**：`v0.10.0` 起删除日期仅显示海拔图标/值、方向文字与指南针图标，36px 同字号并在 480px 内自动缩放；无海拔显示 `--`、无航向显示 `方向 --`。
 - **调试 API 默认自动开启且只读但不带 Token**：随 `carwith-ui.service` 启动并在手机热点上线后自动监听（默认端口 `8787`，可在应用内修改 `1024–65535`）；同一热点内的设备可直接访问状态/日志/调试数据包。只想在需要时开启时，请在应用“手机调试”页关闭，或在服务启动参数添加 `--no-auto-debug`；调试接口会临时修改 `inet mgu_uplink input` 与主机 `ip filter input` 的 nftables 规则，关闭/断网/停止服务时清理。
 - **Receiver 与 Bridge 不能合并为单一 OAP 应用**：受 MGU 权限模型限制（OAP 应用不能安装 root systemd 服务、写 `/etc/systemd` drop-in、使用 raw socket/nftables），必须保留两个组件；由 Store 依赖自动安装，用户只需点击 Bridge。
 - **依赖与安装环境限制**：需要 MGU Store / `mgu-deploy >= 0.8.2`、`mgu-python >= 1.0.2`、`mgu-uplink >= 0.7.34`、`cluster-render 0.11.4`；在线安装需要访问 GitHub Release，国内网络可能超时/失败；离线安装需 U 盘被车机识别。
-- **实车验证基线有限**：仅以 G32 630GT / MGU P18 固件和小米 CarWith `4.0.25-20261125` / CarLife+ `8.8.5` 为基线；其他手机型号、CarWith/CarLife 版本、iDrive 7 车型或 iDrive 8 车机未验证；`v0.9.4` 顶部文字方向/度数、`v0.9.3` 的方案 C 媒体视觉、`v0.9.2` 的自动蓝牙音频重试与海拔显示，以及 `v0.9.1` 的应用界面/蓄电池/变速箱温度修复仍待实车复测（[docs/v0.9.4-fixes.md](docs/v0.9.4-fixes.md)、[docs/v0.9.3-fixes.md](docs/v0.9.3-fixes.md)、[docs/v0.9.2-fixes.md](docs/v0.9.2-fixes.md)、[docs/v0.9.1-fixes.md](docs/v0.9.1-fixes.md)、[docs/v0.8.3-fixes.md](docs/v0.8.3-fixes.md)、[docs/v0.9.0-bc3cards.md](docs/v0.9.0-bc3cards.md)）。
+- **实车验证基线有限**：仅以 G32 630GT / MGU P18 固件和小米 CarWith `4.0.25-20261125` / CarLife+ `8.8.5` 为基线；其他手机型号、CarWith/CarLife 版本、iDrive 7 车型或 iDrive 8 车机未验证；`v0.9.4` 顶部文字方向/度数、`v0.9.3` 的方案 C 媒体视觉、`v0.9.2` 的自动蓝牙音频重试与海拔显示，以`v0.10.0` 的热点恢复、自动蓝牙媒体源、顶部 xView 图标、中央媒体/BC 优化、应用显示开关与状态刷新，以及 `v0.9.1` 的应用界面/蓄电池/变速箱温度修复仍待实车复测（[docs/v0.10.0-fixes.md](docs/v0.10.0-fixes.md)、[docs/v0.9.4-fixes.md](docs/v0.9.4-fixes.md)、[docs/v0.9.3-fixes.md](docs/v0.9.3-fixes.md)、[docs/v0.9.2-fixes.md](docs/v0.9.2-fixes.md)、[docs/v0.9.1-fixes.md](docs/v0.9.1-fixes.md)、[docs/v0.8.3-fixes.md](docs/v0.8.3-fixes.md)、[docs/v0.9.0-bc3cards.md](docs/v0.9.0-bc3cards.md)）。
 - **性能与稳定性依赖车机运行环境**：已做底图缓存、小图层更新、静态 BC 卡片、移除封面光环等优化，但车机负载、其他 OAP 应用、存储/内存和网络状况都会影响流畅度；数据缺失/延迟时可能显示 `--` 或保留上一状态。
 - **诊断包包含敏感信息**：调试数据包/自动诊断包包含导航路名、媒体信息、封面、车辆数据、网络状态和最近日志；分享前请自行检查并脱敏。
 
@@ -166,13 +171,18 @@ CarWith Receiver（root 工具组件，systemd 常驻服务）
 
 ## 5. 版本与文档入口
 
-当前最新版本：**v0.9.4**
+当前最新版本：**v0.10.0**
 
 | 文档 | 内容 |
 |---|---|
 | [CHANGELOG.md](CHANGELOG.md) | 版本变更记录（每次发布同步更新） |
-| [docs/v0.9.4-fixes.md](docs/v0.9.4-fixes.md) | v0.9.4 顶部去除分隔点、指南针改为文字方向与度数（如 西北 293°）、航向数据来源说明 |
-| [docs/top-bar-compass.png](docs/top-bar-compass.png) | 顶部日期 + 海拔 + 文字指南针实际渲染预览 |
+| [docs/v0.10.0-fixes.md](docs/v0.10.0-fixes.md) | v0.10.0 连接/音频修复、顶部 xView 图标、中央媒体/BC 优化、应用显示开关与 17 项问题说明 |
+| [docs/top-bar-xview-design.png](docs/top-bar-xview-design.png) | v0.10.0 顶部 xView 实际渲染设计图（海拔图标 + 10m + 南184° + 指南针图标） |
+| [docs/media-v0.10-design.png](docs/media-v0.10-design.png) | v0.10.0 中央媒体实际渲染设计图（两行居中歌词/光效进度条/无边框阴影封面） |
+| [docs/bc-v0.10-cards-design.png](docs/bc-v0.10-cards-design.png) | v0.10.0 BC 三页实际渲染设计图（大字/去页点/加大 G 仪表/涡轮压力修正） |
+| [docs/cluster-v0.10-preview.png](docs/cluster-v0.10-preview.png) | v0.10.0 仪表盘整体预览（原厂仪表底图 + 中央媒体 + 顶部 xView + BC3） |
+| [docs/v0.9.4-fixes.md](docs/v0.9.4-fixes.md) | v0.9.4 顶部去除分隔点、指南针改为文字方向与度数（历史） |
+| [docs/top-bar-compass.png](docs/top-bar-compass.png) | 顶部文字指南针历史预览（v0.10.0 已改为 xView 图标样式） |
 | [docs/v0.9.3-fixes.md](docs/v0.9.3-fixes.md) | v0.9.3 中央媒体方案 C 实现、顶部海拔与日期同字体 |
 | [docs/media-apple-glass-design.png](docs/media-apple-glass-design.png) | v0.9.2 中央媒体进度条/封面边框 Apple 风格极简玻璃方案展示图（方案 C 已实现） |
 | [docs/v0.9.2-fixes.md](docs/v0.9.2-fixes.md) | v0.9.2 自动蓝牙音频重试、顶部日期后海拔显示（xView/GPS 高度）、中央媒体 Apple 风格极简玻璃设计说明 |
@@ -237,7 +247,7 @@ nft list table inet mgu_uplink | grep 65534 || echo "65534 cleaned"
 
 适用于车机无网络或希望离线安装/更新：
 
-1. 在电脑上获取/解压带版本号的离线包（当前 `dist/carwith-mgu-usb-0.9.4.zip`），使 U 盘根目录包含：
+1. 在电脑上获取/解压带版本号的离线包（当前 `dist/carwith-mgu-usb-0.10.0.zip`），使 U 盘根目录包含：
    ```text
    <U盘>/mgu-repo/carwith-mgu/
    <U盘>/mgu-repo/idrive-apps/   # cluster-render 依赖
@@ -287,17 +297,18 @@ WLAN Direct 自 `v0.5.0` 起暂停调试，默认 `mode: "phone_hotspot"`；如�
 ### 7.3 音频
 
 - 播放音乐/导航语音后，`carwith-mediasource.service` 会尝试自动切换到已连接手机的蓝牙媒体源（通常等待约 5–10 秒出声）；
-- `v0.9.2` 起 `HmiMediaState.menu` 读取超时 3500 ms，并在会话开始后 45 秒窗口内按 1800 ms 间隔周期重试（即使 `transport.json` 没有新状态更新），修复首次菜单读取超时后自动切换不再执行、需要手动切换蓝牙音频的问题；
+- `v0.10.0`：`nativeMusic` 不再粘滞锁存，桥接 `route=4/announced` 即使报出也不再阻止蓝牙媒体源选择（实车调试包显示该状态下仍可能无声）；重试窗口延长到 30 分钟，支持 CarWith 手机名后备匹配，目标不满足时记录 `Bluetooth target not ready: ...`；`HmiMediaState.menu` 读取超时仍为 3500 ms、1800 ms 周期间隔；
 - 自动切换仅适用于“单一已连接蓝牙手机 + 前排菜单只有单一蓝牙音源且无其他投影占用”的场景；手动选择仍保留为兜底，调试日志位于 `carwith-mediasource`（`/api/logs` 可查看）。
 
 ### 7.4 CarWith Bridge 应用界面
 
-界面为四页中文 ID7 RHMI 原生界面（无自绘/动画/图片资源；仅页面可见时每 1 秒状态轮询，隐藏即停）：
+界面为五页中文 ID7 RHMI 原生界面（无自绘/动画/图片资源；初始化即轮询状态并在页面可见时每 1 秒刷新，隐藏后停止）：
 
 - **CarWith 连接**：显示 CarWith 与手机热点状态、主按钮（连接/取消/断开）、Wi-Fi 设置入口、手机调试入口；
 - **Wi-Fi 设置**：Wi-Fi 开关、允许 5 GHz、扫描网络、连接已保存/开放网络、系统密码键盘输入加密网络密码、忘记已保存网络；
 - **忘记已保存网络**：查看并移除已保存配置（点击即忘记，密码不保存、不写日志）；
-- **手机调试**：调试接口开关、端口修改（`1024–65535`）、访问地址、访问地址二维码、只读接口说明。
+- **手机调试**：调试接口开关、端口修改（`1024–65535`）、访问地址、访问地址二维码、只读接口说明；仅调试页可见时更新二维码。
+- **显示设置**：独立开关 `中央媒体区`、`顶部 xView`、`BC 功能卡`（开/关），关闭后隐藏对应图层恢复原厂显示；设置写入 `/var/opt/carwith/config.json` 的 `display` 字段并镜像 `/run/carwith/display.json`。
 
 应用内二维码由离线 qrcodegen 生成（`debugQr` 图片控件），调试关闭/断开时清理临时文件。
 
@@ -313,7 +324,7 @@ http://<车机热点IP>:8787/
 - `GET /api/status`：服务、连接与热点状态；
 - `GET /api/debug`：汇总 JSON（`status`/`transport`/`nav`/`media`/`vehicle` 等）；
 - `GET /api/logs?lines=100`：最近 `carwith-*` 服务日志与最近 OAP 应用日志 `carwith-ui.log`（最多 300 行）；
-- `GET /api/bundle`：下载 `carwith-debug-*.tgz`（状态快照、运行数据、媒体封面、应用日志 `carwith-ui.log`、最近日志等）。
+- `GET /api/bundle`：下载 `carwith-debug-*.tgz`（状态快照、运行数据、媒体封面、`display.json`、应用日志 `carwith-ui.log`、最近日志等）。
 
 端口被占用时不启用并提示“端口 X 已被占用，请更换端口”；接口只读、仅绑定手机热点 IP，并在 `inet mgu_uplink input` 与主机 `ip filter input` 各维护一条 `carwith-debug` 入站规则（关闭/断网/停止服务时清理）；服务每秒把接口状态写入 `/run/carwith/debug-api.json`。
 
@@ -321,17 +332,18 @@ http://<车机热点IP>:8787/
 
 **中央屏（`map` target，1088×480 @ 416,120）**
 
-- 音乐播放时显示媒体展示：封面模糊背景、侧置封面、歌名/歌手/专辑、单行歌词（仅高亮显示 CarLife 最新推送的一句 + 下划线，不联网；无歌词时“暂无歌词”）、底部进度条（v0.9.3 方案 C：4px 细玻璃胶囊底轨 + 纯白渐变填充 + 弱化时间标签，无圆点无脉冲）、均衡条小图层；封面为 1px 极细玻璃边 + 左上高光弧 + 柔和投影；已移除两个静态音乐符号及无封面占位音符；
+- 音乐播放时显示媒体展示：封面模糊背景（上下羽化 64px）、无边框仅多层阴影的侧置封面、歌名/歌手/专辑（行距加大）、居中单句歌词（超宽均衡拆分为两行，无歌词下横线，不联网；无歌词“暂无歌词”）、光效进度条（6px 连续平滑渐变亮芯 + 柔和泛光，无圆点，16px 时间标签）、加高均衡条贴近文字下方分隔线（播放跳动/暂停静止）；已移除静态音乐符号及无封面占位音符；
 - 媒体不活跃时隐藏并释放中央区域，恢复原厂中央地图；
-- 顶部日期/海拔/方向（`panel` target，480×78 @ 720,22）：居中单行显示 `12月28日 周一  海拔 45 m  西北 293°`，三段同 26px 白色字体、无点分隔；不显示天气、不联网；无海拔数据 `海拔 --`，无航向 `方向 --`。
+- 顶部 xView（`panel` target，480×78 @ 720,22）：居中单行 `[海拔图标] 10m  南184° [指南针图标]`，图标与文字同为 36px 尺寸；不显示日期/天气、不联网；缺失显示 `--` / `方向 --`。
 
 **右侧 BC 三页（`panel` target，392×338 @ 1268,186）**
 
-- **BC1 车辆状态**：俯视车辆图 + 四轮胎压/胎温；底部 `蓄电池`（`12.4V / 77%`）、`水温`、`机油`、`变速箱`；
-- **BC2 油耗里程**：`总里程`、`行程里程`、`瞬时油耗`、`行程平均油耗`；
-- **BC3 性能数据**：G-force 仪表 + `纵向 G` / `横向 G` + `Max G`（最近 60 秒滚动最大值）+ `功率`、`扭矩`、`涡轮压力`；
+- **BC1 车辆状态**：俯视车辆图 + 四轮胎压/胎温；底部 `蓄电池`（电压/电量上下垂直布局，`V`/`%` 小号单位参照其他数值）、`水温`、`机油`、`变速箱`；字号加大、无页点；
+- **BC2 油耗里程**：`行程里程`、`总里程`、`瞬时油耗`、`行程平均油耗`；2×2 布局、字号加大、无页点；
+- **BC3 性能数据**：半径 78 的 G-force 仪表（圆心 `196,122`）+ 左右外移 `纵向 G` / `横向 G` + 仪表上方留间距的 `Max G` + `功率`、`扭矩`、`涡轮压力`（`×0.01 bar`）；字号加大、无页点；
+- 快速数据刷新：`vehicle_bridge` 200ms 写入 + `cluster_media` 120ms 轮询；
 - `v0.8.0` 起取消自动切页；短按方向盘左侧 BC 按键按 `BC1 → BC2 → BC3 → BC1` 循环（长按不切页；信号来自 `de.bmw.body.Light` 的 `operationColumnStalks` bit `0x40`，`KombiIF.statusKombiSelection` 为后备）；
-- 所有数值单位跟随车机单位设置自动换算；`panel 0x203` 显示时原厂 `0x200` BC 卡片会被隐藏（用于替换）。
+- 所有数值单位跟随车机单位设置自动换算；`panel 0x203` 显示时原厂 `0x200` BC 卡片会被隐藏（用于替换）；应用“显示设置”可独立关闭三个区域恢复原厂图层。
 
 **数据来源与绘制**
 
@@ -410,22 +422,22 @@ carwith-mgu/
 python tools/run-checks.py
 ```
 
-执行 Python compileall、Python unittest（78 个测试，含 UI 服务、调试 API/Web/数据包、双链 nft、应用 XML 组件类型、应用日志收集等）、Node 测试（8 个：自动蓝牙媒体源选择/超时重试、仪表盘单行歌词/日期海拔+文字方向卡片/方案 C 无圆点进度条、cluster 服务三页切换与顶部海拔/航向刷新、车辆数据桥/TASU 注入/GPS 高度与航向解码、P18 单位字符串解码换算、应用 UI 模型/运行时）、JSON 校验和 JS 语法检查。
+执行 Python compileall、Python unittest（82 个测试，含 UI 服务、显示开关持久化、热点恢复重扫重连、调试 API/Web/数据包、双链 nft、应用 XML 组件类型、应用日志收集等）、Node 测试（8 个：自动蓝牙媒体源选择/路由状态不阻塞/名称后备、仪表盘顶部 xView 图标/两行歌词/光效进度条/播放状态、cluster 服务三页切换与独立显示开关、车辆数据桥/TASU/涡轮压力换算/GPS 高度与航向解码、P18 单位解码换算、应用 UI 模型/运行时）、JSON 校验和 JS 语法检查。
 
 ### 构建与发布
 
 ```sh
-python tools/build-release.py --out dist --tag v0.9.4 --repo HinSIU/carwith-mgu
+python tools/build-release.py --out dist --tag v0.10.0 --repo HinSIU/carwith-mgu
 ```
 
 产物：
 
 ```text
 dist/
-├── carwith-receiver@0.9.4.tgz
-├── carwith_projection@0.9.4.tgz
+├── carwith-receiver@0.10.0.tgz
+├── carwith_projection@0.10.0.tgz
 ├── catalog.json
-├── carwith-mgu-usb-0.9.4.zip        # 解压到 U盘根目录即可离线安装/更新
+├── carwith-mgu-usb-0.10.0.zip       # 解压到 U盘根目录即可离线安装/更新
 ├── usb/mgu-repo/carwith-mgu/        # 直接复制到 U盘根目录的 mgu-repo
 ├── usb/mgu-repo/idrive-apps/        # cluster-render@0.11.4.tgz
 └── receiver-fixture/
@@ -440,9 +452,10 @@ dist/
 完整路线、里程碑与验收原则见 [docs/project-plan.md](docs/project-plan.md)。
 
 - **主线 A：仪表盘展示**
-  - 中央屏：当前已实现媒体展示 + 单行歌词 + 顶部日期/海拔/文字方向度数 + 方案 C 极简玻璃进度条/封面；继续实车验证 `panel 0x203` 兼容性、单行歌词/封面/字体/布局、海拔与航向显示及方案 C 观感，以及媒体不活跃时可靠恢复原厂中央区域。
-  - BC 三页（v0.9.0）：实车验证 BC1/BC2/BC3 数据完整性、G-force/Max G、单位切换与布局对齐；根据实车结果修正字段/单位/降级策略；重点复测 v0.9.1 的 TASU 电压/变速箱油温与 P18 单位解码。
-  - 音频：重点复测 v0.9.2 热点自动连接后的蓝牙音频自动切换（无需手动切换），并检查 `carwith-mediasource` 日志。
+  - 中央屏：当前已实现媒体展示（两行居中歌词、光效进度条、无边框阴影封面）+ 顶部 xView 图标/海拔/方向；继续实车验证 `panel 0x203` 兼容性、歌词/封面/字体/布局、xView 图标排版与航向更新，以及媒体不活跃/显示开关关闭时可靠恢复原厂中央区域。
+  - BC 三页（v0.10.0）：实车验证字号/布局、加大 G-force 仪表、快速数据刷新、涡轮压力 `×0.01 bar`、BC1/BC2/BC3 数据完整性与单位切换。
+  - 音频/连接：重点复测 v0.10.0 热点自动恢复重连与蓝牙媒体源自动切换（无需手动切换），并检查 `carwith-mediasource` 日志。
+  - 应用：实车复测五页界面、初始化即刷新状态（不再显示“未连接”）、显示设置独立开关与二维码。
 - **主线 B：HUD 展示**
   - 以 `/run/carwith/nav.json`、`0x10030` / `0x10026` 为基础补齐导航字段与超时清理；
   - 先验证车机 HUD 可用渲染通道/目标能力，展示内容、布局、字号/配色、优先级与刷新频率待确认后再设计实现；当前版本不使用 HUD 自绘。

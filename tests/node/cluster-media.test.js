@@ -57,7 +57,7 @@ assert.strictEqual(bg.length, media.WIDTH * media.HEIGHT * 4);
 assert.ok(changedPixels(base, media.renderMediaBase(active, null, font, bg)) === 0, 'cached background matches');
 
 const eq = media.renderEq(1.2);
-assert.strictEqual(eq.length, 288 * 40 * 4);
+assert.strictEqual(eq.length, 288 * 56 * 4);
 assert.ok(countAlpha(eq) > 100, 'equalizer overlay should contain bars');
 assert.ok(changedPixels(eq, media.renderEq(1.5)) > 100, 'equalizer should animate');
 
@@ -69,22 +69,25 @@ assert.ok(changedPixels(knob, media.renderKnob(1.2, 0.6, 144000, 240000, font)) 
 assert.strictEqual(changedPixels(knob, media.renderKnob(1.2, 0.4, 96000, 240000, font)), 0, 'progress overlay is deterministic');
 const knobFill = knob[((18 + 2) * 502 + 40) * 4 + 3];
 assert.ok(knobFill > 200, 'progress fill should be bright/opaque');
-// The old cyan halo/pulsing thumb is gone: no pixel above the 4px fill bar.
-const aboveFillAlpha = knob[((18 - 3) * 502 + 40) * 4 + 3];
-assert.strictEqual(aboveFillAlpha, 0, 'no thumb halo above the thin progress bar');
+// Light-effect progress bar: soft bloom above the core, no thumb/dot.
+const aboveFillAlpha = knob[((16 - 2) * 502 + 40) * 4 + 3];
+assert.ok(aboveFillAlpha > 0 && aboveFillAlpha <= 120, 'soft glow bloom should appear above the progress core');
 
-// Top card: date + altitude + text compass (direction and degrees), spaces only.
-assert.strictEqual(media.compassLabel(293), '\u897f\u5317 293\u00b0');
-assert.strictEqual(media.compassLabel(0), '\u5317 0\u00b0');
-assert.strictEqual(media.compassLabel(360), '\u5317 0\u00b0');
-assert.strictEqual(media.compassLabel(45), '\u4e1c\u5317 45\u00b0');
-assert.strictEqual(media.compassLabel(180), '\u5357 180\u00b0');
-assert.strictEqual(media.compassLabel(225), '\u897f\u5357 225\u00b0');
+// Top card: xView-style altitude icon/value + text compass + compass icon.
+assert.strictEqual(media.compassLabel(293), '\u897f\u5317293\u00b0');
+assert.strictEqual(media.compassLabel(0), '\u53170\u00b0');
+assert.strictEqual(media.compassLabel(360), '\u53170\u00b0');
+assert.strictEqual(media.compassLabel(45), '\u4e1c\u531745\u00b0');
+assert.strictEqual(media.compassLabel(180), '\u5357180\u00b0');
+assert.strictEqual(media.compassLabel(225), '\u897f\u5357225\u00b0');
 assert.strictEqual(media.compassLabel(null), '\u65b9\u5411 --');
+assert.strictEqual(media.altitudeLabel(45), '45m');
+assert.strictEqual(media.altitudeLabel(-12), '-12m');
+assert.strictEqual(media.altitudeLabel(null), '--');
 const top = media.renderTopCard(new Date(2026, 11, 28), font);
 assert.strictEqual(top.length, 480 * 78 * 4);
-assert.ok(countAlpha(top, 20) > 300, 'top card should draw date, altitude and compass placeholders');
-assert.ok(changedPixels(top, media.renderTopCard(new Date(2026, 11, 29), font)) > 100, 'date change should redraw the top card');
+assert.ok(countAlpha(top, 20) > 300, 'top card should draw altitude/compass icons and placeholders');
+assert.strictEqual(changedPixels(top, media.renderTopCard(new Date(2026, 11, 29), font)), 0, 'date is no longer displayed on the top card');
 const topAlt = media.renderTopCard(new Date(2026, 11, 28), font, 45, 293);
 assert.ok(changedPixels(top, topAlt) > 100, 'altitude and compass values should redraw the top card');
 assert.ok(changedPixels(topAlt, media.renderTopCard(new Date(2026, 11, 28), font, -12, 293)) > 50, 'negative altitude should render');
@@ -143,10 +146,23 @@ assert.ok(changedPixels(bc1, media.renderBC1(usVehicle, font)) > 100, 'BC1 follo
 assert.ok(changedPixels(bc2, media.renderBC2(usVehicle, font)) > 100, 'BC2 follows unit settings');
 assert.ok(changedPixels(bc3, media.renderBC3(usVehicle, font)) > 100, 'BC3 follows unit settings');
 
-// Single-line lyric only: no online LRC lookahead and no second row.
+// Single-line lyric only: no online LRC lookahead. Long lines wrap into two
+// centered rows instead of being truncated or running off the media area.
 const singleLyrics = Object.assign({}, active, { lyrics: ['\u6b64\u9645\u4f34\u7740\u6211'] });
 const baseSingle = media.renderMediaBase(singleLyrics, null, font);
 assert.ok(changedPixels(baseSingle, base) > 1000, 'changing the current lyric line changes the frame');
+const longLyric = '\u8fd9\u662f\u4e00\u6761\u975e\u5e38\u975e\u5e38\u957f\u7684\u6d4b\u8bd5\u6b4c\u8bcd\u7528\u4e8e\u9a8c\u8bc1\u4e24\u884c\u663e\u793a\u6548\u679c';
+const wrapped = media.wrapLyricLines(font, longLyric, 500, 28);
+assert.strictEqual(wrapped.length, 2, 'long lyric splits into two lines');
+assert.ok(wrapped.every((line) => media.textWidth(font, line, 28) <= 500), 'wrapped lyric lines fit width');
+assert.ok(changedPixels(media.renderMediaBase(Object.assign({}, active, { lyrics: [longLyric] }), null, font),
+    media.renderMediaBase(Object.assign({}, active, { lyrics: ['short'] }), null, font)) > 1000, 'wrapped lyric changes frame');
+// Equalizer animation follows playback state (advancing progress => playing).
+const t0 = 10000;
+assert.strictEqual(media.playbackActive({ active: true }, t0, t0 + media.PAUSE_HOLD_MS), true);
+assert.strictEqual(media.playbackActive({ active: true }, t0, t0 + media.PAUSE_HOLD_MS + 1), false);
+assert.strictEqual(media.playbackActive({ active: true, paused: true }, t0, t0), false);
+assert.strictEqual(media.playbackActive({ active: false }, t0, t0), false);
 // The static media frame is deterministic and contains no floating music notes.
 assert.ok(changedPixels(base, media.renderMediaBase(active, null, font)) === 0, 'media base is deterministic');
 assert.strictEqual(changedPixels(top, media.renderTopCard(new Date(2026, 11, 28), font)), 0, 'top card is deterministic without altitude');

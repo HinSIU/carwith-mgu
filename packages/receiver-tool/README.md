@@ -1,6 +1,6 @@
 # Receiver Tool
 
-MGU 工具 ID：`carwith-receiver`，当前版本：`0.5.0`。
+MGU 工具 ID：`carwith-receiver`，当前版本：`0.10.0`。
 
 ## 运行服务
 
@@ -61,7 +61,7 @@ payload/
 ## 仪表盘媒体卡片
 
 - `transport/media_state.py` 解析 `0x10035` 媒体信息和 `0x10036` 进度/歌词；`carwith-transport` 写入 `/run/carwith/media.json` 与 `media-cover.bin`；
-- `cluster/cluster_media.js` 通过 `cluster-render` 在 `map` target（1088x480）绘制封面、歌名/歌手/专辑、两行歌词和进度条；
+- `cluster/cluster_media.js` 通过 `cluster-render` 在 `map` target（1088x480）绘制封面/背景、歌名/歌手/专辑、居中可拆分两行单句歌词和光效进度条，并在 `panel` target 绘制顶部 xView 与 BC 三页卡片；支持 `--display-settings /run/carwith/display.json` 独立开关；
 - 依赖 `cluster-render >= 0.11.4`；字体图集来自 Noto Sans CJK（OFL 1.1），客户端/JPEG 解码器来源见 `payload/cluster/` 许可文件；
 - 风险与回滚见 `docs/v0.5.0-cluster-media.md`。
 
@@ -69,7 +69,7 @@ payload/
 
 ```sh
 python tools/run-checks.py
-python tools/build-release.py --out dist --tag v0.5.0 --repo HinSIU/carwith-mgu
+python tools/build-release.py --out dist --tag v0.10.0 --repo HinSIU/carwith-mgu
 ```
 
 当前测试覆盖协议帧、配置、状态机、nft 规则、发现解析、诊断收集、WLAN Direct 配置/辅助脚本/调度、媒体/歌词解析、仪表盘卡片渲染、`navd`、显示桥接记录、CarLife 会话转发、安装钩子/drop-in 还原以及媒体源选择。

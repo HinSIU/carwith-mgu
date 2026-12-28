@@ -2,7 +2,7 @@
 
 更新时间：2026-12-28
 
-当前发布版本：`v0.9.4`
+当前发布版本：`v0.10.0`
 
 完整路线、里程碑与验收原则见 [project-plan.md](project-plan.md)。v0.6.0 后产品主线只保留两块：**仪表盘展示（中央屏 + BC 多功能卡）** 和 **HUD 展示（导航相关数据，内容/布局待定）**。
 
@@ -25,7 +25,8 @@
 | 实车调试包修复（v0.9.1） | 已实现，待实车复测 | 应用 `application.xml` 文字组件 `type="text"`→`type="label"` 并重新生成 `wireless.xml`；应用日志写入 `oap_<uid>/data/carwith-ui.log` 并纳入 `/api/logs` 与调试包；修复 TASU `getSomeip is not a function`（兼容 someip 模块对象）；`units.js` 适配 P18 实际单位字段/字符串；删除天气显示与 `weather_fetch.py`；删除在线歌词 `lyrics_fetch.py`，只显示 CarLife 最新单行歌词；删除中央媒体两个静态音乐符号 `♪`/`♫`；封面边框高级感设计图 `docs/cover-frame-design.png`（旧稿）；`docs/v0.9.1-fixes.md` | 实车确认应用界面打开（仍需时查看调试包 `carwith-ui.log`）、`vehicle.json` 的 `uds=true`/`v12`/`gearboxOilC`/`fuelLh`、单位切换、单行歌词 |
 | 自动蓝牙音频/顶部海拔/新设计（v0.9.2） | 已实现，待实车复测 | 自动切换蓝牙音频加入 3500 ms 菜单/设备读取超时、3000 ms `selectMenuEntry` 与 1800 ms 周期重试；`vehicle_bridge.js` 订阅 `GPSData.GPSPositionExtendedCAN.statusHeightGPSCAN` 与后备 `Positioning.currentLocation.height`，`vehicle.json` 输出 `altitudeM/altitudeSource/altitudeAt`；顶部 `renderTopCard` 显示 `日期 · 海拔 xx m`；移除无封面占位音符；新增 `docs/media-apple-glass-design.png`（当前/A 极简玻璃推荐/B 通透玻璃板/C 克制无圆点）与 `docs/v0.9.2-fixes.md` | 实车确认热点自动连接后无需手动切换蓝牙音频；顶部显示 `海拔 xx m`（缺失 `海拔 --` 时看 `vehicle.json.altitudeM` 与 `watchErrors`） |
 | 中央媒体方案 C/顶部字体/指南针设计（v0.9.3） | 已实现，待实车复测 | 按确认实现方案 C：封面深色底座 + 多层柔和投影 + 1px 极细玻璃边 + 内侧深色缝线 + 左上椭圆高光弧；进度条 4px 深色玻璃胶囊底轨 + 纯白→浅冰灰蓝渐变填充，删除脉冲光环与圆点，时间标签 12px 弱化浅灰上移；顶部日期/分隔点/海拔统一 30px，海拔改为与日期相同白色；`docs/v0.9.3-fixes.md`（图标设计已被 v0.9.4 文字方案取代） | 实车确认方案 C 封面/进度条视觉与顶部同字体海拔效果 |
-| 顶部去点/文字指南针（v0.9.4） | 已实现，待实车复测 | 顶部去掉 `·` 分隔点，三段仅用空格分隔并居中 `12月28日 周一  海拔 45 m  西北 293°`；三段统一 26px 白色同字体；新增 `compassLabel` 八方位+整数度数（45° 扇区，缺失 `方向 --`）；`vehicle_bridge.js` 解析 `GPSPositionExtendedCAN.statusHeadingGPSCAN`（`360 - raw×1.40625`，255 无效）与后备 `Positioning.currentLocation.heading`，输出 `headingDeg/headingSource/headingAt`；顶部仅在日期/海拔/航向变化时重绘；新增 `docs/top-bar-compass.png` 与 `docs/v0.9.4-fixes.md` | 实车确认顶部单行排版、无点连接、方向/度数随 GPS 航向更新（缺失 `方向 --` 时检查 `vehicle.json.headingDeg` 与 `watchErrors`） |
+| 顶部去点/文字指南针（v0.9.4） | 已实现，历史方案 | 顶部去掉 `·` 分隔点，文字方向/度数 `西北 293°`；`vehicle_bridge.js` 解析 GPS 航向与后备；新增 `docs/v0.9.4-fixes.md` | v0.10.0 已改为 xView 图标样式 |
+| 实车连接/音频、xView 顶部、媒体/BC 优化、应用显示开关（v0.10.0） | 已实现，待实车复测 | 热点自动重扫/重连（`HotspotRecovery`）与应用 Wi-Fi 命令超时 10s；蓝牙媒体源修复 `nativeMusic` 粘滞、30 分钟重试、手机名后备匹配；顶部去日期/中文改为 `[海拔图标] 10m  南184° [指南针图标]` 36px 同尺寸矢量图标；封面缓存含封面文件/曲目令牌并重试解码、均衡条随播放状态、歌词居中两行、光效进度条无圆点、时间 16px、三行间距加大、背景 64px 羽化、封面去边框仅阴影；BC 字号放大、刷新 200ms/120ms、G 仪表半径 78、去页点、涡轮压力 `×0.01 bar`；应用第 5 页显示设置独立开关（持久化+`display.json`）、状态 `connected/bridge` 与初始化即轮询修复“未连接”、隐藏页不更新二维码；`docs/v0.10.0-fixes.md` | 实车确认热点恢复、自动蓝牙出声、顶部图标排版、媒体/BC 新视觉与刷新、涡轮压力、应用显示开关/状态显示 |
 
 ## 主线 A：仪表盘展示
 
@@ -53,11 +54,11 @@
 python tools/run-checks.py
 ```
 
-当前包含 78 个 Python 测试、8 个 Node 测试、JSON 校验与 JS 语法检查（以 `python tools/run-checks.py` 实际输出为准）。
+当前包含 82 个 Python 测试、8 个 Node 测试、JSON 校验与 JS 语法检查（以 `python tools/run-checks.py` 实际输出为准）。
 
 ## 当前限制与待确认
 
-1. **仪表盘展示待实车验证**：v0.9.4 已去掉顶部点分隔并把指南针改为文字方向+度数（`西北 293°`），v0.9.3 已按方案 C 实现极简玻璃封面/进度条；仍需实车确认 `panel 0x203` 兼容性、SOME/IP 权限/字段/单位、TASU 读取的 12V 电压/变速箱油温、海拔 `altitudeM` 与航向 `headingDeg`、自动蓝牙音频出声、歌词推送与字体/布局效果、方案 C 与顶部三段排版观感。仍有字段/数据缺失时显示 `--`。
+1. **仪表盘展示待实车验证**：v0.10.0 已改为顶部 xView 图标/海拔/方向、中央媒体两行居中歌词/光效进度条/无边框阴影封面、均衡条随播放状态、BC 字号/仪表/刷新/涡轮压力修正，并增加显示区域独立开关；仍需实车确认 `panel 0x203` 兼容性、SOME/IP 权限/字段/单位、TASU 读取、海拔/航向、热点恢复、自动蓝牙音频出声、显示开关恢复原厂与字体/布局观感。仍有字段/数据缺失时显示 `--`。
 2. **HUD 方案待定**：HUD 可用渲染通道、导航展示内容与布局均需后续确认，确认前不预设最终方案。
 3. **WLAN Direct / P2P 已暂停调试**：代码保留，默认使用手机热点；不作为当前主线。
 4. **应用界面与手机调试 API/Web 页面（v0.7.0/v0.8.0，待实车验证）**：四页中文界面、Wi-Fi 控制转发、手动连接/暂停自动连接、系统输入键盘、二维码显示、调试 Web 页面/数据包、nft 入站规则与 BC 按键切页均需实车验证；调试 API/Web 页面首版无 Token，仅绑定手机热点 IP，使用后请关闭。详见 [v0.7.0-app-ui.md](v0.7.0-app-ui.md)、[v0.8.0-bc-web.md](v0.8.0-bc-web.md)。

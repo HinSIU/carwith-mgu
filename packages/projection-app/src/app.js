@@ -55,23 +55,25 @@ const HIDE_SETTLE_MS = 700;
 const PRESS_DEDUPE_MS = 400;
 const NOTE_MS = 6000;
 const STATUS_TIMEOUT_MS = 2500;
-const COMMAND_TIMEOUT_MS = 8000;
+const COMMAND_TIMEOUT_MS = 10000;
 const AUTO_SCAN_GAP_MS = 6000;
 const ROW_KEY = 2;
 
-const STATE_KEYS = ['main', 'wifi', 'forget', 'debug'];
+const STATE_KEYS = ['main', 'wifi', 'forget', 'debug', 'display'];
 const STATE_NAMES = {
     main: 'ST_CarWith_Main',
     wifi: 'ST_CarWith_Wifi',
     forget: 'ST_CarWith_Forget',
     debug: 'ST_CarWith_Debug',
+    display: 'ST_CarWith_Display',
 };
 const COMPONENT_NAMES = [
-    'homeStatus', 'homeSub', 'homePrimary', 'homeWifi', 'homeDebug', 'homeNote',
+    'homeStatus', 'homeSub', 'homePrimary', 'homeWifi', 'homeDebug', 'homeNote', 'homeDisplay',
     'wifiStatus', 'wifiNote', 'wifiPower', 'wifi5', 'wifiScan', 'wifiListHeader', 'wifiList', 'wifiEmpty', 'wifiForget',
     'forgetStatus', 'forgetNote', 'forgetList', 'forgetEmpty',
     'debugStatus', 'debugSub', 'debugNote', 'debugToggle', 'debugPort', 'debugAddress', 'debugQr',
     'debugApiHeader', 'debugApiStatus', 'debugApiDebug', 'debugApiLogs', 'debugHint',
+    'displayStatus', 'displayNote', 'displayMedia', 'displayTop', 'displayBc', 'displayHint',
 ];
 const QR_MAX_PX = 240;
 
@@ -154,7 +156,7 @@ class CarWithApplication extends OnlineApp {
         this._pollBusy = false;
         this._status = null;
         this._connected = false;
-        this._notes = { main: '', wifi: '', forget: '', debug: '' };
+        this._notes = { main: '', wifi: '', forget: '', debug: '', display: '' };
         this._noteTimers = {};
         this._lastAutoScan = 0;
         this._entryUuid = null;
@@ -249,6 +251,11 @@ class CarWithApplication extends OnlineApp {
         this._initialized = true;
         this._pendingOpen = null;
         if (foreground) this._setVisible(true);
+        // Poll once at startup even if the HMI has not delivered a state
+        // visible event yet (entryPointExecute/HMI timing differs by unit), so
+        // the app never stays stuck on the initial "not connected" labels.
+        this._startPolling();
+        this._pollOnce();
         if (target) await this.openPanel(target);
     }
 
@@ -342,6 +349,8 @@ class CarWithApplication extends OnlineApp {
             this._hideTimer = null;
             if (this._visibleStates.size === 0) {
                 this._stopPolling();
+                // Release any QR picture/resource when all app pages hide.
+                if (this._qr.key) this._showQr('');
                 if (this._initialized) this._setVisible(false);
             }
         }, HIDE_SETTLE_MS);
@@ -395,6 +404,8 @@ class CarWithApplication extends OnlineApp {
             return;
         }
         this._setVisible(true);
+        this._startPolling();
+        this._pollOnce();
         let lastError = null;
         // Right after a tap the HMI can still refuse the state with
         // INVALID_UUID/INVALID_COMPONENTID; retry instead of needing a 2nd tap.
@@ -425,6 +436,22 @@ class CarWithApplication extends OnlineApp {
         });
         this._bind('homeWifi', () => this._openState('wifi'));
         this._bind('homeDebug', () => this._openState('debug'));
+        this._bind('homeDisplay', () => this._openState('display'));
+        this._bind('displayMedia', () => {
+            const view = model.displayView(this._status, '');
+            this._command('display-set', { key: 'media', on: !view.media.on }, 'display',
+                view.media.on ? '中央媒体区已关闭，恢复原厂显示' : '中央媒体区已开启');
+        });
+        this._bind('displayTop', () => {
+            const view = model.displayView(this._status, '');
+            this._command('display-set', { key: 'top', on: !view.top.on }, 'display',
+                view.top.on ? '顶部 xView 已关闭，恢复原厂显示' : '顶部 xView 已开启');
+        });
+        this._bind('displayBc', () => {
+            const view = model.displayView(this._status, '');
+            this._command('display-set', { key: 'bc', on: !view.bc.on }, 'display',
+                view.bc.on ? 'BC 功能卡已关闭，恢复原厂显示' : 'BC 功能卡已开启');
+        });
         this._bind('wifiPower', () => {
             const w = this._wifi();
             if (!w || !w.available) {
@@ -513,7 +540,9 @@ class CarWithApplication extends OnlineApp {
 
     _command(cmd, extra, page, okNote) {
         const req = Object.assign({ cmd: cmd }, extra || {});
-        return uiRequest(req, cmd === 'wifi-connect' ? COMMAND_TIMEOUT_MS : 4000).then((response) => {
+        const timeout = /^wifi-/.test(cmd) || cmd === 'debug-enable' || cmd === 'debug-port'
+            ? COMMAND_TIMEOUT_MS : 5000;
+        return uiRequest(req, timeout).then((response) => {
             if (response && response.status) {
                 this._status = response.status;
                 this._connected = true;
@@ -803,6 +832,7 @@ class CarWithApplication extends OnlineApp {
         this._pair('homePrimary', home.primary.left, home.primary.right);
         this._pair('homeWifi', 'Wi-Fi 设置', home.wifiRight);
         this._pair('homeDebug', '手机调试', home.debugRight);
+        this._pair('homeDisplay', '显示设置', home.displayRight || model.displayLabel(this._status && this._status.display) + ' ›');
         this._text('homeNote', serviceDown && !this._status ? '服务暂不可用，请稍后重试' : home.note);
 
         const wifi = model.wifiView(this._status, this._notes.wifi);
@@ -832,7 +862,16 @@ class CarWithApplication extends OnlineApp {
         this._pair('debugToggle', debug.toggle.left, debug.toggle.right);
         this._pair('debugPort', debug.port.left, debug.port.right);
         this._pair('debugAddress', debug.address.left, debug.address.right);
-        this._showQr(debug.qrText);
+        if (this._visibleStates.has('debug')) this._showQr(debug.qrText);
+        else if (this._qr.key) this._showQr('');
+
+        const display = model.displayView(this._status, this._notes.display);
+        this._text('displayStatus', serviceDown && !this._status ? '显示设置不可用' : display.status);
+        this._text('displayNote', noteText('display', display.note));
+        this._pair('displayMedia', display.media.left, display.media.right);
+        this._pair('displayTop', display.top.left, display.top.right);
+        this._pair('displayBc', display.bc.left, display.bc.right);
+        this._text('displayHint', '可分别关闭中央媒体区、顶部 xView 或 BC 功能卡，关闭后恢复原厂对应区域');
     }
 }
 
