@@ -13,6 +13,8 @@ from pathlib import Path
 import re
 import signal
 import socket
+import socketserver
+import stat
 import subprocess
 import sys
 import tempfile
@@ -47,6 +49,7 @@ NOISY_CAPTURE_SERVICES = (0x10035, 0x10036)
 DEFAULT_CONFIG_DIR = Path("/var/opt/carwith")
 DEFAULT_RUNTIME_DIR = Path("/run/carwith")
 TRANSPORT_UID = 61010
+MANUAL_SEARCH_MS = 15000
 MAX_CAPTURE_BYTES = 2 * 1024 * 1024 - 1024
 
 
@@ -321,6 +324,12 @@ class TransportDaemon:
         self.pending_direct = None
         self.direct_attempt = 0
         self.direct_retry_at = self.clock() + DIRECT_INITIAL_DELAY_MS
+        # UI manual control: disconnect pauses automatic connection until a
+        # manual connect (or restart); connect searches for MANUAL_SEARCH_MS.
+        self.manual_hold = False
+        self.manual_search_until = 0
+        self.last_action = ""
+        self._pending_disconnect = False
 
     def _write_media_state(self, state, cover_bytes=None):
         try:
@@ -367,10 +376,16 @@ class TransportDaemon:
             active = self.active
             with self.direct_lock:
                 direct = dict(self.direct_state)
+            manual_hold = self.manual_hold
+            manual_searching = bool(self.manual_search_until and active is None)
+            last_action = self.last_action
             data = {
                 "version": 1,
                 "state": state or ("running" if active else "idle"),
                 "message": message,
+                "manualHold": manual_hold,
+                "manualSearching": manual_searching,
+                "lastAction": last_action,
                 "source": active.get("source") if active else None,
                 "transport": active.get("transport") if active else None,
                 "session": active["session"] if active else None,
@@ -691,6 +706,8 @@ class TransportDaemon:
         with self.lock:
             self.active = active
             self.last_error = None
+            self.manual_search_until = 0
+            self.last_action = "connecting"
         if source == "direct":
             self._set_direct_state("connected", phone=candidate.get("bluetoothAddress"))
         self._write_media_inactive()
@@ -877,12 +894,79 @@ class TransportDaemon:
             if self.active is active:
                 self.active = None
             self.retry_at = self.clock() + 5000
+            if not self.manual_hold:
+                self.last_action = "session_ended"
         self._write_media_inactive()
         if active.get("source") == "direct":
             with self.direct_lock:
                 self.direct_retry_at = self.clock() + DIRECT_RETRY_MS
             self._set_direct_state("idle")
         self._write_status(state="idle", message="session ended")
+
+    def control_connect(self):
+        with self.lock:
+            self.manual_hold = False
+            self._pending_disconnect = False
+            active = self.active
+            if active is None:
+                self.manual_search_until = self.clock() + MANUAL_SEARCH_MS
+                self.retry_at = 0
+                self.last_error = None
+                self.last_action = "connect_requested"
+            else:
+                self.manual_search_until = 0
+                self.last_action = "connected"
+        if active is None:
+            self._write_status(state="searching", message="waiting for phone")
+            return {"ok": True, "message": "正在查找手机"}
+        self._write_status()
+        return {"ok": True, "message": "CarWith 已连接"}
+
+    def control_disconnect(self):
+        with self.lock:
+            self._pending_disconnect = True
+        return {"ok": True, "message": "正在断开"}
+
+    def _apply_manual_control(self, now):
+        """Apply pending UI disconnect and expire a manual connect search."""
+        terminate = None
+        status_state = None
+        status_message = None
+        pending = False
+        with self.lock:
+            pending = self._pending_disconnect
+            self._pending_disconnect = False
+            active = self.active
+            if pending:
+                self.manual_hold = True
+                self.manual_search_until = 0
+                self.last_action = "disconnected"
+                if active is not None:
+                    terminate = active
+                status_state = "idle"
+                status_message = "disconnected by user"
+            elif self.manual_search_until and active is None and now >= self.manual_search_until:
+                self.manual_search_until = 0
+                self.last_action = "no_phone"
+                self.last_error = "NO_PHONE_FOUND"
+                status_state = "idle"
+                status_message = "no phone found"
+            elif active is not None and self.manual_search_until:
+                self.manual_search_until = 0
+            if active is not None and status_state is not None:
+                # The worker's reader thread will write the final idle state.
+                status_state = None
+                status_message = None
+        if pending:
+            self._cancel_direct("manual disconnect")
+            if terminate is not None:
+                try:
+                    terminate["process"].terminate()
+                except (OSError, ProcessLookupError):
+                    pass
+        if status_state is not None:
+            self._write_status(state=status_state, message=status_message)
+        return pending
 
     def run(self):
         self.runtime_dir.mkdir(parents=True, exist_ok=True)
@@ -909,11 +993,13 @@ class TransportDaemon:
         try:
             while not self.stop_event.is_set():
                 now = self.clock()
+                self._apply_manual_control(now)
                 self._prune_sightings(now)
                 with self.lock:
                     active = self.active
                     retry_at = self.retry_at
-                if active is None:
+                    manual_hold = self.manual_hold
+                if active is None and not manual_hold:
                     pending = self._take_pending_direct()
                     if pending is not None:
                         self._start_session(pending)
@@ -926,7 +1012,7 @@ class TransportDaemon:
                             self._start_session(candidate)
                     with self.lock:
                         active = self.active
-                    if active is None and not self.stop_event.is_set():
+                    if active is None and not self.stop_event.is_set() and not manual_hold:
                         self._maybe_start_direct(now)
                 self.stop_event.wait(0.2)
         finally:
@@ -970,6 +1056,82 @@ class TransportDaemon:
 MAC_LOCK = threading.Lock()
 
 
+def start_control_socket(daemon, socket_path):
+    """Serve UI manual connect/disconnect commands on runtime_dir/transport.sock."""
+    socket_path = Path(socket_path)
+    socket_path.parent.mkdir(parents=True, exist_ok=True)
+    if socket_path.exists() or socket_path.is_symlink():
+        info = socket_path.lstat()
+        if not stat.S_ISSOCK(info.st_mode):
+            raise OSError("transport control socket path is not a socket: " + str(socket_path))
+        socket_path.unlink()
+
+    class Handler(socketserver.StreamRequestHandler):
+        def handle(self):
+            raw = self.rfile.readline(4096)
+            if not raw:
+                return
+            try:
+                request = json.loads(raw.decode("utf-8"))
+                if not isinstance(request, dict):
+                    raise ValueError("not an object")
+            except (ValueError, UnicodeDecodeError):
+                response = {"ok": False, "error": "REQUEST_INVALID"}
+            else:
+                command = request.get("cmd")
+                if command == "connect":
+                    response = self.server.daemon.control_connect()
+                elif command in ("disconnect", "cancel"):
+                    response = self.server.daemon.control_disconnect()
+                elif command == "status":
+                    with self.server.daemon.lock:
+                        response = {
+                            "ok": True,
+                            "manualHold": self.server.daemon.manual_hold,
+                            "manualSearching": bool(self.server.daemon.manual_search_until and self.server.daemon.active is None),
+                            "lastAction": self.server.daemon.last_action,
+                        }
+                else:
+                    response = {"ok": False, "error": "REQUEST_INVALID"}
+            try:
+                self.wfile.write((json.dumps(response, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8"))
+                self.wfile.flush()
+            except OSError:
+                pass
+
+    class Server(socketserver.ThreadingUnixStreamServer):
+        allow_reuse_address = True
+        daemon_threads = True
+
+    server = Server(str(socket_path), Handler)
+    server.daemon = daemon
+    try:
+        os.chmod(str(socket_path), 0o660)
+    except OSError:
+        pass
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.2},
+                              name="carwith-transport-control", daemon=True)
+    thread.start()
+    server.control_thread = thread
+    return server
+
+
+def stop_control_socket(server, socket_path):
+    if server is not None:
+        try:
+            server.shutdown()
+        except Exception:
+            pass
+        try:
+            server.server_close()
+        except Exception:
+            pass
+    try:
+        Path(socket_path).unlink()
+    except OSError:
+        pass
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_DIR / "config.json")
@@ -997,6 +1159,7 @@ def main(argv=None):
         if not args.local:
             log("--probe requires --local")
             return 2
+        # (probe mode does not start the UI control socket)
         resolved = find_local_for_peer(
             [{"interface": args.interface, "address": args.local, "prefixlen": 24,
               "interfaceObject": ipaddress.IPv4Interface(args.local + "/24")}],
@@ -1014,7 +1177,17 @@ def main(argv=None):
         except KeyboardInterrupt:
             pass
         return 0
-    return daemon.run()
+    control_path = args.runtime_dir / "transport.sock"
+    control_server = None
+    try:
+        control_server = start_control_socket(daemon, control_path)
+        log("manual control socket " + str(control_path))
+    except OSError as exc:
+        log("manual control socket failed: " + str(exc))
+    try:
+        return daemon.run()
+    finally:
+        stop_control_socket(control_server, control_path)
 
 
 if __name__ == "__main__":

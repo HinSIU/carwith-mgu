@@ -2,6 +2,21 @@
 
 本项目每次发布新版本都必须更新本文件和 GitHub Release 说明，写清改动内容、适用范围和已知限制。
 
+## 0.7.0 · MGU 应用界面、Wi-Fi 设置、手动连接与手机调试 API
+
+- 重写 `carwith_projection`（CarWith Bridge）应用界面：基于 ID7 RHMI 原生控件的四页中文界面（CarWith 连接 / Wi-Fi 设置 / 忘记已保存网络 / 手机调试），无自绘、无动画、无图片资源；仅页面可见时每 1 秒轮询状态，页面隐藏即停止。
+- 主页支持手动连接、取消连接、断开 CarWith；手动断开后暂停自动连接，重新点击连接或重启后恢复；`transportd` 新增 `/run/carwith/transport.sock` 手动控制接口与 `manualHold`/`manualSearching`/`lastAction` 状态字段。
+- Wi-Fi 设置支持 Wi-Fi 开关、允许 5 GHz、扫描网络、连接已保存/开放网络、加密网络使用 ID7 系统输入键盘输入密码；新增“忘记已保存网络”子页，可移除保存配置并显示结果。
+- 新增 `carwith-ui.service`（root 辅助服务，`/run/carwith-ui.sock`）：向应用提供白名单控制与聚合状态，转发 Wi-Fi 请求到 `mgu-uplink` 的 `/run/mgu-uplink/ctl.sock`，并管理手动连接与调试接口。
+- 新增只读手机调试 HTTP API：默认关闭、仅绑定车机当前手机热点 IP、重启后自动关闭；默认端口 `8787`，可在界面修改（`1024–65535`）；端口被占用时接口不启用并提示更换端口；同一手机热点下的电脑可直接访问，无需 adb。
+  - `GET /api/status`：服务、连接与热点状态；
+  - `GET /api/debug`：`status`/`transport`/`nav`/`media`/`weather`/`vehicle` 等只读汇总；
+  - `GET /api/logs?lines=100`：最近 `carwith-*` 服务日志（上限 300 行）。
+- 诊断收集加入 `carwith-ui` 服务状态与日志；新增应用 UI 状态模型、运行时模拟、UI 服务/调试 API、手动连接状态机与应用界面构造测试。
+- 新增 `docs/v0.7.0-app-ui.md` 与确认后的 `docs/app-ui-design.md`；U盘离线包：`carwith-mgu-usb-0.7.0.zip`。
+- 调试接口监听期间在 `inet mgu_uplink` 的 input 链幂等维护一条 `carwith-debug` 入站放行规则（仅当前热点接口/IP/调试端口）；mgu-uplink 重建 nft 表后自动补回，关闭/断开/停止时删除，不放行其它端口。
+- 已知限制：应用界面、Wi-Fi 控制、`mgu-uplink` 转发、nft 入站规则、系统输入键盘、SOME/IP 与调试 API 需实车验证；调试 API 首版无访问 Token，仅在需要时开启；不恢复 WLAN Direct。
+
 ## 0.6.0 · 沉浸式媒体展示、日期/天气与多功能 BC 卡片
 
 - 重做仪表盘中央媒体展示：歌曲封面放大模糊作为背景，沿两侧大括号轮廓和上下边缘羽化；封面侧置、标题/歌手/专辑在右、两行歌词（第一行当前、第二行下一句）、底部进度条；新增动态均衡条、封面脉冲光环/旋转虚线环、进度圆点等小图层动效。

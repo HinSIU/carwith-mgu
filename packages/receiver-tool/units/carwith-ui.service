@@ -1,0 +1,17 @@
+[Unit]
+Description=CarWith UI control bridge and phone debug API
+After=local-fs.target carwith-transport.service
+Wants=local-fs.target
+
+[Service]
+Type=simple
+RuntimeDirectory=carwith
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+ExecStart=/var/opt/mgu-python/current/bin/python3 /var/opt/carwith-receiver/current/payload/ui/ui_service.py --runtime-dir /run/carwith --config-dir /var/opt/carwith --socket /run/carwith-ui.sock
+Restart=always
+RestartSec=5
+SyslogIdentifier=carwith-ui
+
+[Install]
+WantedBy=multi-user.target

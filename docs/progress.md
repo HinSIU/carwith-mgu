@@ -2,7 +2,7 @@
 
 更新时间：2026-12-28
 
-当前发布版本：`v0.6.0`
+当前发布版本：`v0.7.0`
 
 完整路线、里程碑与验收原则见 [project-plan.md](project-plan.md)。v0.6.0 后产品主线只保留两块：**仪表盘展示（中央屏 + BC 多功能卡）** 和 **HUD 展示（导航相关数据，内容/布局待定）**。
 
@@ -15,7 +15,8 @@
 | WP2 netd 与网络模式 | 进行中 | 配置、状态机、会话 nft 规则、发现解析、本地控制核心；手机热点上行模式已实车验证；默认 `phone_hotspot` | WLAN Direct 继续暂停；车机热点模式未作为主要验证模式 |
 | WP3 transport 与中控投屏 | 进行中（手机热点已实车验证） | 自动发现、CarLife 7 通道握手、UID 61010 降权、视音频/触控/按键转发、原厂 CarLife 显示桥接、首帧/视频流看门狗、`MediaTracker` 媒体与歌词解析、`NavState` 导航输出 | 更多媒体/歌词来源兼容；按仪表盘实车结果修正 |
 | WP3 音频路由 | 完成 | `carwith-mediasource.service` 自动切换到蓝牙媒体源，实车验证自动出声 | 多手机/多音源场景细化 |
-| WP5 应用与 MGU Store 打包 | 进行中 | 接收器工具/最小 OAP 应用打包、GitHub Actions Release 与 catalog、U盘离线安装、诊断收集（含 weather/vehicle） | 应用界面设计待确认：[app-ui-design.md](app-ui-design.md)（Wi-Fi 设置、CarWith 手动连接/断开、手机调试 API）；确认后实现 |
+| WP5 应用与 MGU Store 打包 | 进行中 | 接收器工具/OAP 应用打包、GitHub Actions Release 与 catalog、U盘离线安装、诊断收集（含 weather/vehicle/ui） | 应用实车验证后按反馈修正；应用连接控制/导航调试等支撑界面按需完善 |
+| WP5 应用界面与手机调试 | v0.7.0 已实现，待实车验证 | 四页中文原生 RHMI 界面（CarWith 连接 / Wi-Fi 设置 / 忘记已保存网络 / 手机调试）；手动连接/取消/断开并暂停自动连接；Wi-Fi 开关/5GHz/扫描/系统密码键盘/忘记网络；只读调试 HTTP API（默认关闭、仅绑定手机热点 IP、默认 8787、端口可改 1024–65535、占用提示）；新增 `carwith-ui.service` 与 `transportd` 手动控制 socket | 实车验证 `mgu-uplink` 控制转发、应用 UID 访问 `/run/carwith-ui.sock`、系统 Speller、热点 IP/调试 API 连通性；按实车结果修正 |
 
 ## 主线 A：仪表盘展示
 
@@ -43,13 +44,13 @@
 python tools/run-checks.py
 ```
 
-当前包含 61 个 Python 测试、5 个 Node 测试、JSON 校验与 JS 语法检查。
+当前包含 79 个 Python 测试、7 个 Node 测试、JSON 校验与 JS 语法检查（以 `python tools/run-checks.py` 实际输出为准）。
 
 ## 当前限制与待确认
 
 1. **仪表盘展示待实车验证**：v0.6.0 的中央屏、顶部日期/天气、BC 两页与车辆数据桥均为首次实现；需实车确认 `panel 0x203` 兼容性、SOME/IP 权限/字段/单位、天气联网、歌词推送与字体/布局效果。瞬时油耗与 12V 电压暂无可靠来源，缺失显示 `--`。
 2. **HUD 方案待定**：HUD 可用渲染通道、导航展示内容与布局均需后续确认，确认前不预设最终方案。
 3. **WLAN Direct / P2P 已暂停调试**：代码保留，默认使用手机热点；不作为当前主线。
-4. **应用界面**：`carwith_projection` 目前是 Store 安装与状态占位页面，连接控制/调试界面属支撑项。
+4. **应用界面与手机调试 API（v0.7.0，待实车验证）**：四页中文界面、Wi-Fi 控制转发、手动连接/暂停自动连接、系统输入键盘与只读调试 API 需实车验证；调试 API 首版无 Token，仅绑定手机热点 IP，使用后请关闭。详见 [v0.7.0-app-ui.md](v0.7.0-app-ui.md)。
 5. **固件限制**：仅允许 `P18_23w44.2-1-3`，固件文件指纹不匹配时拒绝安装。
 6. **发布规则**：每次新版本必须同步更新 `CHANGELOG.md` 和 GitHub Release 说明。

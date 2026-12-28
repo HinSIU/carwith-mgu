@@ -1,0 +1,462 @@
+import json
+import os
+from pathlib import Path
+import socket
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "packages" / "receiver-tool" / "payload"))
+
+from ui.ui_service import (  # noqa: E402
+    DebugApi,
+    NftFirewall,
+    TransportControl,
+    UiService,
+    UplinkClient,
+    translate_uplink_error,
+)
+
+
+class FakeFirewall:
+    def __init__(self):
+        self.calls = []
+
+    def ensure(self, ifname, ip, port):
+        self.calls.append(("ensure", ifname, ip, port))
+        return "active"
+
+    def clear(self):
+        self.calls.append(("clear",))
+        return ""
+
+
+def free_port():
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    return port
+
+
+class FakeUplink:
+    def __init__(self, ip=None, iface=None):
+        self.ip = ip
+        self.iface = iface
+        self.calls = []
+        self.next = {}
+
+    def current_ip(self):
+        return self.ip
+
+    def current_interface(self):
+        return self.iface
+
+    def snapshot(self):
+        return {
+            "available": True,
+            "state": "online" if self.ip else "searching",
+            "online": bool(self.ip),
+            "ip": self.ip,
+            "wifi": {"available": True, "enabled": True, "link": "online" if self.ip else "idle"},
+        }
+
+    def request(self, payload):
+        self.calls.append(dict(payload))
+        return dict(self.next.get(payload.get("op"), {"ok": True}))
+
+
+class FakeTransport:
+    def __init__(self):
+        self.calls = []
+
+    def snapshot(self):
+        return {"available": True, "state": "idle", "active": False, "manualHold": False}
+
+    def request(self, command):
+        self.calls.append(command)
+        return {"ok": True, "message": "ok"}
+
+
+class FakeDebug:
+    def __init__(self):
+        self.calls = []
+        self.state = {"requested": False, "listening": False, "port": 8787, "ip": "", "url": "", "error": ""}
+
+    def snapshot(self):
+        return dict(self.state)
+
+    def enable(self, on, port=None):
+        self.calls.append(("enable", on, port))
+        self.state.update(requested=bool(on), listening=bool(on), error="",
+                          ip="172.20.10.2" if on else "", url="http://172.20.10.2:8787" if on else "")
+        return {"ok": True, "debug": self.snapshot()}
+
+    def set_port(self, port):
+        self.calls.append(("port", port))
+        self.state["port"] = port
+        return {"ok": True, "debug": self.snapshot()}
+
+
+class UplinkTranslationTests(unittest.TestCase):
+    def test_translate_common_uplink_errors_to_chinese(self):
+        self.assertIn("密码错误", translate_uplink_error("could not join x (wrong password)"))
+        self.assertIn("未找到", translate_uplink_error("not found"))
+        self.assertIn("超时", translate_uplink_error("timed out"))
+        self.assertIn("未保存", translate_uplink_error("x is not saved"))
+        self.assertIn("Wi-Fi 不可用", translate_uplink_error("wifi unavailable"))
+        self.assertIn("密码格式", translate_uplink_error("network name: 1 to 32 bytes"))
+        self.assertEqual(translate_uplink_error("something strange"), "操作失败，请稍后重试")
+
+    def _serve_ctl(self, tmp, handler):
+        if not hasattr(socket, "AF_UNIX"):
+            self.skipTest("AF_UNIX unavailable")
+        path = Path(tmp) / "ctl.sock"
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(str(path))
+        server.listen(4)
+        server.settimeout(3)
+        seen = []
+        stop = threading.Event()
+
+        def loop():
+            while not stop.is_set():
+                try:
+                    conn, _ = server.accept()
+                except socket.timeout:
+                    continue
+                except OSError:
+                    break
+                with conn:
+                    raw = conn.recv(4096).split(b"\n", 1)[0]
+                    request = json.loads(raw.decode("utf-8"))
+                    seen.append(request)
+                    conn.sendall((json.dumps(handler(request)) + "\n").encode("utf-8"))
+
+        thread = threading.Thread(target=loop, daemon=True)
+        thread.start()
+        return path, seen, stop, server, thread
+
+    def test_uplink_client_snapshot_and_request_relay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            status = tmp / "status.json"
+            lease = tmp / "lease.json"
+            status.write_text(json.dumps({
+                "state": "online", "device": {"kind": "wifi", "name": "PhoneAP"},
+                "wifi": {
+                    "enabled": True, "link": "online", "ssid": "PhoneAP", "ip": "172.20.10.2",
+                    "signal": -45, "scanning": False, "allow5ghz": False, "error": None,
+                    "networks": [
+                        {"ssid": "PhoneAP", "signal": -40, "secure": True, "saved": True, "current": True},
+                        {"ssid": "Coffee", "signal": -70, "secure": True, "saved": False, "current": False},
+                    ],
+                    "saved": ["PhoneAP", "OldNet"],
+                },
+            }), encoding="utf-8")
+            lease.write_text(json.dumps({"ip": "172.20.10.2", "interface": "wlan1"}), encoding="utf-8")
+
+            def handler(req):
+                if req["op"] == "wifi-connect" and req.get("psk") == "badpass1":
+                    return {"ok": False, "error": "could not join Coffee (wrong password)"}
+                return {"ok": True}
+
+            ctl, seen, stop, server, thread = self._serve_ctl(tmp, handler)
+            try:
+                client = UplinkClient(ctl, status, lease)
+                snap = client.snapshot()
+                self.assertEqual(client.current_ip(), "172.20.10.2")
+                self.assertTrue(snap["online"])
+                self.assertEqual(snap["wifi"]["ssid"], "PhoneAP")
+                self.assertEqual(len(snap["wifi"]["networks"]), 2)
+                self.assertEqual(snap["wifi"]["saved"], ["PhoneAP", "OldNet"])
+                self.assertTrue(snap["wifi"]["networks"][0]["current"])
+                self.assertFalse(snap["wifi"]["allow5ghz"])
+                self.assertTrue(client.request({"op": "wifi-connect", "ssid": "Coffee", "psk": "goodpass1"})["ok"])
+                refused = client.request({"op": "wifi-connect", "ssid": "Coffee", "psk": "badpass1"})
+                self.assertFalse(refused["ok"])
+                self.assertIn("密码错误", refused["error"])
+                self.assertNotIn("badpass1", json.dumps(refused, ensure_ascii=False))
+                self.assertEqual(seen[0]["op"], "wifi-connect")
+                self.assertEqual(seen[0]["psk"], "goodpass1")
+                lease.unlink()
+                self.assertIsNone(client.current_ip())
+            finally:
+                stop.set()
+                server.close()
+                thread.join(timeout=2)
+
+    def test_transport_control_request(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            ctl, seen, stop, server, thread = self._serve_ctl(
+                tmp, lambda req: {"ok": True, "message": "done:" + req.get("cmd", "")})
+            try:
+                status = tmp / "transport.json"
+                status.write_text(json.dumps({
+                    "state": "running", "session": "abc", "peer": "172.20.10.9",
+                    "phoneName": "Xiaomi", "manualHold": False, "manualSearching": False,
+                    "lastAction": "connecting", "videoFrames": 3,
+                }), encoding="utf-8")
+                control = TransportControl(ctl, status)
+                snap = control.snapshot()
+                self.assertTrue(snap["active"])
+                self.assertEqual(snap["phoneName"], "Xiaomi")
+                self.assertEqual(snap["videoFrames"], 3)
+                self.assertTrue(control.request("connect")["ok"])
+                self.assertEqual(seen[0]["cmd"], "connect")
+            finally:
+                stop.set()
+                server.close()
+                thread.join(timeout=2)
+
+
+class UiServiceTests(unittest.TestCase):
+    def test_status_and_command_whitelist(self):
+        uplink = FakeUplink("172.20.10.2")
+        transport = FakeTransport()
+        debug = FakeDebug()
+        service = UiService(Path("/tmp/run-unused"), Path("/tmp/cfg-unused"), uplink=uplink,
+                            transport=transport, debug=debug, version="0.7.0")
+        status = service.handle({"cmd": "status"})
+        self.assertTrue(status["ok"])
+        self.assertEqual(status["status"]["version"], "0.7.0")
+        self.assertEqual(status["status"]["uplink"]["ip"], "172.20.10.2")
+
+        self.assertTrue(service.handle({"cmd": "wifi-enable", "on": True})["ok"])
+        self.assertEqual(uplink.calls[-1], {"op": "wifi-enable", "on": True})
+        service.handle({"cmd": "wifi-5ghz", "on": True})
+        self.assertEqual(uplink.calls[-1], {"op": "wifi-5ghz", "on": True})
+        service.handle({"cmd": "wifi-scan"})
+        self.assertEqual(uplink.calls[-1], {"op": "wifi-scan"})
+        service.handle({"cmd": "wifi-connect", "ssid": "PhoneAP", "psk": "goodpass1"})
+        self.assertEqual(uplink.calls[-1], {"op": "wifi-connect", "ssid": "PhoneAP", "psk": "goodpass1"})
+        service.handle({"cmd": "wifi-connect", "ssid": "OpenNet"})
+        self.assertEqual(uplink.calls[-1], {"op": "wifi-connect", "ssid": "OpenNet"})
+        service.handle({"cmd": "wifi-forget", "ssid": "OldNet"})
+        self.assertEqual(uplink.calls[-1], {"op": "wifi-forget", "ssid": "OldNet"})
+        bad_psk = service.handle({"cmd": "wifi-connect", "ssid": "PhoneAP", "psk": "x" * 200})
+        self.assertFalse(bad_psk["ok"])
+        self.assertIn("格式无效", bad_psk["error"])
+
+        self.assertTrue(service.handle({"cmd": "connect"})["ok"])
+        self.assertEqual(transport.calls[-1], "connect")
+        self.assertTrue(service.handle({"cmd": "disconnect"})["ok"])
+        self.assertEqual(transport.calls[-1], "disconnect")
+
+        res = service.handle({"cmd": "debug-enable", "on": True})
+        self.assertTrue(res["ok"])
+        self.assertEqual(debug.calls[-1], ("enable", True, None))
+        res = service.handle({"cmd": "debug-port", "port": 9000})
+        self.assertTrue(res["ok"])
+        self.assertEqual(debug.calls[-1], ("port", 9000))
+        res = service.handle({"cmd": "debug-port", "port": 80})
+        self.assertFalse(res["ok"])
+        self.assertIn("1024-65535", res["error"])
+        self.assertFalse(service.handle({"cmd": "unknown"})["ok"])
+        self.assertFalse(service.handle("not a dict")["ok"])
+
+
+class NftFirewallTests(unittest.TestCase):
+    class Runner:
+        def __init__(self):
+            self.missing = False
+            self.rules = {}
+            self.next_handle = 10
+            self.commands = []
+
+        def __call__(self, args):
+            self.commands.append(args)
+            if args[1:4] == ["-a", "list", "chain"]:
+                if self.missing:
+                    return 1, "", "Error: No such file or directory"
+                lines = ["table inet mgu_uplink {", "  chain input {"]
+                for handle, rule in sorted(self.rules.items()):
+                    lines.append("    " + rule + " # handle " + handle)
+                lines.append('    iifname "wlan1" counter drop # handle 999')
+                lines.append("  }")
+                lines.append("}")
+                return 0, "\n".join(lines) + "\n", ""
+            if args[1] == "delete":
+                handle = args[-1]
+                self.rules.pop(handle, None)
+                return 0, "", ""
+            if args[1] == "insert":
+                handle = str(self.next_handle)
+                self.next_handle += 1
+                # nft prints a normalized rule; join the arguments after 'input'
+                self.rules[handle] = " ".join(args[6:])
+                return 0, "", ""
+            return 1, "", "unexpected"
+
+    def test_ensure_idempotent_replaces_port_and_clears(self):
+        runner = self.Runner()
+        fw = NftFirewall(runner=runner)
+        self.assertEqual(fw.ensure("wlan1", "172.20.10.2", 8787), "active")
+        inserts = [c for c in runner.commands if c[1] == "insert"]
+        self.assertEqual(len(inserts), 1)
+        insert = inserts[0]
+        self.assertEqual(insert[:6], ["nft", "insert", "rule", "inet", "mgu_uplink", "input"])
+        self.assertIn('iifname', insert)
+        self.assertIn('"wlan1"', insert)
+        self.assertIn("172.20.10.2", insert)
+        self.assertIn("8787", insert)
+        self.assertIn('"carwith-debug"', insert)
+        self.assertEqual(fw.state, "active")
+        # Second ensure finds the rule and does not insert again.
+        self.assertEqual(fw.ensure("wlan1", "172.20.10.2", 8787), "active")
+        self.assertEqual(len([c for c in runner.commands if c[1] == "insert"]), 1)
+        self.assertEqual(len(runner.rules), 1)
+        # A new port replaces the old rule instead of stacking rules.
+        self.assertEqual(fw.ensure("wlan1", "172.20.10.2", 9000), "active")
+        self.assertEqual(len(runner.rules), 1)
+        self.assertIn("9000", list(runner.rules.values())[0])
+        # A rebuilt mgu-uplink table loses the rule; the next ensure restores it.
+        runner.rules.clear()
+        self.assertEqual(fw.ensure("wlan1", "172.20.10.2", 9000), "active")
+        self.assertEqual(len(runner.rules), 1)
+        fw.clear()
+        self.assertEqual(runner.rules, {})
+        self.assertEqual(fw.state, "")
+
+    def test_missing_table_and_bad_inputs(self):
+        runner = self.Runner()
+        runner.missing = True
+        fw = NftFirewall(runner=runner)
+        self.assertEqual(fw.ensure("wlan1", "172.20.10.2", 8787), "table-missing")
+        self.assertEqual(runner.rules, {})
+        self.assertEqual(fw.ensure("bad ifname", "172.20.10.2", 8787), "table-missing")
+        self.assertEqual(fw.ensure("wlan1", "not-an-ip", 8787), "table-missing")
+        fw.clear()
+
+
+class DebugApiTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.runtime = Path(self.tmp.name) / "run"
+        self.config = Path(self.tmp.name) / "cfg"
+        self.runtime.mkdir()
+        self.config.mkdir()
+        self.uplink = FakeUplink("127.0.0.1", "wlan1")
+        self.firewall = FakeFirewall()
+        self.status = lambda: {"version": "0.7.0", "uplink": self.uplink.snapshot()}
+        self.api = DebugApi(self.runtime, self.config, self.uplink, self.status,
+                            log_provider=lambda lines: ["line1-" + str(lines), "line2"],
+                            firewall=self.firewall)
+
+    def tearDown(self):
+        self.api.close()
+        self.tmp.cleanup()
+
+    def _get_json(self, port, path):
+        with urllib.request.urlopen("http://127.0.0.1:%d%s" % (port, path), timeout=3) as response:
+            return response.status, json.loads(response.read().decode("utf-8"))
+
+    def test_requires_hotspot_and_handles_port_in_use(self):
+        self.uplink.ip = None
+        res = self.api.enable(True)
+        self.assertFalse(res["ok"])
+        self.assertIn("请先连接手机热点", res["error"])
+        self.assertFalse(self.api.snapshot()["listening"])
+
+        self.uplink.ip = "127.0.0.1"
+        blocker = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        blocker.bind(("127.0.0.1", 0))
+        blocker.listen(1)
+        occupied = blocker.getsockname()[1]
+        try:
+            self.api.port = occupied
+            res = self.api.enable(True)
+            self.assertFalse(res["ok"])
+            if os.name != "nt":
+                self.assertIn("已被占用", res["error"])
+            self.assertIn("更换端口", res["error"])
+            snap = self.api.snapshot()
+            self.assertFalse(snap["listening"])
+            self.assertFalse(snap["requested"])
+            self.assertIn(str(occupied), snap["error"])
+        finally:
+            blocker.close()
+
+        self.api.port = 0
+        self.assertTrue(self.api.enable(True)["ok"])
+        snap = self.api.snapshot()
+        port = snap["port"]
+        self.assertGreater(port, 0)
+        self.assertTrue(snap["listening"])
+        self.assertEqual(snap["url"], "http://127.0.0.1:" + str(port))
+        self.assertEqual(self.api.enable(True)["ok"], True)
+        self.assertFalse(self.api.set_port(80)["ok"])
+        self.assertTrue(self.api.enable(False)["ok"])
+        self.assertFalse(self.api.snapshot()["listening"])
+
+    def test_http_endpoints_and_read_only(self):
+        (self.runtime / "nav.json").write_text(json.dumps({"active": True, "road": "测试路"}), encoding="utf-8")
+        (self.runtime / "transport.json").write_text(json.dumps({"state": "idle"}), encoding="utf-8")
+        self.api.port = 0
+        self.assertTrue(self.api.enable(True)["ok"])
+        port = self.api.snapshot()["port"]
+        code, status = self._get_json(port, "/api/status")
+        self.assertEqual(code, 200)
+        self.assertTrue(status["ok"])
+        self.assertEqual(status["version"], "0.7.0")
+
+        code, debug = self._get_json(port, "/api/debug")
+        self.assertEqual(code, 200)
+        self.assertEqual(debug["files"]["nav"]["road"], "测试路")
+        self.assertEqual(debug["files"]["weather"], None)
+        self.assertTrue(debug["debug"]["listening"])
+
+        code, logs = self._get_json(port, "/api/logs?lines=500")
+        self.assertEqual(code, 200)
+        self.assertEqual(logs["lines"], ["line1-300", "line2"])
+
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            self._get_json(port, "/api/unknown")
+        self.assertEqual(ctx.exception.code, 404)
+        self.assertIn("接口不存在", json.loads(ctx.exception.read().decode("utf-8"))["error"])
+
+        req = urllib.request.Request("http://127.0.0.1:%d/api/status" % port, data=b"{}", method="POST")
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(req, timeout=3)
+        self.assertEqual(ctx.exception.code, 405)
+        self.assertIn("只读", json.loads(ctx.exception.read().decode("utf-8"))["error"])
+
+    def test_hotspot_loss_stops_and_recovery_rebinds(self):
+        self.api.port = 0
+        self.assertTrue(self.api.enable(True)["ok"])
+        port = self.api.snapshot()["port"]
+        self.assertTrue(self.api.snapshot()["listening"])
+        self.uplink.ip = None
+        self.api.tick()
+        snap = self.api.snapshot()
+        self.assertFalse(snap["listening"])
+        self.assertTrue(snap["requested"])
+        self.assertEqual(snap["url"], "")
+        self.uplink.ip = "127.0.0.1"
+        self.api.tick()
+        snap = self.api.snapshot()
+        self.assertTrue(snap["listening"])
+        self.assertEqual(snap["ip"], "127.0.0.1")
+        self.assertTrue(snap["url"].endswith(":" + str(port)))
+
+    def test_logs_unavailable_returns_503(self):
+        api = DebugApi(self.runtime, self.config, self.uplink, self.status, log_provider=lambda lines: None)
+        api.port = 0
+        try:
+            self.assertTrue(api.enable(True)["ok"])
+            port = api.snapshot()["port"]
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                self._get_json(port, "/api/logs")
+            self.assertEqual(ctx.exception.code, 503)
+        finally:
+            api.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

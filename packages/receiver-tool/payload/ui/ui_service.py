@@ -1,0 +1,838 @@
+#!/usr/bin/env python3
+"""CarWith UI control bridge and phone-hotspot debug API.
+
+Runs as root (systemd) and exposes a small whitelisted NDJSON socket for the
+CarWith Bridge OAP app:
+  /run/carwith/ui.sock
+
+The service relays Wi-Fi requests to mgu-uplink's root-only control socket,
+controls transportd manual connect/disconnect, and optionally runs a read-only
+HTTP debug API bound only to the head unit's current phone-hotspot address.
+"""
+
+import argparse
+import errno
+import http.server
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import socket
+import socketserver
+import stat
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+
+DEFAULT_RUNTIME_DIR = "/run/carwith"
+DEFAULT_CONFIG_DIR = "/var/opt/carwith"
+DEFAULT_UPLINK_CTL = "/run/mgu-uplink/ctl.sock"
+DEFAULT_UPLINK_STATUS = "/run/mgu-uplink/status.json"
+DEFAULT_UPLINK_LEASE = "/run/mgu-uplink/lease.json"
+DEFAULT_UI_SOCKET = "ui.sock"
+DEFAULT_DEBUG_PORT = 8787
+MIN_DEBUG_PORT = 1024
+MAX_DEBUG_PORT = 65535
+MAX_REQUEST = 8192
+MAX_SSID = 64
+MAX_PSK = 128
+SERVICE_NAMES = ["carwith-netd", "carwith-navd", "carwith-transport",
+                 "carwith-mediasource", "carwith-cluster", "carwith-vehicle"]
+LOG_SERVICES = [name + ".service" for name in SERVICE_NAMES]
+
+
+def log(message):
+    print("carwith-ui: " + str(message), file=sys.stderr, flush=True)
+
+
+def read_json(path):
+    try:
+        data = Path(path).read_text(encoding="utf-8")
+        value = json.loads(data)
+        return value if isinstance(value, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def read_component_version():
+    try:
+        path = Path(__file__).resolve().parents[2] / "component.json"
+        return str(json.loads(path.read_text(encoding="utf-8")).get("version") or "")
+    except (OSError, ValueError):
+        return ""
+
+
+def int_or(value, default=None):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def is_true(value):
+    return value is True or value == 1 or value == "1"
+
+
+def clean_text(value, limit):
+    if value is None:
+        return ""
+    return str(value)[:limit]
+
+
+def translate_uplink_error(raw):
+    """Turn mgu-uplink English refusals into short Chinese UI messages."""
+    text = str(raw or "").lower()
+    if "wrong password" in text or "4-way" in text or "handshake" in text:
+        return "密码错误，请重新输入"
+    if "not found" in text:
+        return "未找到该网络"
+    if "timed out" in text or "timeout" in text:
+        return "连接超时，请重试"
+    if "not saved" in text:
+        return "该网络未保存"
+    if "association rejected" in text or "authentication rejected" in text:
+        return "连接被拒绝，请检查密码或路由器设置"
+    if "not ready" in text or "switched off" in text or "unavailable" in text:
+        return "Wi-Fi 不可用，请检查无线网络"
+    if "network name" in text or "passphrase" in text or "password" in text or "psk" in text:
+        return "网络名称或密码格式无效"
+    if "busy" in text:
+        return "网络正忙，请稍后重试"
+    if "not supported" in text or "unsupported" in text:
+        return "当前 Wi-Fi 不支持该操作"
+    return "操作失败，请稍后重试"
+
+
+def unix_request(socket_path, request, timeout=5.0, max_response=1024 * 1024):
+    """One JSON line out, one JSON line back over a Unix stream socket."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(timeout)
+        client.connect(str(socket_path))
+        payload = (json.dumps(request, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+        client.sendall(payload)
+        buffer = bytearray()
+        while b"\n" not in buffer and len(buffer) < max_response:
+            chunk = client.recv(65536)
+            if not chunk:
+                break
+            buffer.extend(chunk)
+    line = bytes(buffer).split(b"\n", 1)[0]
+    if not line:
+        raise ValueError("empty response")
+    value = json.loads(line.decode("utf-8"))
+    if not isinstance(value, dict):
+        raise ValueError("invalid response")
+    return value
+
+
+class UplinkClient:
+    def __init__(self, ctl_path, status_path, lease_path):
+        self.ctl_path = Path(ctl_path)
+        self.status_path = Path(status_path)
+        self.lease_path = Path(lease_path)
+
+    def current_ip(self):
+        status = read_json(self.status_path) or {}
+        lease = read_json(self.lease_path)
+        if status.get("state") == "online" and isinstance(lease, dict):
+            ip = clean_text(lease.get("ip"), 64).strip()
+            if ip:
+                return ip
+        return None
+
+    def current_interface(self):
+        status = read_json(self.status_path) or {}
+        lease = read_json(self.lease_path)
+        if status.get("state") == "online" and isinstance(lease, dict):
+            return clean_text(lease.get("interface"), 24).strip()
+        return ""
+
+    def snapshot(self):
+        status = read_json(self.status_path) or {}
+        lease = read_json(self.lease_path)
+        wifi = status.get("wifi") if isinstance(status.get("wifi"), dict) else {}
+        networks = []
+        seen = set()
+        raw_networks = wifi.get("networks") if isinstance(wifi.get("networks"), list) else []
+        for item in raw_networks:
+            if not isinstance(item, dict):
+                continue
+            ssid = clean_text(item.get("ssid"), MAX_SSID)
+            if not ssid or ssid in seen:
+                continue
+            seen.add(ssid)
+            networks.append({
+                "ssid": ssid,
+                "signal": int_or(item.get("signal")),
+                "secure": bool(item.get("secure")),
+                "saved": bool(item.get("saved")),
+                "current": bool(item.get("current")),
+            })
+            if len(networks) >= 20:
+                break
+        saved = []
+        for name in (wifi.get("saved") if isinstance(wifi.get("saved"), list) else []):
+            ssid = clean_text(name, MAX_SSID)
+            if ssid and ssid not in saved:
+                saved.append(ssid)
+        for item in networks:
+            if item["saved"] and item["ssid"] not in saved:
+                saved.append(item["ssid"])
+        online = status.get("state") == "online"
+        ip = self.current_ip() or (clean_text(wifi.get("ip"), 64) or None if online else None)
+        device = status.get("device") if isinstance(status.get("device"), dict) else {}
+        return {
+            "available": bool(status),
+            "state": clean_text(status.get("state"), 32) or "searching",
+            "online": online,
+            "kind": clean_text(device.get("kind"), 16),
+            "name": clean_text(device.get("name"), 120),
+            "ip": ip,
+            "lease": {
+                "ip": clean_text(lease.get("ip"), 64) if isinstance(lease, dict) else "",
+                "interface": clean_text(lease.get("interface"), 32) if isinstance(lease, dict) else "",
+            } if isinstance(lease, dict) else None,
+            "wifi": {
+                "available": bool(wifi),
+                "enabled": bool(wifi.get("enabled")),
+                "link": clean_text(wifi.get("link"), 24),
+                "ssid": clean_text(wifi.get("ssid"), MAX_SSID),
+                "ip": clean_text(wifi.get("ip"), 64),
+                "signal": int_or(wifi.get("signal")),
+                "scanning": bool(wifi.get("scanning")),
+                "allow5ghz": bool(wifi.get("allow5ghz")),
+                "error": translate_uplink_error(wifi.get("error")) if wifi.get("error") else "",
+                "networks": networks,
+                "saved": saved,
+            },
+        }
+
+    def request(self, payload):
+        try:
+            reply = unix_request(self.ctl_path, payload, timeout=8.0)
+        except (OSError, ValueError) as exc:
+            log("uplink request failed: " + str(exc))
+            return {"ok": False, "error": "Wi-Fi 服务暂不可用，请稍后重试"}
+        if reply.get("ok"):
+            return {"ok": True}
+        log("uplink refused " + str(payload.get("op")) + ": " + str(reply.get("error") or ""))
+        return {"ok": False, "error": translate_uplink_error(reply.get("error"))}
+
+
+class TransportControl:
+    def __init__(self, socket_path, status_path):
+        self.socket_path = Path(socket_path)
+        self.status_path = Path(status_path)
+
+    def snapshot(self):
+        status = read_json(self.status_path) or {}
+        state = clean_text(status.get("state"), 32) or "idle"
+        return {
+            "available": bool(status),
+            "state": state,
+            "message": clean_text(status.get("message"), 120),
+            "session": clean_text(status.get("session"), 40),
+            "active": bool(status.get("session")),
+            "peer": clean_text(status.get("peer"), 64),
+            "phoneName": clean_text(status.get("phoneName"), 120),
+            "source": clean_text(status.get("source"), 32),
+            "manualHold": bool(status.get("manualHold")),
+            "manualSearching": bool(status.get("manualSearching")),
+            "lastAction": clean_text(status.get("lastAction"), 32),
+            "lastError": clean_text(status.get("lastError"), 80),
+            "videoFrames": int_or(status.get("videoFrames"), 0) or 0,
+        }
+
+    def request(self, command):
+        try:
+            reply = unix_request(self.socket_path, {"cmd": command}, timeout=4.0)
+        except (OSError, ValueError) as exc:
+            log("transport control failed: " + str(exc))
+            return {"ok": False, "error": "连接服务暂不可用，请稍后重试"}
+        if reply.get("ok"):
+            return {"ok": True, "message": clean_text(reply.get("message"), 80)}
+        return {"ok": False, "error": clean_text(reply.get("error"), 80) or "操作失败，请稍后重试"}
+
+
+def default_logs_provider(lines):
+    command = ["journalctl"]
+    for service in LOG_SERVICES:
+        command.extend(["-u", service])
+    command.extend(["-n", str(lines), "--no-pager", "-o", "short-iso"])
+    try:
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                timeout=5, text=True, encoding="utf-8", errors="replace")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    return [line for line in result.stdout.splitlines() if line]
+
+
+class NftFirewall:
+    """Open only the debug port in mgu-uplink's inbound firewall.
+
+    mgu-uplink's ``inet mgu_uplink`` input chain drops every inbound packet on
+    the uplink interface except DHCP and the phone page (port 8470). The debug
+    API must therefore insert one accept rule for its own interface/IP/port.
+    mgu-uplink rebuilds its table on network changes, so ensure() is idempotent
+    and the monitor re-inserts the rule if it disappeared.
+    """
+
+    COMMENT = "carwith-debug"
+    TABLE = "mgu_uplink"
+
+    def __init__(self, nft="nft", runner=None):
+        self.nft = nft
+        self.runner = runner or self._default_run
+        self.state = ""
+        self.last_error = ""
+        self._warned = False
+
+    def _default_run(self, args):
+        try:
+            result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    timeout=3, text=True, encoding="utf-8", errors="replace")
+            return result.returncode, result.stdout, result.stderr
+        except (OSError, subprocess.SubprocessError) as exc:
+            return 127, "", str(exc)
+
+    def _run(self, args):
+        code, out, err = self.runner([self.nft] + args)
+        return code, out or "", err or ""
+
+    def _list_rules(self):
+        code, out, err = self._run(["-a", "list", "chain", "inet", self.TABLE, "input"])
+        if code != 0:
+            low = err.lower()
+            if "no such file" in low or "no such chain" in low or "not found" in low and "nft" in low:
+                return None, "table-missing", err
+            return None, "unavailable", err
+        marker = 'comment "' + self.COMMENT + '"'
+        rules = []
+        for line in out.splitlines():
+            if marker not in line:
+                continue
+            match = re.search(r"# handle (\d+)\s*$", line)
+            if match:
+                rules.append((match.group(1), line))
+        return rules, "ok", ""
+
+    def _delete(self, rules):
+        for handle, _line in rules:
+            self._run(["delete", "rule", "inet", self.TABLE, "input", "handle", handle])
+
+    def ensure(self, ifname, ip, port):
+        if not ifname or not ip or not port:
+            self.state = ""
+            return self.state
+        try:
+            if not re.match(r"^[A-Za-z0-9_.-]{1,15}$", str(ifname)):
+                raise ValueError("invalid interface")
+            if ipaddress.ip_address(str(ip)).version != 4:
+                raise ValueError("not an IPv4 address")
+            port = int(port)
+            if not (1024 <= port <= 65535):
+                raise ValueError("invalid port")
+        except (ValueError, TypeError) as exc:
+            self.last_error = str(exc)
+            return self.state
+        rules, state, err = self._list_rules()
+        if rules is None:
+            self.state = "unavailable" if state != "table-missing" else "table-missing"
+            self.last_error = err.strip()
+            if state == "unavailable" and not self._warned:
+                self._warned = True
+                log("nft firewall unavailable: " + self.last_error)
+            return self.state
+        needle_if = 'iifname "' + str(ifname) + '"'
+        needle_ip = "ip daddr " + str(ip)
+        needle_port = "tcp dport " + str(port)
+        marker = 'comment "' + self.COMMENT + '"'
+        if len(rules) == 1 and all(part in rules[0][1] for part in (needle_if, needle_ip, needle_port, marker)):
+            self.state = "active"
+            self.last_error = ""
+            return self.state
+        if rules:
+            self._delete(rules)
+        code, _out, err = self._run([
+            "insert", "rule", "inet", self.TABLE, "input",
+            "iifname", '"' + str(ifname) + '"',
+            "ip", "daddr", str(ip),
+            "tcp", "dport", str(port),
+            "accept", "comment", '"' + self.COMMENT + '"',
+        ])
+        if code == 0:
+            self.state = "active"
+            self.last_error = ""
+            log("debug firewall rule active for " + str(ifname) + " " + str(ip) + ":" + str(port))
+        else:
+            self.state = "unavailable"
+            self.last_error = err.strip()
+            if not self._warned:
+                self._warned = True
+                log("debug firewall rule failed: " + self.last_error)
+        return self.state
+
+    def clear(self):
+        rules, state, err = self._list_rules()
+        if rules:
+            self._delete(rules)
+        if state == "unavailable":
+            self.last_error = err.strip()
+        self.state = ""
+
+
+class DebugApi:
+    """Opt-in read-only HTTP API on the phone-hotspot address only."""
+
+    def __init__(self, runtime_dir, config_dir, uplink, status_provider, log_provider=None, firewall=None):
+        self.runtime_dir = Path(runtime_dir)
+        self.config_dir = Path(config_dir)
+        self.uplink = uplink
+        self.status_provider = status_provider
+        self.log_provider = log_provider or default_logs_provider
+        self.firewall = firewall if firewall is not None else NftFirewall()
+        self.firewall_state = ""
+        self.lock = threading.RLock()
+        self.requested = False
+        self.port = DEFAULT_DEBUG_PORT
+        self.server = None
+        self.thread = None
+        self.ip = None
+        self.listening = False
+        self.error = ""
+
+    def snapshot(self):
+        with self.lock:
+            return {
+                "requested": self.requested,
+                "listening": self.listening,
+                "port": self.port,
+                "ip": self.ip or "",
+                "url": ("http://" + self.ip + ":" + str(self.port)) if self.listening and self.ip else "",
+                "error": self.error,
+                "firewall": self.firewall_state,
+            }
+
+    def _ensure_firewall_locked(self):
+        if not self.firewall or not self.listening or not self.ip:
+            return
+        ifname = ""
+        try:
+            ifname = self.uplink.current_interface()
+        except AttributeError:
+            ifname = ""
+        if not ifname:
+            self.firewall_state = ""
+            return
+        self.firewall_state = self.firewall.ensure(ifname, self.ip, self.port) or ""
+
+    def _clear_firewall_locked(self):
+        if self.firewall:
+            try:
+                self.firewall.clear()
+            except Exception as exc:
+                log("firewall clear failed: " + str(exc))
+        self.firewall_state = ""
+
+    def _stop_locked(self):
+        server = self.server
+        thread = self.thread
+        self.server = None
+        self.thread = None
+        self.listening = False
+        self.ip = None
+        self._clear_firewall_locked()
+        if server is not None:
+            try:
+                server.shutdown()
+            except Exception:
+                pass
+            try:
+                server.server_close()
+            except Exception:
+                pass
+        if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+            thread.join(timeout=1.5)
+
+    def _make_handler(self):
+        api = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            server_version = "CarWithDebug/1.0"
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, fmt, *args):
+                pass
+
+            def do_GET(self):
+                api._handle_http(self, head=False)
+
+            def do_HEAD(self):
+                api._handle_http(self, head=True)
+
+            def do_POST(self):
+                api._send_json(self, 405, {"ok": False, "error": "只支持只读查询"}, head=False)
+
+            def do_PUT(self):
+                api._send_json(self, 405, {"ok": False, "error": "只支持只读查询"}, head=False)
+
+            def do_DELETE(self):
+                api._send_json(self, 405, {"ok": False, "error": "只支持只读查询"}, head=False)
+
+        return Handler
+
+    def _send_json(self, handler, status, payload, head=False):
+        body = (json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+        try:
+            handler.send_response(status)
+            handler.send_header("Content-Type", "application/json; charset=utf-8")
+            handler.send_header("Cache-Control", "no-store")
+            handler.send_header("Content-Length", str(len(body)))
+            handler.end_headers()
+            if not head:
+                handler.wfile.write(body)
+        except OSError:
+            pass
+
+    def _handle_http(self, handler, head=False):
+        parsed = urllib.parse.urlsplit(handler.path)
+        path = parsed.path
+        if path == "/api/status":
+            try:
+                status = self.status_provider()
+            except Exception as exc:
+                log("debug status failed: " + str(exc))
+                self._send_json(handler, 500, {"ok": False, "error": "状态读取失败"}, head)
+                return
+            payload = {"ok": True, "time": int(time.time() * 1000)}
+            payload.update(status)
+            self._send_json(handler, 200, payload, head)
+            return
+        if path == "/api/debug":
+            payload = {"ok": True, "time": int(time.time() * 1000)}
+            try:
+                payload.update(self.status_provider())
+            except Exception as exc:
+                log("debug status failed: " + str(exc))
+                payload["statusError"] = "状态读取失败"
+            files = {}
+            for name in ("status", "transport", "nav", "media", "weather", "vehicle"):
+                files[name] = read_json(self.runtime_dir / (name + ".json"))
+            payload["files"] = files
+            payload["debug"] = self.snapshot()
+            self._send_json(handler, 200, payload, head)
+            return
+        if path == "/api/logs":
+            query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+            raw = (query.get("lines") or ["100"])[0]
+            lines = int_or(raw, 100)
+            if lines is None or lines < 1:
+                lines = 100
+            lines = min(lines, 300)
+            rows = self.log_provider(lines)
+            if rows is None:
+                self._send_json(handler, 503, {"ok": False, "error": "日志暂不可用"}, head)
+                return
+            self._send_json(handler, 200, {"ok": True, "count": len(rows), "lines": rows}, head)
+            return
+        self._send_json(handler, 404, {"ok": False, "error": "接口不存在"}, head)
+
+    def _try_start_locked(self):
+        if not self.requested:
+            return
+        ip = self.uplink.current_ip()
+        if not ip:
+            self._stop_locked()
+            self.error = ""
+            return
+        if (self.server is not None and self.ip == ip and
+                self.server.server_address[1] == self.port):
+            return
+        self._stop_locked()
+        try:
+            server = http.server.ThreadingHTTPServer((ip, self.port), self._make_handler())
+            server.daemon_threads = True
+            server.block_on_close = False
+        except OSError as exc:
+            self.requested = False
+            self.listening = False
+            self.ip = None
+            if exc.errno == errno.EADDRINUSE:
+                self.error = "端口 " + str(self.port) + " 已被占用，请更换端口"
+            elif exc.errno == errno.EACCES:
+                self.error = "端口 " + str(self.port) + " 无权限使用，请更换端口"
+            elif exc.errno == errno.EADDRNOTAVAIL:
+                self.error = "手机热点地址不可用，请稍后重试"
+            else:
+                self.error = "调试接口启动失败，请重试"
+            log("debug api bind " + ip + ":" + str(self.port) + " failed: " + str(exc))
+            return
+        if self.port == 0:
+            self.port = server.server_address[1]
+        self.server = server
+        self.ip = ip
+        self.listening = True
+        self.error = ""
+        self.thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.2},
+                                       name="carwith-debug-api", daemon=True)
+        self.thread.start()
+        self._ensure_firewall_locked()
+        log("debug api listening on http://" + ip + ":" + str(self.port))
+
+    def enable(self, on, port=None):
+        with self.lock:
+            if port is not None:
+                if not (MIN_DEBUG_PORT <= port <= MAX_DEBUG_PORT):
+                    return {"ok": False, "error": "端口范围应为 1024-65535", "debug": self.snapshot()}
+                self.port = port
+            if on:
+                ip = self.uplink.current_ip()
+                if not ip:
+                    self._stop_locked()
+                    self.requested = False
+                    self.error = "请先连接手机热点"
+                    return {"ok": False, "error": self.error, "debug": self.snapshot()}
+            self.error = ""
+            self.requested = bool(on)
+            if not self.requested:
+                self._stop_locked()
+                return {"ok": True, "debug": self.snapshot()}
+            self._try_start_locked()
+            snap = self.snapshot()
+            if not snap["listening"] or snap["error"]:
+                return {"ok": False, "error": snap["error"] or "调试接口启动失败，请重试", "debug": snap}
+            return {"ok": True, "debug": snap}
+
+    def set_port(self, port):
+        with self.lock:
+            if not (MIN_DEBUG_PORT <= port <= MAX_DEBUG_PORT):
+                return {"ok": False, "error": "端口范围应为 1024-65535", "debug": self.snapshot()}
+            self.port = port
+            self.error = ""
+            if self.requested:
+                self._stop_locked()
+                self._try_start_locked()
+            snap = self.snapshot()
+            if snap["error"]:
+                return {"ok": False, "error": snap["error"], "debug": snap}
+            return {"ok": True, "debug": snap}
+
+    def tick(self):
+        with self.lock:
+            if not self.requested:
+                return
+            ip = self.uplink.current_ip()
+            if not ip:
+                if self.server is not None or self.listening:
+                    self._stop_locked()
+                    log("debug api stopped: hotspot offline")
+                self.error = ""
+                return
+            if self.server is None or self.ip != ip:
+                if self.server is not None:
+                    self._stop_locked()
+                self.error = ""
+                self._try_start_locked()
+            elif self.listening:
+                # mgu-uplink can rebuild its nft table when the network changes;
+                # keep our one accept rule present while the API is on.
+                self._ensure_firewall_locked()
+
+    def close(self):
+        with self.lock:
+            self.requested = False
+            self._stop_locked()
+
+
+class UiService:
+    def __init__(self, runtime_dir, config_dir, uplink=None, transport=None, debug=None,
+                 version=None):
+        self.runtime_dir = Path(runtime_dir)
+        self.config_dir = Path(config_dir)
+        self.version = version if version is not None else read_component_version()
+        self.uplink = uplink or UplinkClient(
+            DEFAULT_UPLINK_CTL, DEFAULT_UPLINK_STATUS, DEFAULT_UPLINK_LEASE)
+        self.transport = transport or TransportControl(
+            self.runtime_dir / "transport.sock", self.runtime_dir / "transport.json")
+        self.debug = debug or DebugApi(
+            self.runtime_dir, self.config_dir, self.uplink, self.collect_status)
+
+    def collect_status(self):
+        return {
+            "version": self.version,
+            "uplink": self.uplink.snapshot(),
+            "transport": self.transport.snapshot(),
+            "debug": self.debug.snapshot(),
+        }
+
+    def _wifi_command(self, request):
+        cmd = request.get("cmd")
+        if cmd == "wifi-enable":
+            return self.uplink.request({"op": "wifi-enable", "on": bool(request.get("on"))})
+        if cmd == "wifi-5ghz":
+            return self.uplink.request({"op": "wifi-5ghz", "on": bool(request.get("on"))})
+        if cmd == "wifi-scan":
+            return self.uplink.request({"op": "wifi-scan"})
+        if cmd == "wifi-connect":
+            ssid = clean_text(request.get("ssid"), MAX_SSID + 1)
+            if not ssid or len(ssid.encode("utf-8")) > MAX_SSID:
+                return {"ok": False, "error": "网络名称格式无效"}
+            payload = {"op": "wifi-connect", "ssid": ssid}
+            if request.get("psk") not in (None, ""):
+                psk = str(request.get("psk"))
+                if len(psk) > MAX_PSK or any(ord(ch) < 0x20 or ord(ch) > 0x7e for ch in psk):
+                    return {"ok": False, "error": "网络名称或密码格式无效"}
+                payload["psk"] = psk
+            return self.uplink.request(payload)
+        if cmd == "wifi-forget":
+            ssid = clean_text(request.get("ssid"), MAX_SSID + 1)
+            if not ssid:
+                return {"ok": False, "error": "网络名称格式无效"}
+            return self.uplink.request({"op": "wifi-forget", "ssid": ssid})
+        return None
+
+    def handle(self, request):
+        if not isinstance(request, dict):
+            return {"ok": False, "error": "请求格式错误"}
+        cmd = request.get("cmd")
+        if cmd == "status":
+            return {"ok": True, "status": self.collect_status()}
+        if cmd in ("connect", "disconnect"):
+            result = self.transport.request(cmd)
+            result["status"] = self.collect_status()
+            return result
+        wifi = self._wifi_command(request)
+        if wifi is not None:
+            wifi["status"] = self.collect_status()
+            return wifi
+        if cmd == "debug-enable":
+            port = request.get("port")
+            if port is not None:
+                port = int_or(port)
+                if port is None or not (MIN_DEBUG_PORT <= port <= MAX_DEBUG_PORT):
+                    return {"ok": False, "error": "端口范围应为 1024-65535"}
+            result = self.debug.enable(is_true(request.get("on")), port=port)
+            result["status"] = self.collect_status()
+            return result
+        if cmd == "debug-port":
+            port = int_or(request.get("port"))
+            if port is None or not (MIN_DEBUG_PORT <= port <= MAX_DEBUG_PORT):
+                return {"ok": False, "error": "端口范围应为 1024-65535"}
+            result = self.debug.set_port(port)
+            result["status"] = self.collect_status()
+            return result
+        return {"ok": False, "error": "未知指令"}
+
+
+def serve_unix(service, socket_path):
+    socket_path = Path(socket_path)
+    socket_path.parent.mkdir(parents=True, exist_ok=True)
+    if socket_path.exists() or socket_path.is_symlink():
+        info = socket_path.lstat()
+        if not stat.S_ISSOCK(info.st_mode):
+            raise SystemExit("ui socket path exists and is not a socket: " + str(socket_path))
+        socket_path.unlink()
+
+    class Handler(socketserver.StreamRequestHandler):
+        def handle(self):
+            raw = self.rfile.readline(MAX_REQUEST + 1)
+            if not raw:
+                return
+            if len(raw) > MAX_REQUEST:
+                response = {"ok": False, "error": "请求过大"}
+            else:
+                try:
+                    request = json.loads(raw.decode("utf-8"))
+                except (ValueError, UnicodeDecodeError):
+                    response = {"ok": False, "error": "请求格式错误"}
+                else:
+                    try:
+                        response = service.handle(request)
+                    except Exception as exc:
+                        log("request failed: " + str(exc))
+                        response = {"ok": False, "error": "内部错误，请稍后重试"}
+            try:
+                self.wfile.write((json.dumps(response, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8"))
+                self.wfile.flush()
+            except OSError:
+                pass
+
+    class Server(socketserver.ThreadingUnixStreamServer):
+        allow_reuse_address = True
+        daemon_threads = True
+
+    server = Server(str(socket_path), Handler)
+    try:
+        os.chmod(str(socket_path), 0o666)
+    except OSError:
+        pass
+    try:
+        server.serve_forever(poll_interval=0.2)
+    finally:
+        server.server_close()
+        try:
+            socket_path.unlink()
+        except OSError:
+            pass
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runtime-dir", type=Path, default=Path(DEFAULT_RUNTIME_DIR))
+    parser.add_argument("--config-dir", type=Path, default=Path(DEFAULT_CONFIG_DIR))
+    parser.add_argument("--socket", type=Path)
+    parser.add_argument("--uplink-ctl", type=Path, default=Path(DEFAULT_UPLINK_CTL))
+    parser.add_argument("--uplink-status", type=Path, default=Path(DEFAULT_UPLINK_STATUS))
+    parser.add_argument("--uplink-lease", type=Path, default=Path(DEFAULT_UPLINK_LEASE))
+    parser.add_argument("--debug-port", type=int, default=DEFAULT_DEBUG_PORT)
+    args = parser.parse_args(argv)
+
+    if not hasattr(socket, "AF_UNIX"):
+        print("carwith-ui: AF_UNIX sockets are unavailable on this platform", file=sys.stderr)
+        return 2
+    uplink = UplinkClient(args.uplink_ctl, args.uplink_status, args.uplink_lease)
+    service = UiService(args.runtime_dir, args.config_dir, uplink=uplink)
+    if not (MIN_DEBUG_PORT <= args.debug_port <= MAX_DEBUG_PORT):
+        print("carwith-ui: invalid --debug-port", file=sys.stderr)
+        return 2
+    service.debug.port = args.debug_port
+    stop = threading.Event()
+
+    def monitor():
+        while not stop.wait(1.0):
+            try:
+                service.debug.tick()
+            except Exception as exc:
+                log("debug monitor failed: " + str(exc))
+
+    watcher = threading.Thread(target=monitor, name="carwith-ui-monitor", daemon=True)
+    watcher.start()
+
+    def stop_handler(_signum, _frame):
+        stop.set()
+        service.debug.close()
+        os._exit(0)
+
+    try:
+        signal.signal(signal.SIGTERM, stop_handler)
+        signal.signal(signal.SIGINT, stop_handler)
+    except (AttributeError, ValueError):
+        pass
+    socket_path = args.socket or (args.runtime_dir / DEFAULT_UI_SOCKET)
+    log("starting UI control socket " + str(socket_path))
+    try:
+        serve_unix(service, socket_path)
+    finally:
+        stop.set()
+        service.debug.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

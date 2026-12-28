@@ -42,11 +42,11 @@ DEFAULT_COMMANDS = (
                        "--timeout=2", "--no-pager", "list"]),
     ("nft-mgu-uplink", ["nft", "list", "table", "inet", "mgu_uplink"]),
     ("nft-filter-output", ["nft", "-a", "list", "chain", "ip", "filter", "output"]),
-    ("systemctl-status", ["systemctl", "status", "--no-pager", "carwith-netd", "carwith-navd", "carwith-transport", "carwith-mediasource", "carwith-cluster", "carwith-vehicle"]),
+    ("systemctl-status", ["systemctl", "status", "--no-pager", "carwith-netd", "carwith-navd", "carwith-transport", "carwith-mediasource", "carwith-cluster", "carwith-vehicle", "carwith-ui"]),
     ("systemctl-status-carlife", ["systemctl", "status", "--no-pager", "carlife.service"]),
     ("journal-carwith", ["journalctl", "-u", "carwith-netd", "-u", "carwith-navd", "-u", "carwith-transport",
                          "-u", "carwith-mediasource", "-u", "carwith-cluster", "-u", "carwith-vehicle",
-                         "-n", "1200", "--no-pager", "-o", "short-iso"]),
+                         "-u", "carwith-ui", "-n", "1200", "--no-pager", "-o", "short-iso"]),
     ("journal-carlife", ["journalctl", "-u", "carlife.service", "-n", "300", "--no-pager", "-o", "short-iso"]),
     ("journal-uplink", ["journalctl", "-u", "mgu-uplink", "-n", "200", "--no-pager", "-o", "short-iso"]),
 )

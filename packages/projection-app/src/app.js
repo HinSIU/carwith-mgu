@@ -1,16 +1,50 @@
 'use strict';
 
-// Minimal OAP entry for the first Store-installable debug package.
-// Node 8.16.2 / ES2017 compatible.
-function report(error) {
-    const message = error && (error.stack || error.message) || error;
-    console.error('CarWith UI: ' + message);
-    try {
-        const fs = require('fs');
-        const directory = '/var/opt/public/oap/oap_' + process.getuid() + '/data';
-        fs.mkdirSync(directory, 0o755);
-    } catch (_) {}
+// CarWith Bridge OAP app: simple Chinese ID7 RHMI UI (main / Wi-Fi / forget /
+// phone debug). Node 8.16.2 / ES2017 compatible. No custom drawing, no
+// animations; status is polled every second only while one of our pages is
+// visible.
+
+const net = require('net');
+const model = require('./ui_model.js');
+const speller = require('./speller.js');
+
+function log(message) {
+    console.log('CarWith UI: ' + String(message));
 }
+
+function report(error) {
+    log((error && (error.stack || error.message)) || error);
+}
+
+function isTrue(value) {
+    return value === true || value === 'true' || value === 1 || value === '1';
+}
+
+const UI_SOCKET = process.env.CARWITH_UI_SOCKET || '/run/carwith-ui.sock';
+const POLL_MS = 1000;
+const HIDE_SETTLE_MS = 700;
+const PRESS_DEDUPE_MS = 400;
+const NOTE_MS = 6000;
+const STATUS_TIMEOUT_MS = 2500;
+const COMMAND_TIMEOUT_MS = 8000;
+const AUTO_SCAN_GAP_MS = 6000;
+const ROW_KEY = 2;
+
+const STATE_KEYS = ['main', 'wifi', 'forget', 'debug'];
+const STATE_NAMES = {
+    main: 'ST_CarWith_Main',
+    wifi: 'ST_CarWith_Wifi',
+    forget: 'ST_CarWith_Forget',
+    debug: 'ST_CarWith_Debug',
+};
+const COMPONENT_NAMES = [
+    'homeStatus', 'homeSub', 'homePrimary', 'homeWifi', 'homeDebug', 'homeNote',
+    'wifiStatus', 'wifiNote', 'wifiPower', 'wifi5', 'wifiScan', 'wifiListHeader', 'wifiList', 'wifiEmpty', 'wifiForget',
+    'forgetStatus', 'forgetNote', 'forgetList', 'forgetEmpty',
+    'debugStatus', 'debugSub', 'debugNote', 'debugToggle', 'debugPort', 'debugAddress',
+    'debugApiHeader', 'debugApiStatus', 'debugApiDebug', 'debugApiLogs', 'debugHint',
+];
 
 let OnlineApp;
 try {
@@ -20,14 +54,98 @@ try {
     throw error;
 }
 
-const page = 'CarWithBridge';
+function uiRequest(payload, timeoutMs) {
+    return new Promise(function (resolve, reject) {
+        let done = false;
+        let buffer = '';
+        const socket = net.connect(UI_SOCKET);
+        const timer = setTimeout(function () {
+            finish(new Error('ui socket timeout'));
+        }, timeoutMs || STATUS_TIMEOUT_MS);
+        function finish(error, value) {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            try { socket.destroy(); } catch (_) {}
+            if (error) reject(error);
+            else resolve(value);
+        }
+        socket.setEncoding('utf8');
+        socket.on('connect', function () {
+            try {
+                socket.write(JSON.stringify(payload) + '\n');
+            } catch (error) {
+                finish(error);
+            }
+        });
+        socket.on('data', function (chunk) {
+            buffer += chunk;
+            const index = buffer.indexOf('\n');
+            if (index < 0) return;
+            try {
+                finish(null, JSON.parse(buffer.slice(0, index)));
+            } catch (error) {
+                finish(error);
+            }
+        });
+        socket.on('error', function (error) { finish(error); });
+        socket.on('close', function () { if (!done) finish(new Error('ui socket closed')); });
+    });
+}
+
+function byNameLookup(rhmi) {
+    const comps = rhmi.components;
+    if (!comps || typeof comps !== 'object' || typeof rhmi.getById !== 'function') {
+        return function (name) { return rhmi.getByName(name); };
+    }
+    const ids = new Map();
+    Object.keys(comps).forEach(function (id) {
+        const d = comps[id] && comps[id].uiDescription;
+        if (d && d.name && !ids.has(d.name)) ids.set(d.name, id);
+    });
+    return function (name) {
+        return (ids.has(name) && (rhmi.getById(ids.get(name)) || rhmi.getByName(name))) || rhmi.getByName(name);
+    };
+}
 
 class CarWithApplication extends OnlineApp {
     constructor() {
         super();
+        this._rhmi = null;
+        this._states = {};
+        this._stateNames = {};
+        this._components = {};
+        this._written = {};
+        this._sizing = {};
+        this._actionById = {};
+        this._lastPress = {};
+        this._visibleStates = new Set();
+        this._hideTimer = null;
+        this._pollTimer = null;
+        this._pollBusy = false;
+        this._status = null;
+        this._connected = false;
+        this._notes = { main: '', wifi: '', forget: '', debug: '' };
+        this._noteTimers = {};
+        this._lastAutoScan = 0;
+        this._entryUuid = null;
+        this._ready = false;
+        this._spellSeq = 0;
+        this._seenHidden = false;
+
         this.on('error', report);
-        this.on('entryPointExecute', uuid => this.openPanel(uuid).catch(report));
+        this.on('entryPointExecute', (uuid) => {
+            this.openPanel(uuid).catch(report);
+        });
+        this.on('changeVisibility', (data) => {
+            if (data && (data.visible === false || data.visible === 0)) {
+                this._visibleStates.clear();
+                this._scheduleHide();
+            }
+        });
         this.on('shutdown', () => {
+            this._stopPolling();
+            this._clearAllNoteTimers();
             Promise.resolve().then(() => this.destroyBundles()).catch(report).then(() => process.exit(0));
         });
     }
@@ -39,34 +157,472 @@ class CarWithApplication extends OnlineApp {
             const entries = await this.getEntryPoints();
             const entry = entries && entries[0];
             if (!entry) throw Error('The OAP manager did not supply the CarWith entry');
-            const uuid = entry.getDescription().uuid;
-            this.entryUuid = uuid;
+            this._entryUuid = entry.getDescription().uuid;
             await entry.init();
-            const state = rhmi.getByName(page);
-            if (!state) throw Error('The CarWith RHMI page was not loaded');
-            await state.updateResources();
+            await this._setupRhmi(rhmi);
             if (rhmi.flush) await rhmi.flush();
-            await rhmi.mapEntryState(uuid, state);
-            state.on('visible', event => {
-                if (event && (event.visible === false || event.visible === 0)) {
-                    Promise.resolve().then(() => this.unregisterHmiVisible()).catch(report);
-                } else if (event && event.visible) {
-                    Promise.resolve().then(() => this.registerHmiVisible()).catch(report);
-                }
-            });
+            await rhmi.mapEntryState(this._entryUuid, this._states.main);
+            this._ready = true;
         }
         const last = this.getLastExecutedEntryPointUuid && this.getLastExecutedEntryPointUuid();
-        if (this.entryUuid && last === this.entryUuid) await this.registerActive();
+        if (this._entryUuid && last === this._entryUuid) await this.registerActive();
         await this.initialized();
         if (last) await this.openPanel(last);
     }
 
+    async _setupRhmi(rhmi) {
+        this._rhmi = rhmi;
+        const byName = byNameLookup(rhmi);
+        for (let i = 0; i < STATE_KEYS.length; i++) {
+            const key = STATE_KEYS[i];
+            const state = byName(STATE_NAMES[key]);
+            if (!state) throw Error('uiDescription has no ' + STATE_NAMES[key]);
+            this._states[key] = state;
+            this._stateNames[STATE_NAMES[key]] = key;
+            state.on('visible', (event) => this._onStateVisible(key, event));
+            state.on('focus', (event) => {
+                if (isTrue(event && event.focus) && this._visibleStates.has(key)) this._refresh();
+            });
+        }
+        for (let i = 0; i < COMPONENT_NAMES.length; i++) {
+            const name = COMPONENT_NAMES[i];
+            const comp = byName(name);
+            if (comp) this._components[name] = comp;
+            else log('component missing: ' + name);
+        }
+        this._bindActions(rhmi);
+        rhmi.on('restoreHmi', () => {
+            this._forgetWritten();
+            Promise.all(STATE_KEYS.map((key) => Promise.resolve(this._states[key].updateResources())
+                .catch((error) => log('updateResources ' + key + ': ' + (error && error.message))))).then(() => {
+                if (this._visibleStates.size) this._pollOnce();
+                this._render();
+            });
+        });
+        await Promise.all(STATE_KEYS.map((key) => Promise.resolve(this._states[key].updateResources())
+            .catch((error) => log('updateResources ' + key + ': ' + (error && error.message)))));
+    }
+
+    _forgetWritten() {
+        this._written = {};
+        this._sizing = {};
+    }
+
+    _onStateVisible(key, event) {
+        if (isTrue(event && event.visible)) {
+            this._visibleStates.add(key);
+            this._seenHidden = false;
+            if (this._hideTimer) {
+                clearTimeout(this._hideTimer);
+                this._hideTimer = null;
+            }
+            this._notes[key] = '';
+            this._clearNoteTimer(key);
+            this._startPolling();
+            this._maybeAutoScan();
+            this._pollOnce();
+            this._render();
+        } else {
+            this._visibleStates.delete(key);
+            this._scheduleHide();
+        }
+    }
+
+    _scheduleHide() {
+        if (this._hideTimer) clearTimeout(this._hideTimer);
+        this._hideTimer = setTimeout(() => {
+            this._hideTimer = null;
+            if (this._visibleStates.size === 0) this._stopPolling();
+        }, HIDE_SETTLE_MS);
+    }
+
+    _startPolling() {
+        if (this._pollTimer) return;
+        this._pollTimer = setInterval(() => this._pollOnce(), POLL_MS);
+    }
+
+    _stopPolling() {
+        if (this._pollTimer) {
+            clearInterval(this._pollTimer);
+            this._pollTimer = null;
+        }
+    }
+
+    _pollOnce() {
+        if (this._pollBusy) return;
+        this._pollBusy = true;
+        uiRequest({ cmd: 'status' }, STATUS_TIMEOUT_MS).then((response) => {
+            if (response && response.ok && response.status) {
+                this._status = response.status;
+                this._connected = true;
+            } else {
+                this._connected = false;
+            }
+            this._pollBusy = false;
+            this._render();
+            this._maybeAutoScan();
+        }, (error) => {
+            this._pollBusy = false;
+            this._connected = false;
+            if (this._connected) log('status: ' + (error && error.message));
+            this._render();
+        });
+    }
+
     async openPanel(uuid) {
-        if (!this.entryUuid || uuid !== this.entryUuid) return;
-        const rhmi = this.rhmiApplication ||
-            (this.getRhmiApplication ? await this.getRhmiApplication() : undefined);
+        if (!this._entryUuid || uuid !== this._entryUuid || !this._ready) return;
         await this.registerActive();
-        if (rhmi && rhmi.openEntryState) await rhmi.openEntryState(uuid);
+        if (this._rhmi && this._rhmi.openEntryState) await this._rhmi.openEntryState(uuid);
+    }
+
+    _bindActions(rhmi) {
+        this._bind('homePrimary', () => {
+            const view = model.homeView(this._status, '');
+            this._setNote('main', '');
+            if (view.primary.action === 'disconnect') {
+                this._command('disconnect', {}, 'main', '已发送断开请求');
+            } else {
+                this._command('connect', {}, 'main', '正在查找手机…');
+            }
+        });
+        this._bind('homeWifi', () => this._openState('wifi'));
+        this._bind('homeDebug', () => this._openState('debug'));
+        this._bind('wifiPower', () => {
+            const w = this._wifi();
+            if (!w || !w.available) {
+                this._setNote('wifi', 'Wi-Fi 不可用，请检查无线网络');
+                this._render();
+                return;
+            }
+            this._command('wifi-enable', { on: !w.enabled }, 'wifi', w.enabled ? 'Wi-Fi 已关闭' : 'Wi-Fi 已开启');
+        });
+        this._bind('wifi5', () => {
+            const w = this._wifi();
+            if (!w || !w.available) {
+                this._setNote('wifi', 'Wi-Fi 不可用，请检查无线网络');
+                this._render();
+                return;
+            }
+            this._command('wifi-5ghz', { on: !w.allow5ghz }, 'wifi', w.allow5ghz ? '已关闭 5 GHz' : '已允许 5 GHz');
+        });
+        this._bind('wifiScan', () => {
+            this._lastAutoScan = Date.now();
+            this._command('wifi-scan', {}, 'wifi', '正在扫描…');
+        });
+        this._bind('wifiList', (row) => {
+            const view = model.wifiView(this._status, '');
+            const item = view.rows[row];
+            if (item) this._onNetworkTap(item.ssid);
+        });
+        this._bind('wifiForget', () => this._openState('forget'));
+        this._bind('forgetList', (row) => {
+            const view = model.forgetView(this._status, '');
+            const item = view.rows[row];
+            if (item) this._command('wifi-forget', { ssid: item.ssid }, 'forget', '已忘记 ' + item.ssid);
+        });
+        this._bind('debugToggle', () => {
+            const view = model.debugView(this._status, '');
+            const target = !view.on;
+            this._command('debug-enable', { on: target }, 'debug', target ? '调试接口已开启' : '调试接口已关闭');
+        });
+        this._bind('debugPort', () => this._editPort());
+        this._bind('debugAddress', () => this._apiHelp('/api/status'));
+        this._bind('debugApiStatus', () => this._apiHelp('/api/status'));
+        this._bind('debugApiDebug', () => this._apiHelp('/api/debug'));
+        this._bind('debugApiLogs', () => this._apiHelp('/api/logs?lines=100'));
+        rhmi.on('userEvent', (event) => {
+            if (!event || event.eventType !== 'ACTION') return;
+            const entry = this._actionById[Number(event.sourceId)];
+            if (!entry) return;
+            const row = Number((event.parameterMap || {})[ROW_KEY]) || 0;
+            this._press(entry.name, entry.handler, row);
+        });
+    }
+
+    _bind(name, handler) {
+        const comp = this._components[name];
+        if (!comp) return;
+        let id = null;
+        try { id = comp.getId(); } catch (_) { id = null; }
+        if (id !== null) this._actionById[Number(id)] = { name: name, handler: handler };
+        comp.on('action', (event) => {
+            this._press(name, handler, Number(event && event.row) || 0);
+        });
+    }
+
+    _press(name, handler, row) {
+        const now = Date.now();
+        const key = name + '.' + row;
+        if (now - (this._lastPress[key] || 0) < PRESS_DEDUPE_MS) return;
+        this._lastPress[key] = now;
+        try {
+            handler(row);
+        } catch (error) {
+            report(error);
+        }
+    }
+
+    _openState(key) {
+        const state = this._states[key];
+        if (!state || !this._rhmi) return;
+        this._notes[key] = '';
+        this._render();
+        Promise.resolve(this._rhmi.openState(state)).catch((error) => log('openState ' + key + ': ' + error));
+    }
+
+    _command(cmd, extra, page, okNote) {
+        const req = Object.assign({ cmd: cmd }, extra || {});
+        return uiRequest(req, cmd === 'wifi-connect' ? COMMAND_TIMEOUT_MS : 4000).then((response) => {
+            if (response && response.status) {
+                this._status = response.status;
+                this._connected = true;
+            }
+            if (response && response.ok) {
+                this._setNote(page, okNote || response.message || '操作完成');
+            } else {
+                this._setNote(page, (response && response.error) || '操作失败，请稍后重试');
+            }
+            this._render();
+            if (this._visibleStates.size) this._pollOnce();
+            return response;
+        }, (error) => {
+            log(cmd + ' failed: ' + (error && error.message));
+            this._setNote(page, '服务暂不可用，请稍后重试');
+            this._render();
+            return null;
+        });
+    }
+
+    _wifi() {
+        return (this._status && this._status.uplink && this._status.uplink.wifi) || {};
+    }
+
+    _spell(title, page) {
+        const seq = ++this._spellSeq;
+        return speller.spell(this, title).then((text) => {
+            return seq === this._spellSeq ? text : null;
+        }, (error) => {
+            log('speller: ' + (error && error.message));
+            if (seq === this._spellSeq) {
+                this._setNote(page, '无法打开输入键盘，请重试');
+                this._render();
+            }
+            return null;
+        });
+    }
+
+    _onNetworkTap(ssid) {
+        const view = model.wifiView(this._status, '');
+        const item = view.rows.filter((row) => row.ssid === ssid)[0];
+        if (!item) return;
+        if (item.current) {
+            this._setNote('wifi', '已连接 ' + ssid);
+            this._render();
+            return;
+        }
+        if (item.secure && !item.saved) {
+            const title = 'Wi-Fi 密码：' + String(ssid).slice(0, 12);
+            this._setNote('wifi', '');
+            this._render();
+            this._spell(title, 'wifi').then((text) => {
+                if (text === null) return;
+                if (!model.validPsk(text)) {
+                    this._setNote('wifi', '密码长度应为 8-63 位');
+                    this._render();
+                    return;
+                }
+                this._command('wifi-connect', { ssid: ssid, psk: text }, 'wifi', '正在连接 ' + ssid + '…');
+            });
+            return;
+        }
+        this._command('wifi-connect', { ssid: ssid }, 'wifi', '正在连接 ' + ssid + '…');
+    }
+
+    _editPort() {
+        const view = model.debugView(this._status, '');
+        this._setNote('debug', '');
+        this._render();
+        this._spell('设置端口', 'debug').then((text) => {
+            if (text === null) return;
+            const port = model.parsePort(text);
+            if (port === null) {
+                this._setNote('debug', '端口范围应为 1024-65535');
+                this._render();
+                return;
+            }
+            this._command('debug-port', { port: port }, 'debug', '端口已修改为 ' + port);
+        });
+    }
+
+    _apiHelp(path) {
+        const view = model.debugView(this._status, '');
+        if (!view.address.right || view.address.right === '--') {
+            this._setNote('debug', '请先开启调试接口');
+        } else {
+            this._setNote('debug', '电脑访问：' + view.address.right + path);
+        }
+        this._render();
+    }
+
+    _maybeAutoScan() {
+        if (!this._visibleStates.has('wifi')) return;
+        const wifi = this._wifi();
+        if (!wifi || !wifi.available || !wifi.enabled) return;
+        if (wifi.scanning || wifi.link === 'scanning' || wifi.link === 'unavailable' || wifi.link === 'failed') return;
+        const now = Date.now();
+        if (now - this._lastAutoScan < AUTO_SCAN_GAP_MS) return;
+        this._lastAutoScan = now;
+        uiRequest({ cmd: 'wifi-scan' }, 2500).then((response) => {
+            if (response && response.status) {
+                this._status = response.status;
+                this._connected = true;
+                this._render();
+            }
+        }, () => {});
+    }
+
+    _setNote(page, text) {
+        this._notes[page] = String(text || '');
+        this._clearNoteTimer(page);
+        if (this._notes[page]) {
+            const value = this._notes[page];
+            this._noteTimers[page] = setTimeout(() => {
+                this._noteTimers[page] = null;
+                if (this._notes[page] === value) {
+                    this._notes[page] = '';
+                    this._render();
+                }
+            }, NOTE_MS);
+            if (this._noteTimers[page].unref) this._noteTimers[page].unref();
+        }
+    }
+
+    _clearNoteTimer(page) {
+        if (this._noteTimers[page]) {
+            clearTimeout(this._noteTimers[page]);
+            this._noteTimers[page] = null;
+        }
+    }
+
+    _clearAllNoteTimers() {
+        STATE_KEYS.forEach((key) => this._clearNoteTimer(key));
+    }
+
+    _set(name, cell, value, type, row) {
+        const comp = this._components[name];
+        if (!comp) return;
+        const r = row || 0;
+        const key = name + '.' + r + '.' + cell;
+        if (this._written[key] === value) return;
+        this._written[key] = value;
+        Promise.resolve(comp.setValue(r, cell, value, type))
+            .catch((error) => log('setValue ' + key + ': ' + (error && error.message)));
+    }
+
+    _text(name, value) {
+        this._set(name, 'Text', String(value == null ? '' : value), 'Text', 0);
+    }
+
+    _pair(name, left, right) {
+        this._set(name, 'Text1stCol', String(left == null ? '' : left), 'Text', 0);
+        this._set(name, 'Text2ndCol', String(right == null ? '' : right), 'Text', 0);
+    }
+
+    _show(name, visible) {
+        const comp = this._components[name];
+        if (!comp) return;
+        const key = name + '.visible';
+        const value = visible ? 1 : 0;
+        if (this._written[key] === value) return;
+        this._written[key] = value;
+        Promise.resolve(comp.setProperty('Visible', value, 'UInt'))
+            .catch((error) => log('visible ' + name + ': ' + (error && error.message)));
+    }
+
+    _enable(name, enabled) {
+        const comp = this._components[name];
+        if (!comp) return;
+        const key = name + '.enabled';
+        const value = enabled ? 1 : 0;
+        if (this._written[key] === value) return;
+        this._written[key] = value;
+        Promise.resolve(comp.setProperty('Enabled', value, 'UInt'))
+            .catch((error) => log('enabled ' + name + ': ' + (error && error.message)));
+    }
+
+    _renderList(name, rows) {
+        const comp = this._components[name];
+        if (!comp) return;
+        this._show(name, rows.length > 0);
+        if (this._sizing[name]) return;
+        const countKey = name + '.rows';
+        if (this._written[countKey] !== rows.length) {
+            Object.keys(this._written).forEach((key) => {
+                if (key.indexOf(name + '.') === 0) delete this._written[key];
+            });
+            this._written[countKey] = rows.length;
+            this._sizing[name] = true;
+            Promise.resolve(comp.setRowCount(rows.length))
+                .catch((error) => log('setRowCount ' + name + ': ' + (error && error.message)))
+                .then(() => {
+                    this._sizing[name] = false;
+                    this._render();
+                });
+            return;
+        }
+        rows.forEach((row, index) => {
+            this._set(name, 'Text1stCol', row.left, 'Text', index);
+            this._set(name, 'Text2ndCol', row.right, 'Text', index);
+        });
+    }
+
+    _refresh() {
+        this._render();
+    }
+
+    _render() {
+        if (!this._ready) return;
+        const serviceDown = !this._connected;
+        const noteText = function (page, viewNote) {
+            if (serviceDown && page !== 'home') return '服务暂不可用，请稍后重试';
+            return viewNote || '';
+        };
+
+        const home = model.homeView(this._status, this._notes.main);
+        this._text('homeStatus', home.status);
+        this._text('homeSub', home.sub);
+        this._pair('homePrimary', home.primary.left, home.primary.right);
+        this._pair('homeWifi', 'Wi-Fi 设置', home.wifiRight);
+        this._pair('homeDebug', '手机调试', home.debugRight);
+        this._text('homeNote', serviceDown && !this._status ? '服务暂不可用，请稍后重试' : home.note);
+
+        const wifi = model.wifiView(this._status, this._notes.wifi);
+        this._text('wifiStatus', serviceDown && !this._status ? 'Wi-Fi 不可用' : wifi.status);
+        this._text('wifiNote', noteText('wifi', wifi.note));
+        this._pair('wifiPower', wifi.power.left, wifi.power.right);
+        this._pair('wifi5', wifi.five.left, wifi.five.right);
+        this._show('wifi5', wifi.five.visible);
+        this._text('wifiScan', wifi.scanText);
+        this._enable('wifiScan', wifi.scanEnabled);
+        this._show('wifiEmpty', !wifi.listVisible);
+        this._text('wifiEmpty', wifi.emptyText);
+        this._renderList('wifiList', wifi.rows);
+        this._pair('wifiForget', '忘记已保存网络', '管理 ›');
+
+        const forget = model.forgetView(this._status, this._notes.forget);
+        this._text('forgetStatus', forget.status);
+        this._text('forgetNote', noteText('forget', forget.note));
+        this._show('forgetEmpty', !forget.listVisible);
+        this._text('forgetEmpty', forget.emptyText);
+        this._renderList('forgetList', forget.rows);
+
+        const debug = model.debugView(this._status, this._notes.debug);
+        this._text('debugStatus', debug.status);
+        this._text('debugSub', debug.sub);
+        this._text('debugNote', noteText('debug', debug.note));
+        this._pair('debugToggle', debug.toggle.left, debug.toggle.right);
+        this._pair('debugPort', debug.port.left, debug.port.right);
+        this._pair('debugAddress', debug.address.left, debug.address.right);
     }
 }
 

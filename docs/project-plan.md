@@ -1,12 +1,13 @@
-# CarWith MGU Bridge — 项目计划（v0.6.0 后）
+# CarWith MGU Bridge — 项目计划（v0.7.0 后）
 
 - 更新日期：2026-12-28
-- 当前基线：`v0.6.0`
+- 当前基线：`v0.7.0`
 - 目标车型：2023 BMW G32 630GT，MGU / iDrive 7，带 HUD
 - 固件基线：`P18_23w44.2-1-3`
 - 手机基线：小米 CarWith `4.0.25-20261125`，CarLife+ `8.8.5`
 - 文档状态：生效中；取代 [phase1-implementation-plan.md](phase1-implementation-plan.md) 中第二阶段及以后的设想
-- 设计确认稿：[idrive7-cluster-design.md](idrive7-cluster-design.md)；实现与风险说明：[v0.6.0-cluster-overlay.md](v0.6.0-cluster-overlay.md)
+- 仪表盘设计确认稿：[idrive7-cluster-design.md](idrive7-cluster-design.md)；实现与风险说明：[v0.6.0-cluster-overlay.md](v0.6.0-cluster-overlay.md)
+- 应用界面设计与实现：[app-ui-design.md](app-ui-design.md)、[v0.7.0-app-ui.md](v0.7.0-app-ui.md)
 
 ---
 
@@ -22,7 +23,7 @@
 - 所有自绘展示保留关闭/回滚能力；数据缺失时优雅降级，不因单类数据失败拖垮连接、仪表或其它服务；
 - 实车验证优先于继续堆叠未验证功能；涉及 `cluster-render`/HUD 目标冲突时，以原厂安全显示和可回退为前提。
 
-## 2. v0.6.0 已交付基线
+## 2. v0.7.0 已交付基线
 
 | 模块 | 当前状态 |
 |---|---|
@@ -34,6 +35,9 @@
 | 右侧多功能 BC 两页 | v0.6.0 首次实现，待实车验证 |
 | 车辆数据桥 `carwith-vehicle.service` | v0.6.0 首次实现，SOME/IP 字段/权限/单位待实车验证 |
 | 天气抓取 `weather_fetch.py` | v0.6.0 首次实现，联网/DNS/TLS 待实车验证 |
+| MGU 应用界面（CarWith 连接 / Wi-Fi / 忘记网络 / 手机调试） | v0.7.0 首次实现，待实车验证 |
+| 手动连接/断开与暂停自动连接 | v0.7.0 首次实现，待实车验证 |
+| 手机调试只读 HTTP API（`/api/status`、`/api/debug`、`/api/logs`） | v0.7.0 首次实现，待实车验证 |
 | HUD 独立渲染 | 尚未实现 |
 
 当前展示设计图（均为 1920×720 原厂仪表基准上的确认稿）：
@@ -151,7 +155,7 @@ HUD 后续只做 **导航相关数据展示**，不投放 CarLife 视频流、�
 
 - 保持手机热点发现、CarLife 会话、中控投屏、音频自动切换稳定；
 - 保持诊断收集、U盘离线包、GitHub Actions 检查与 Release 流程正常；
-- `carwith_projection` 应用界面（CarWith 手动连接/断开、车机 Wi-Fi 设置、手机调试 API）按需完善，设计稿见 [app-ui-design.md](app-ui-design.md)（待确认后实现）；
+- `carwith_projection` 应用界面（CarWith 手动连接/断开、车机 Wi-Fi 设置、忘记网络、手机调试 API）已在 `v0.7.0` 实现，待实车验证；实现与接口见 [v0.7.0-app-ui.md](v0.7.0-app-ui.md)，后续按实车反馈修正；
 - WLAN Direct 继续暂停，待两条展示主线稳定后再评估是否恢复；
 - 不新增与仪表盘展示、HUD 展示无关的大型功能。
 
@@ -160,13 +164,14 @@ HUD 后续只做 **导航相关数据展示**，不投放 CarLife 视频流、�
 | 里程碑 | 内容 | 退出条件 | 状态 |
 |---|---|---|---|
 | M0 仪表盘实车验证 | v0.6.0 中央屏、日期/天气、BC 两页、车辆数据桥、天气抓取 | 实车逐项验证并导出诊断包；明确问题清单 | 进行中（需车机） |
+| M0b 应用界面实车验证 | v0.7.0 四页界面、Wi-Fi 控制转发、手动连接/暂停自动连接、手机调试 API | 实车完成 [v0.7.0-app-ui.md](v0.7.0-app-ui.md) 验证清单：页面操作、`ui.sock`、`mgu-uplink` 转发、热点直连 API/端口占用/关闭 | 待开始（需车机） |
 | M1 仪表盘修正与稳定 | 根据 M0 修正媒体/歌词、天气、SOME/IP 字段/单位、布局与 `panel` 兼容 | 中央屏与 BC 两页在实车稳定显示/隐藏/回退；数据缺失显示 `--` | 待开始 |
 | M2 BC 交互与数据补全 | BC 按键切页、12V 电压/瞬时油耗来源确认、必要的数据/布局调整 | 按键切页可用；无来源字段保持 `--` 或已接入可靠来源 | 待开始 |
 | M3 HUD 通道验证与数据补齐 | 确认 HUD 可绘制通道、冲突让出；补齐导航字段映射 | 可安全绘制/隐藏并恢复原厂 HUD；`nav.json` 字段满足设计输入 | 待开始 |
 | M4 HUD 设计确认 | 确认 HUD 展示字段、布局、样式与降级规则 | 输出 HUD 设计稿并评审确认 | 待定 |
 | M5 HUD 实现与道路验证 | 实现 HUD 导航展示、离线/模拟测试、实车道路测试 | 无导航时让出原厂；导航时稳定显示；回滚可用 | 待开始 |
 
-优先级：M0 → M1 → M2（可与 M3 并行准备）→ M3 → M4 → M5。
+优先级：M0 / M0b 实车验证 → M1 → M2（可与 M3 并行准备）→ M3 → M4 → M5。
 
 ## 6. 验收与安全底线
 

@@ -1,20 +1,26 @@
 # Projection App
 
-OAP 应用 ID：`carwith_projection`，当前版本：`0.5.0`。
+OAP 应用 ID：`carwith_projection`，当前版本：`0.7.0`。
 
 当前实现：
 
-- 最小 OAP 入口 `src/app.js`，使用 MGU Store 生成的 `oap-sdk`；
-- ID7 RHMI 页面 `src/wireless.xml`：标题、版本/安装状态、提示、作者和仓库信息；
-- `build.py` 生成扁平 OAP 包，由 `tools/build-release.py` 打包为 `carwith_projection@<version>.tgz`；
-- `platform/manifest.json` 与 `platform/permissions.json` 使用 OAP 平台接口清单；
+- 四页中文 ID7 RHMI 原生界面（`build.py` 生成 `application.xml` 与 `uiDescription.json`，`src/wireless.xml` 为生成结果的源文件副本）：
+  - `CarWith 连接`：状态、手动连接/取消/断开、Wi-Fi 设置与手机调试入口；
+  - `Wi-Fi 设置`：Wi-Fi 开关、允许 5 GHz、扫描、网络列表、忘记已保存网络入口；
+  - `忘记已保存网络`：已保存网络列表，点击即忘记并显示结果；
+  - `手机调试`：调试接口开关、端口修改、访问地址、只读接口说明。
+- `src/app.js`：仅当页面可见时每 1 秒通过 `/run/carwith-ui.sock` 读取聚合状态；无变化不写 HMI；页面隐藏停止轮询；无自绘、无动画、无图片资源。
+- `src/ui_model.js`：纯视图状态模型（中文文案、按钮状态、列表行、端口/密码校验），可在 Node 离线测试。
+- `src/speller.js`：调用 ID7 系统输入键盘（Wi-Fi 密码、调试端口）。
+- 不直接访问 root 文件：Wi-Fi 控制、手动连接与调试接口由 `carwith-receiver` 的 `carwith-ui.service` 转发/管理。
 - 不包含 `node_modules/oap-sdk`，由车机 MGU Store 从原厂 donor 生成；
-- 应用本身不接管连接/投屏；连接由 `carwith-receiver` 服务自动完成，中控画面由原厂 CarLife 显示桥接呈现；
+- 应用本身不接管投屏；中控画面由原厂 CarLife 显示桥接呈现；
 - catalog 中应用条目声明 `requires: {"carwith-receiver": "<version>"}`，在 MGU Store 中只点击 `CarWith Bridge` 安装/更新时会自动安装或更新接收器依赖。
+
+设计、接口与实车验证说明：[docs/app-ui-design.md](../../docs/app-ui-design.md)、[docs/v0.7.0-app-ui.md](../../docs/v0.7.0-app-ui.md)。
 
 后续工作：
 
-1. 连接控制页：模式选择、手机列表、连接/取消/断开；
-2. 导航调试页：显示 `NavState`；
-3. 调试设置页：抓包开关、日志位置、诊断导出；
-4. WLAN Direct 模式和后续仪表/HUD 渲染的状态集成。
+1. 实车验证四页界面、系统输入键盘、`mgu-uplink` 转发、手动连接与调试 API；
+2. 根据实车反馈修正布局/文案/错误提示；
+3. 导航调试页等支撑界面按需完善。

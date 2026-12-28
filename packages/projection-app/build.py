@@ -22,44 +22,200 @@ def uid(name):
     return str(uuid.uuid5(uuid.NAMESPACE_URL, "urn:hin:carwith:" + name))
 
 
-def ui_metadata(layout):
-    state = ET.fromstring(layout).find("container")
-    names = {9: "Title", 10: "Status", 22: "Hint", 24: "Author", 25: "Repository"}
-    initial_text = {
-        9: TITLE,
-        10: "v" + VERSION + " 调试版：接收器服务已安装",
-        22: "CarWith 连接与导航投影功能正在开发",
-        24: "HinSIU",
-        25: "github.com/HinSIU/carwith-mgu",
-    }
-    components = {}
-    for component in state.iter("component"):
-        number = int(component.attrib["id"])
-        properties = {"Visible": {"value": 1, "type": "UInt"}}
-        focus = component.find("property[@id='3']")
-        if focus is not None:
-            properties["Focusable"] = {"value": int(focus.attrib["value"]), "type": "UInt"}
-        rows = [{"Text": {"value": initial_text.get(number, ""), "type": "Text"}}]
-        components[str(number)] = {
-            "type": component.attrib["type"],
-            "name": names.get(number, "Field" + str(number)),
-            "properties": properties,
-            "rows": rows,
-        }
-    return {
-        "schemaVersion": "1.3.0",
-        "containers": {
-            state.attrib["id"]: {
-                "type": "state",
-                "name": "CarWithBridge",
-                "components": components,
+def _title(cid, text):
+    return {"id": cid, "kind": "title", "text": text, "name": "Title"}
+
+
+def _label(cid, name, text):
+    return {"id": cid, "kind": "label", "text": text, "name": name}
+
+
+def _text(cid, name, text=""):
+    return {"id": cid, "kind": "text", "text": text, "name": name}
+
+
+def _row(cid, name, left, right=""):
+    return {"id": cid, "kind": "row", "name": name, "left": left, "right": right}
+
+
+def _list(cid, name):
+    return {"id": cid, "kind": "row", "name": name, "left": "", "right": "", "list": True}
+
+
+def _button(cid, name, text):
+    return {"id": cid, "kind": "button", "name": name, "text": text}
+
+
+UI_STATES = [
+    {
+        "id": 1, "name": "ST_CarWith_Main", "parent": None, "title": "CarWith 连接",
+        "groups": (101, 102),
+        "components": [
+            _title(10, "CarWith 连接"),
+            _label(11, "homeStatus", "CarWith 未连接"),
+            _label(12, "homeSub", "手机热点：未连接"),
+            _row(13, "homePrimary", "连接 CarWith", "手机热点内发现并连接"),
+            _row(14, "homeWifi", "Wi-Fi 设置", "未连接 ›"),
+            _row(15, "homeDebug", "手机调试", "接口已关闭 ›"),
+            _text(16, "homeNote", ""),
+        ],
+    },
+    {
+        "id": 2, "name": "ST_CarWith_Wifi", "parent": 1, "title": "Wi-Fi 设置",
+        "groups": (201, 202),
+        "components": [
+            _title(20, "Wi-Fi 设置"),
+            _label(21, "wifiStatus", "Wi-Fi 不可用"),
+            _text(22, "wifiNote", ""),
+            _row(23, "wifiPower", "Wi-Fi", "关"),
+            _row(24, "wifi5", "允许 5 GHz", "关"),
+            _button(25, "wifiScan", "扫描网络"),
+            _label(26, "wifiListHeader", "可用网络"),
+            _list(27, "wifiList"),
+            _text(28, "wifiEmpty", "未发现网络，请点击“扫描网络”"),
+            _row(29, "wifiForget", "忘记已保存网络", "管理 ›"),
+        ],
+    },
+    {
+        "id": 3, "name": "ST_CarWith_Forget", "parent": 2, "title": "忘记已保存网络",
+        "groups": (301, 302),
+        "components": [
+            _title(30, "忘记已保存网络"),
+            _label(31, "forgetStatus", "已保存网络 共 0 个"),
+            _text(32, "forgetNote", "点击网络即可忘记其保存的配置"),
+            _list(33, "forgetList"),
+            _text(34, "forgetEmpty", "暂无已保存网络"),
+        ],
+    },
+    {
+        "id": 4, "name": "ST_CarWith_Debug", "parent": 1, "title": "手机调试",
+        "groups": (401, 402),
+        "components": [
+            _title(40, "手机调试"),
+            _label(41, "debugStatus", "调试接口 已关闭"),
+            _label(42, "debugSub", "手机热点：未连接，请先连接手机热点"),
+            _text(43, "debugNote", ""),
+            _row(44, "debugToggle", "调试接口", "关"),
+            _row(45, "debugPort", "端口", "8787 · 修改"),
+            _row(46, "debugAddress", "访问地址", "--"),
+            _label(47, "debugApiHeader", "只读接口"),
+            _row(48, "debugApiStatus", "/api/status", "服务与连接状态"),
+            _row(49, "debugApiDebug", "/api/debug", "调试数据汇总"),
+            _row(50, "debugApiLogs", "/api/logs?lines=100", "最近服务日志"),
+            _text(51, "debugHint", "同一手机热点下的电脑可直接访问访问地址（默认关闭，重启车机后关闭；只读、不写入）"),
+        ],
+    },
+]
+
+WIDGETS = {
+    "title": None,
+    "label": "LT_Label_1Row",
+    "text": "LT_Label_4Row_1TextDyn",
+    "row": "LT_Button_1Row_2Col7030_2Text",
+    "button": "LT_Button_1Row",
+}
+
+
+def render_layout(states=None):
+    """Render the ID7 RHMI application.xml for the four-page UI."""
+    states = states or UI_STATES
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>', "<application>"]
+    for state in states:
+        lines.append('  <container id="%d" type="state" widget="LT_State_Wide">' % state["id"])
+        if state["parent"] is not None:
+            lines.append('    <property id="9" value="%d"/>' % state["parent"])
+        title_group, list_group = state["groups"]
+        lines.append('    <layoutGroup id="%d" name="Titlebar">' % title_group)
+        lines.append('      <component id="%d" type="title">' % state["components"][0]["id"])
+        lines.append('        <property id="2" value="1"/>')
+        lines.append("      </component>")
+        lines.append("    </layoutGroup>")
+        lines.append('    <layoutGroup id="%d" name="List">' % list_group)
+        lines.append('      <property id="3" value="1"/>')
+        for comp in state["components"][1:]:
+            kind = comp["kind"]
+            widget = WIDGETS[kind]
+            ctype = "button" if kind in ("button", "row") else kind
+            tag = '      <component id="%d" type="%s"%s>' % (
+                comp["id"], ctype, (' widget="%s"' % widget) if widget else "")
+            lines.append(tag)
+            lines.append('        <property id="2" value="1"/>')
+            if kind in ("button", "row"):
+                lines.append('        <property id="3" value="3"/>')
+            else:
+                lines.append('        <property id="3" value="0"/>')
+            lines.append("      </component>")
+        lines.append("    </layoutGroup>")
+        lines.append("  </container>")
+    lines.append("</application>")
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+def build_ui_description(states=None):
+    """Build uiDescription.json rows/cells used by the ID7 HMI."""
+    states = states or UI_STATES
+    containers = {}
+    for state in states:
+        components = {}
+        for comp in state["components"]:
+            kind = comp["kind"]
+            if kind == "title":
+                name = state["name"] + "_Title"
+                ctype = "title"
+                properties = {"Visible": {"value": 1, "type": "UInt"}}
+                rows = [{"Text": {"value": comp["text"], "type": "Text"}}]
+            elif kind == "button":
+                name = comp["name"]
+                ctype = "button"
+                properties = {
+                    "Visible": {"value": 1, "type": "UInt"},
+                    "Focusable": {"value": 3, "type": "UInt"},
+                }
+                rows = [{"Text": {"value": comp["text"], "type": "Text"}}]
+            elif kind == "row":
+                name = comp["name"]
+                ctype = "button"
+                properties = {
+                    "Visible": {"value": 1, "type": "UInt"},
+                    "Focusable": {"value": 3, "type": "UInt"},
+                }
+                rows = [{
+                    "Text1stCol": {"value": comp.get("left", ""), "type": "Text"},
+                    "Text2ndCol": {"value": comp.get("right", ""), "type": "Text"},
+                }]
+            else:
+                name = comp["name"]
+                ctype = "label"
+                properties = {
+                    "Visible": {"value": 1, "type": "UInt"},
+                    "Focusable": {"value": 0, "type": "UInt"},
+                }
+                rows = [{"Text": {"value": comp.get("text", ""), "type": "Text"}}]
+            components[str(comp["id"])] = {
+                "type": ctype,
+                "name": name,
+                "properties": properties,
+                "rows": rows,
             }
-        },
-    }
+        container = {"type": "state", "name": state["name"], "components": components}
+        if state["parent"] is not None:
+            container["properties"] = {"ParentState": {"value": state["parent"], "type": "UInt"}}
+        containers[str(state["id"])] = container
+    return {"schemaVersion": "1.3.0", "containers": containers}
+
+
+def component_names(description=None):
+    description = description or build_ui_description()
+    return sorted(
+        comp["name"]
+        for container in description["containers"].values()
+        for comp in container["components"].values()
+    )
 
 
 def package():
-    layout = (SRC / "wireless.xml").read_bytes()
+    layout = render_layout()
+    description = encode(build_ui_description())
     manifest = {
         "name": ID,
         "version": VERSION,
@@ -121,7 +277,7 @@ def package():
             "name": ID,
             "vendor": "HinSIU",
             "version": VERSION,
-            "defaultLanguage": "en_GB",
+            "defaultLanguage": "zh_CN",
             "stringBundleUuid": uid("strings"),
             "resourceBundleUuid": uid("resources"),
             "entryPoints": [entry],
@@ -153,9 +309,11 @@ def package():
                                     "joynrLoadingEnabled": False}),
         "rhmiData/application.json": encode(application),
         "rhmiData/uiDescriptions/ID7/application.xml": layout,
-        "rhmiData/uiDescriptions/ID7/uiDescription.json": encode(ui_metadata(layout)),
+        "rhmiData/uiDescriptions/ID7/uiDescription.json": description,
         "rhmiData/variantGroups/Common/images/carwith.png": (SRC / "carwith.png").read_bytes(),
         "javascript/app.js": (SRC / "app.js").read_bytes(),
+        "javascript/ui_model.js": (SRC / "ui_model.js").read_bytes(),
+        "javascript/speller.js": (SRC / "speller.js").read_bytes(),
     }
     for lang in ("en_GB", "zh_CN", "zh_TW"):
         files["rhmiData/variantGroups/Common/texts/" + lang + ".json"] = encode({"SID_CARWITH_BRIDGE": TITLE})
