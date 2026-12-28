@@ -12,6 +12,7 @@
 - 仪表盘媒体卡片与需求方向（v0.5.0）：[docs/v0.5.0-cluster-media.md](docs/v0.5.0-cluster-media.md)
 - 仪表盘媒体展示/日期天气/多功能 BC 实现与风险（v0.6.0）：[docs/v0.6.0-cluster-overlay.md](docs/v0.6.0-cluster-overlay.md)
 - **项目计划与路线图（v0.6.0 后）：[docs/project-plan.md](docs/project-plan.md)**
+- 应用界面设计（待确认）：[docs/app-ui-design.md](docs/app-ui-design.md)
 - 设计确认稿：[docs/idrive7-cluster-design.md](docs/idrive7-cluster-design.md)
 - 第一阶段实施方案（历史）：[docs/phase1-implementation-plan.md](docs/phase1-implementation-plan.md)
 - 项目进度：[docs/progress.md](docs/progress.md)

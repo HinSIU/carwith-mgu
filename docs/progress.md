@@ -15,7 +15,7 @@
 | WP2 netd 与网络模式 | 进行中 | 配置、状态机、会话 nft 规则、发现解析、本地控制核心；手机热点上行模式已实车验证；默认 `phone_hotspot` | WLAN Direct 继续暂停；车机热点模式未作为主要验证模式 |
 | WP3 transport 与中控投屏 | 进行中（手机热点已实车验证） | 自动发现、CarLife 7 通道握手、UID 61010 降权、视音频/触控/按键转发、原厂 CarLife 显示桥接、首帧/视频流看门狗、`MediaTracker` 媒体与歌词解析、`NavState` 导航输出 | 更多媒体/歌词来源兼容；按仪表盘实车结果修正 |
 | WP3 音频路由 | 完成 | `carwith-mediasource.service` 自动切换到蓝牙媒体源，实车验证自动出声 | 多手机/多音源场景细化 |
-| WP5 应用与 MGU Store 打包 | 进行中 | 接收器工具/最小 OAP 应用打包、GitHub Actions Release 与 catalog、U盘离线安装、诊断收集（含 weather/vehicle） | 应用连接控制页、导航调试页、设置页（支撑项，非展示主线前置） |
+| WP5 应用与 MGU Store 打包 | 进行中 | 接收器工具/最小 OAP 应用打包、GitHub Actions Release 与 catalog、U盘离线安装、诊断收集（含 weather/vehicle） | 应用界面设计待确认：[app-ui-design.md](app-ui-design.md)（Wi-Fi 设置、CarWith 手动连接/断开、手机调试 API）；确认后实现 |
 
 ## 主线 A：仪表盘展示
 

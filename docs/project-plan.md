@@ -151,7 +151,7 @@ HUD 后续只做 **导航相关数据展示**，不投放 CarLife 视频流、�
 
 - 保持手机热点发现、CarLife 会话、中控投屏、音频自动切换稳定；
 - 保持诊断收集、U盘离线包、GitHub Actions 检查与 Release 流程正常；
-- `carwith_projection` 应用界面（连接控制、导航调试页等）按需完善；
+- `carwith_projection` 应用界面（CarWith 手动连接/断开、车机 Wi-Fi 设置、手机调试 API）按需完善，设计稿见 [app-ui-design.md](app-ui-design.md)（待确认后实现）；
 - WLAN Direct 继续暂停，待两条展示主线稳定后再评估是否恢复；
 - 不新增与仪表盘展示、HUD 展示无关的大型功能。
 
