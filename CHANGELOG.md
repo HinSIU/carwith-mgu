@@ -9,7 +9,7 @@
 - **中央媒体 Apple 风格极简玻璃质感设计图（待确认后实现）**：新增 `docs/media-apple-glass-design.png`，基于实车媒体画面（「面具 · 许廷铿」）给出当前对照与三种方案：A 极简玻璃（窄玻璃描边 + 左上高光弧；6px 深色玻璃胶囊 + 冰白渐变 + 小毛玻璃圆点，推荐）、B 通透玻璃板（8px 磨砂玻璃底板；10px 玻璃轨道）、C 克制无圆点（1px 极细玻璃边；4px 超细进度条无圆点）；同时预览顶部日期+海拔样式。进度条与封面绘制代码暂未修改，确认方案后再实现。
 - 文档：新增 `docs/v0.9.2-fixes.md`，同步更新 `README.md`、`docs/progress.md`、`docs/project-plan.md` 与版本号 `0.9.2`。
 - 测试：`python tools/run-checks.py` 通过（78 Python + 8 Node；包含音频重试、海拔解码/渲染/服务测试）。
-- U盘离线包：`carwith-mgu-usb-0.9.2.zip`。
+- U盘离线包：`carwith-mgu-usb-0.9.2.zip`（4,075,795 字节，SHA256 `71c1379d412760efcb32b652e1cbb696fd6b1669baf25fa6e0df6896637f03ee`），已从 GitHub Release 下载校验并确认包含 `carwith-receiver@0.9.2.tgz`、`carwith_projection@0.9.2.tgz`、`cluster-render@0.11.4.tgz`。
 
 ## 0.9.1 · 实车调试包修复：应用界面/蓄电池/变速箱温度、移除天气与在线歌词、单行歌词、去掉音符
 
