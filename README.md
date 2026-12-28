@@ -193,21 +193,40 @@ CarWith Receiver（root 工具组件，systemd 常驻服务）
 
 ## 展示设计
 
-以下为 `v0.6.0` 仪表盘展示的设计确认稿，均以原厂 iDrive 7 / 1920×720 仪表为基准叠加显示。
+仪表盘展示均以原厂 iDrive 7 / 1920×720 仪表为基准叠加显示，当前版本（`v0.9.0`）包含：中央媒体展示（`map` target）、顶部日期/天气与右侧三页多功能 BC 卡片（`panel` target）。
 
-| 中央媒体展示 + BC 第 1 页（胎压/胎温） | BC 第 2 页（油耗/功率/扭矩） |
-|---|---|
-| ![仪表盘中央媒体展示与 BC 第 1 页](docs/idrive7-cluster-media.png) | ![仪表盘 BC 第 2 页](docs/idrive7-cluster-media-bc2.png) |
+### 多功能 BC 三页卡片（v0.9.0 当前设计）
 
-![右侧多功能 BC 两页对比](docs/idrive7-bc-pages.png)
+![多功能 BC 三页设计示意](docs/bc-three-cards-design.png)
+
+- 右侧 `panel` target（slot `0x203`，`392×338 @ 1268,186`，全透明/无边框/无标题行），方向盘左侧 BC 按键短按按 **BC1 → BC2 → BC3 → BC1** 循环切换，底部 3 个页点指示当前页；取消自动切页，三页均静态、无动态光效，仅数据或页面变化时重绘。
+- **BC1 · 车辆状态**：
+  - Cockpit 预烘焙俯视车辆图（`car_schematic.js`）居中显示，轮胎条位于前/后轴位置；四轮胎压/胎温文本与对应轮胎条垂直对齐；
+  - 底部四列：`蓄电池`（`12.4V / 77%`，电压与电量同字号同为白色，斜杠分隔）、`水温`、`机油`、`变速箱`（只显示温度数值，无状态小字）。
+- **BC2 · 油耗里程**：
+  - 2×2 布局：`总里程`、`行程里程`、`瞬时油耗`、`行程平均油耗`，油耗项带进度条；不显示小字副标题。
+- **BC3 · 性能数据**：
+  - 圆形 G-force 仪表（同心圆 + 十字轴 + 刻度 + 当前点/轨迹点），左侧 `纵向 G`、右侧 `横向 G` 仅显示带符号数值（无单位）；
+  - 仪表下方胶囊显示 `Max G 0.62`（车机实时 G 值计算的最近 60 秒滚动最大值）；
+  - 底部三列：`功率`、`扭矩`、`涡轮压力`，各带进度条；负功率/扭矩按 0 显示。
+- **单位跟随车机设置**：温度 `°C/°F`、压力 `bar/psi/kPa`、里程 `km/mi`、油耗 `L/100km / MPG (US) / MPG UK / km/L`、功率 `kW/PS/hp`、扭矩 `N·m/lb-ft` 自动换算；G 值 / Max G 无单位，蓄电池固定 `V`/`%`；单位信号变化后 BC 自动重绘。
+- 设计说明、数据来源、坐标与验证要点：[docs/v0.9.0-bc3cards.md](docs/v0.9.0-bc3cards.md)；设计示意图源文件：[docs/bc-three-cards-design.png](docs/bc-three-cards-design.png)。
+
+### 仪表盘中央媒体与顶部日期/天气
+
+下图中央媒体叠加布局源自 `v0.6.0` 设计确认稿；其中旧的两页 BC 卡片布局已由 `v0.9.0` 三页设计替代，中央媒体部分在 `v0.8.x` 中做了以下调整：
 
 ![中央媒体展示区与叠加层标注布局](docs/idrive7-cluster-media-layout.png)
 
 ![中央媒体展示独立图层（1088×480）](docs/idrive7-media-display.png)
 
-- 中央屏替换 `map` target（slot `0x100`，1088×480 @ 416,120）：封面模糊背景、大括号轮廓羽化、侧置封面、标题/歌手/专辑、两行歌词、底部进度条；均衡条、封面光环和进度圆点使用独立小图层动效。
-- 顶部日期/天气和右侧多功能 BC 使用 `panel` target（slot `0x203`）：顶部 `480×78 @ 720,22`，无底图/无边框/无竖线；右侧 `392×338 @ 1268,186`，全透明/无边框/无标题行。
-- 设计说明、坐标与动效规格：[docs/idrive7-cluster-design.md](docs/idrive7-cluster-design.md)；SVG 源文件：[docs/idrive7-cluster-media.svg](docs/idrive7-cluster-media.svg)、[docs/idrive7-cluster-media-bc2.svg](docs/idrive7-cluster-media-bc2.svg)、[docs/idrive7-cluster-media-layout.svg](docs/idrive7-cluster-media-layout.svg)、[docs/idrive7-media-display.svg](docs/idrive7-media-display.svg)、[docs/idrive7-cluster-factory.svg](docs/idrive7-cluster-factory.svg)。
+| 中央媒体展示（v0.6.0 设计稿） | 历史 BC 第 2 页（v0.6.0 两页设计，已由 v0.9.0 三页替代） |
+|---|---|
+| ![仪表盘中央媒体展示与 BC 第 1 页](docs/idrive7-cluster-media.png) | ![仪表盘 BC 第 2 页](docs/idrive7-cluster-media-bc2.png) |
+
+- 中央屏替换 `map` target（slot `0x100`，1088×480 @ 416,120）：封面放大模糊背景（`v0.8.3` 扩大为几乎铺满媒体区域并柔和羽化）、侧置封面、标题/歌手/专辑、两行歌词（第一行当前句高亮，第二行下一句预览）、底部进度条（深色底轨 + 明亮填充/圆点/时间小图层）、均衡条独立小图层；已移除封面光环与音乐图标；媒体不活跃时隐藏并释放中央区域。
+- 顶部日期/天气（`panel` target，`480×78 @ 720,22`）：无底图/无边框/无竖线，单行天气图标 + 日期 + 天气，数据来自 Open-Meteo（需手机热点联网）。
+- `v0.6.0` 设计说明、坐标与动效规格：[docs/idrive7-cluster-design.md](docs/idrive7-cluster-design.md)；历史 SVG 源文件：[docs/idrive7-cluster-media.svg](docs/idrive7-cluster-media.svg)、[docs/idrive7-cluster-media-bc2.svg](docs/idrive7-cluster-media-bc2.svg)、[docs/idrive7-cluster-media-layout.svg](docs/idrive7-cluster-media-layout.svg)、[docs/idrive7-media-display.svg](docs/idrive7-media-display.svg)、[docs/idrive7-cluster-factory.svg](docs/idrive7-cluster-factory.svg)；旧两页 BC 对比图（历史）：[docs/idrive7-bc-pages.png](docs/idrive7-bc-pages.png)。
 
 > HUD 展示尚未出设计稿：后续主要展示导航相关数据，具体展示内容、布局与视觉样式待确认后补充。
 
