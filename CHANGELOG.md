@@ -2,6 +2,23 @@
 
 本项目每次发布新版本都必须更新本文件和 GitHub Release 说明，写清改动内容、适用范围和已知限制。
 
+## 0.8.3 · 实车日志修复：应用生命周期、调试入站防火墙、UDS 车辆数据、静态 BC2、背景与下一句歌词
+
+- **CarWith Bridge 界面打不开（根因）**：`app.js` 之前自己定义了 `initializeApp()`，但 oap-sdk 24.10 不会调用它；正确的生命周期是在构造时监听 `this.on('initialized', ...)`，在回调里建立 RHMI、调用入口 `entry.init()`、`mapEntryState(entryUuid, mainState)`、`entry.setAvailability('ENABLED')`，再在 `registerActive()` 后调用 `this.initialized()`，最后打开入口 state（对 HMI 的 `INVALID_UUID` 以 800ms 间隔重试 6 次）。入口页在 `entryPointExecute` 提前到达时仍用 `_pendingOpen` 延迟打开；隐藏所有页面后上报 inactive；入口 `bookmarkable` 改为 true、入口名改为 `CARWITH_PROJECTION_ENTRY`、`oapAppSettings` 提高内存阈值到 128MB/cpuLimit 30、package.json 声明 `oap-sdk 24.10.2`。
+- **调试地址 `:8787` 无法访问（根因）**：日志显示调试 API 已监听 `10.228.13.249:8787`、`inet mgu_uplink input` 规则也标记 active，但内核仍打印 `Blocking unknown connection: IN=wlan0 ... DPT=8787`。原因是主机自身的 `ip filter input`（firewalldz）是另一条 base chain，会丢弃它未接受的入站包；只在 `inet mgu_uplink` 放行不够。`NftFirewall` 现在同时在 `inet mgu_uplink input` 和 `ip filter input` 顶部各维护一条 `carwith-debug` accept 规则（按接口/IP/端口），两条链被重建时都会自动补回，关闭/端口变化时一起清理；无 `ip filter input` 链的设备仍可用。
+- **12V 电压/变速箱油温/瞬时油耗 `--`**：新增只读 UDS/TASU 客户端 `payload/cluster/tasu_diag.js`（经 `com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu` 的 `sendTasuRequest`/`sendTasuResponse`，服务 0x22 读 DID、0x01 读 OBD PID，串行/静默退避；参考 idrive7-cockpit-plus 的只读诊断实现）：
+  - 12V 电压：DME `F442`（×0.001 V），后备 SME `F442`、OBD PID `42`；
+  - 瞬时油耗：DME 燃油流量 DID `5656`（×0.00429153 L/h），后备 OBD PID `5E`、DID `4521`；与车速换算为 L/100km（静止 <5km/h 不显示 L/100km）；
+  - 变速箱油温：EGS DID `6000`（-40）后备 `DA12`（-48），保留原有 BasicDataSet SOME/IP 后备；
+  - `vehicle.json` 新增 `uds`、`udsError`、`fuelLh`、`udsFuel`、`torqueRawNm` 等诊断字段；SOME/IP 直接 schema 生成器增加 `InternalTasu` 接口配置。
+- **功率/扭矩负数**：确认 `actualValueTorqueCrankshaft × 0.5 - 1023.5` 是带符号曲轴扭矩（滑行/发动机制动/熄火时为负），功率公式 `Nm × rpm × 2π / 60 / 1000` 正确；BC 卡只显示驱动输出，故功率和扭矩均钳制为非负（0 起），原始带符号值保存在 `vehicle.json.torqueRawNm` 供诊断。
+- **BC 第 2 页动态光效**：`renderBC2` 改为完全静态（固定柔和底色、无呼吸/脉冲/扫光/端点闪动），`cluster_media` 动画定时器不再重绘 BC 页；BC 页只在数据变化或 BC 按键切页时重绘。
+- **媒体虚化背景扩大**：`renderBackground` 的羽化遮罩从中部透镜改为几乎铺满整个 1088×480 媒体区域（横向留约 30–84px 软边，纵向 20px 软边），并略降低压暗比例，让封面虚化更完整填充。
+- **歌词第二行显示下一句**：CarLife 只推当前句，无法从协议得到下一句；新增 `payload/cluster/lyrics_fetch.py`（以 UID 61010 通过手机热点访问网易云音乐公开搜索/歌词接口，按歌名/歌手/时长选曲并解析 LRC），`cluster_media` 在切歌时异步拉取并缓存到 `/run/carwith/lyrics-lrc.json`，用当前歌词文本与时间匹配 LRC：当前句是 LRC 长句前缀时显示剩余后缀（如“此际伴着我”→“追忆的心痛”），否则显示 LRC 下一句；无网络/无匹配时不显示上一句（第二行为空）。
+- **天气重试**：启动早期手机热点尚未上线时天气抓取失败，原逻辑等 30 分钟才重试；现在失败后 60 秒重试，热点上线后顶部天气可恢复。
+- 测试：新增 `test_lyrics_fetch.py`、TASU/LRC 解析、双链 nft 防火墙、BC2 静态、下一句歌词、扭矩钳制、燃油/车速换算与 app `initialized` 生命周期假 SDK 测试；U盘离线包 `carwith-mgu-usb-0.8.3.zip`。
+- 已知限制：需实车验证 app 图标/入口能否打开、`ip filter input` 放行后 `:8787` 是否可访问、TASU UDS 在该车 DME/EGS 是否应答、在线歌词接口是否可经手机热点访问；UDS 只用只读 0x22/0x01 服务。
+
 ## 0.8.2 · 确保应用可打开与调试数据随手可得
 
 - **应用打不开修复**：`app.js` 记录 HMI 在 `entryPointExecute` 提前到达（entry UUID 未解析或 RHMI 尚未就绪）时的待打开请求，`initializeApp` 完成后自动打开入口页；避免首次启动/重装后应用显示空白或不弹出。

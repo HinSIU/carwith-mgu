@@ -126,7 +126,7 @@ async function main() {
             MEDIA_SCRIPT,
             '--media', mediaPath, '--cover', coverPath, '--socket', socketPath,
             '--weather', weatherPath, '--vehicle', vehiclePath,
-            '--target', 'map', '--no-weather-fetch',
+            '--target', 'map', '--no-weather-fetch', '--no-lyrics-fetch',
         ], { stdio: ['ignore', 'ignore', 'pipe'] });
         child.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
 
@@ -167,20 +167,24 @@ async function main() {
         const eqLayer = mapLayers.find((l) => l.x === 520 && l.y === 252);
         assert.ok(frameCounts.get(eqLayer.ref) >= 3, 'equalizer should animate');
 
-        // One BC button click switches to page 2, which animates at about 4fps.
+        // One BC button click switches to static page 2 (no animated light effects).
         writeVehicle(1);
-        await waitFor(() => frameCounts.get(bc.ref) >= bcFrameBefore + 3, 5000, 'BC page 2 animation after click');
+        await waitFor(() => frameCounts.get(bc.ref) >= bcFrameBefore + 1, 4000, 'BC page 2 after click');
+        const afterPage2 = frameCounts.get(bc.ref);
+        await sleep(900);
+        assert.strictEqual(frameCounts.get(bc.ref), afterPage2, 'BC page 2 must stay static (no animated light effects)');
         // A second click returns to static page 1 (no auto cycle, no animation).
-        const beforeBack = frameCounts.get(bc.ref);
         writeVehicle(2);
-        await waitFor(() => frameCounts.get(bc.ref) >= beforeBack + 1, 3000, 'BC page 1 after second click');
-        await sleep(150);
+        await waitFor(() => frameCounts.get(bc.ref) >= afterPage2 + 1, 3000, 'BC page 1 after second click');
         const afterBack = frameCounts.get(bc.ref);
         await sleep(800);
         assert.strictEqual(frameCounts.get(bc.ref), afterBack, 'BC page 1 must stay static after switching back');
-        // A third click switches to page 2 again.
+        // A third click switches to page 2 again (single redraw).
         writeVehicle(3);
-        await waitFor(() => frameCounts.get(bc.ref) >= afterBack + 3, 4000, 'BC page 2 after third click');
+        await waitFor(() => frameCounts.get(bc.ref) >= afterBack + 1, 4000, 'BC page 2 after third click');
+        const afterThird = frameCounts.get(bc.ref);
+        await sleep(700);
+        assert.strictEqual(frameCounts.get(bc.ref), afterThird, 'BC page 2 stays static after third click');
 
         // Updating weather refreshes the top panel layer.
         fs.writeFileSync(weatherPath, JSON.stringify({ enabled: true, text: '晴', icon: 'sunny' }));

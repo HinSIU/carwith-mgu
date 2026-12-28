@@ -60,6 +60,59 @@ bridge.state.rpm = null;
 bridge.recomputePower();
 assert.strictEqual(bridge.state.powerKw, null);
 
+// --- signed crankshaft torque: negative drag/engine-off values clamp to 0 ---
+bridge.state.rpm = 2000;
+bridge.applyTorque(0);
+assert.strictEqual(bridge.state.torqueRawNm, -1023.5);
+assert.strictEqual(bridge.state.torqueNm, 0);
+assert.strictEqual(bridge.state.powerKw, 0);
+bridge.applyTorque(2000);
+almost(bridge.state.torqueRawNm, -23.5, 0.1);
+assert.strictEqual(bridge.state.torqueNm, 0);
+assert.strictEqual(bridge.state.powerKw, 0);
+bridge.applyTorque(2847);
+almost(bridge.state.torqueRawNm, 400, 0.1);
+almost(bridge.state.torqueNm, 400, 0.1);
+almost(bridge.state.powerKw, 400 * 2000 * Math.PI * 2 / 60 / 1000, 0.11);
+bridge.applyTorque(4095); // invalid, ignored
+almost(bridge.state.torqueNm, 400, 0.1);
+
+// --- instant fuel: DME fuel rate (L/h) and vehicle speed -> L/100 km ---
+bridge.state.udsFuel = true;
+bridge.state.fuelLh = 8;
+bridge.state.speedKmh = 80;
+bridge.recomputeFuel(true);
+almost(bridge.state.instFuelL100, 10.0, 0.01);
+bridge.state.speedKmh = 0;
+bridge.recomputeFuel(true);
+assert.strictEqual(bridge.state.instFuelL100, null, 'standstill has no L/100km value');
+bridge.state.speedKmh = 100;
+bridge.state.fuelLh = 0;
+bridge.recomputeFuel(true);
+assert.strictEqual(bridge.state.instFuelL100, 0);
+bridge.state.udsFuel = false;
+
+// --- read-only UDS/TASU parsing (12V voltage, fuel rate, gearbox oil) ---
+const tasu = require(path.join(__dirname, '..', '..', 'packages', 'receiver-tool', 'payload', 'cluster', 'tasu_diag.js'));
+function tasuFrame(ecu, uds) {
+    const bytes = [0, 0, 0, 0, 0, 0, ecu, 0, 0].concat(uds);
+    return { errorCode: 'NO_ERROR', udsResponse: Buffer.from(bytes) };
+}
+assert.deepStrictEqual(tasu.parseTasuResponse(tasuFrame(0x12, [0x62, 0xF4, 0x42, 0x04, 0xEA])),
+    { ecu: 0x12, uds: [0x62, 0xF4, 0x42, 0x04, 0xEA] });
+assert.strictEqual(tasu.parseTasuResponse({ errorCode: 'REQUEST_PENDING', udsResponse: Buffer.alloc(12) }), null);
+assert.strictEqual(tasu.parseTasuResponse({ errorCode: 'NO_ERROR', udsResponse: Buffer.from([1, 2, 0x7F, 9, 0, 0, 0, 0, 0, 1]) }), null);
+const dme = tasu.DID_CONFIG.dme;
+const egs = tasu.DID_CONFIG.egs;
+almost(tasu.parseDidValue([0x62, 0xF4, 0x42, 0x31, 0x2A], dme.v12[0]), 12.586, 0.001);
+assert.strictEqual(tasu.parseDidValue([0x62, 0xF4, 0x42, 0x00, 0x10], dme.v12[0]), null, 'out of plausible range');
+almost(tasu.parseDidValue([0x41, 0x42, 0x31, 0x2A], dme.v12[2]), 12.586, 0.001);
+assert.strictEqual(tasu.parseDidValue([0x7F, 0x22, 0x31], dme.v12[0]), null);
+almost(tasu.parseDidValue([0x62, 0x60, 0x00, 0x88], egs.gearboxOil[0]), 96);
+almost(tasu.parseDidValue([0x62, 0xDA, 0x12, 0x88], egs.gearboxOil[1]), 88);
+almost(tasu.parseDidValue([0x62, 0x56, 0x56, 0x04, 0x00], dme.fuelRate[0]), 1024 * 0.00429153, 1e-6);
+assert.strictEqual(tasu.parseDidValue([0x62, 0x56, 0x56, 0x04], dme.fuelRate[0]), null, 'short reply');
+
 // --- optional vehicle-extra.json injection ---
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'carwith-vehicle-'));
 try {
@@ -215,4 +268,36 @@ assert.strictEqual(bridge.feedKombiSelection({ statusActivationInstrumentPackCon
 assert.strictEqual(bridge.feedKombiSelection({ statusActivationInstrumentPackContent: 11 }, 8200), true);
 assert.strictEqual(bridge.state.bcClicks, 1);
 
-console.log('PASS: vehicle SOME/IP data bridge decoding and config generator');
+// --- UDS candidate fallback via a fake TASU transport ---
+(async function () {
+    const calls = [];
+    const fakeTasu = {
+        physical: async function (target, sid, data, timeoutMs, accept) {
+            calls.push([target, sid, data.join(','), timeoutMs]);
+            if (sid === 0x22 && data[0] === 0xF4 && data[1] === 0x42) {
+                const uds = [0x62, 0xF4, 0x42, 0x31, 0x2A];
+                return accept && !accept(uds) ? null : uds;
+            }
+            if (sid === 0x01 && data[0] === 0x5E) {
+                const uds = [0x41, 0x5E, 0x00, 0x80]; // 128 * 0.05 = 6.4 L/h
+                return accept && !accept(uds) ? null : uds;
+            }
+            if (sid === 0x22 && data[0] === 0x60) {
+                const uds = [0x62, 0x60, 0x00, 0x88];
+                return accept && !accept(uds) ? null : uds;
+            }
+            return null;
+        },
+    };
+    const picks = {};
+    const v12 = await tasu.readCandidates(fakeTasu, dme.ecu, dme.v12, picks, 'v12');
+    almost(v12, 12.586, 0.001);
+    assert.strictEqual(picks.v12, 0);
+    const fuel = await tasu.readCandidates(fakeTasu, dme.ecu, dme.fuelRate, picks, 'fuelRate');
+    almost(fuel, 6.4, 0.001);
+    assert.strictEqual(picks.fuelRate, 1, 'fallback candidate remembered');
+    const gbx = await tasu.readCandidates(fakeTasu, egs.ecu, egs.gearboxOil, picks, 'gearboxOil');
+    almost(gbx, 96, 0.01);
+    assert.ok(calls.some(function (c) { return c[0] === 18 && c[1] === 0x01; }), 'OBD fuel PID requested on DME');
+    console.log('PASS: vehicle SOME/IP data bridge decoding and config generator');
+})().catch(function (error) { console.error(error && error.stack || error); process.exit(1); });

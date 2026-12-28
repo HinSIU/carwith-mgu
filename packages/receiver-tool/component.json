@@ -1,7 +1,7 @@
 {
   "id": "carwith-receiver",
   "kind": "tool",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "title": "CarWith Receiver",
   "description": "CarWith wireless receiver with cluster display, vehicle data, app UI control bridge and phone debug API",
   "mguHmi": [

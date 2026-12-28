@@ -89,7 +89,7 @@ const vehicle = {
     instFuelL100: 7.8, avgFuelL100: 8.6, powerKw: 135, torqueNm: 320,
 };
 const bc1 = media.renderBC1(vehicle, font);
-const bc2 = media.renderBC2(vehicle, font, 0);
+const bc2 = media.renderBC2(vehicle, font);
 assert.strictEqual(bc1.length, 392 * 338 * 4);
 assert.strictEqual(bc2.length, 392 * 338 * 4);
 assert.ok(countAlpha(bc1) > 1000, 'TPMS page should contain car and values');
@@ -97,16 +97,35 @@ assert.ok(countAlpha(bc2) > 1000, 'fuel/power page should contain values');
 
 // Missing vehicle data must degrade to "--" without throwing.
 const bc1Empty = media.renderBC1({}, font);
-const bc2Empty = media.renderBC2({}, font, 0.4);
+const bc2Empty = media.renderBC2({}, font);
 assert.ok(countAlpha(bc1Empty) > 500, 'TPMS page should render placeholders');
 assert.ok(countAlpha(bc2Empty) > 500, 'fuel/power page should render placeholders');
 assert.ok(changedPixels(bc1, bc1Empty) > 100, 'missing TPMS values should change the frame');
 
-// Page 2 effects: glow breathing, label pulses, endpoint pulses, sheen movement.
-const bc2Later = media.renderBC2(vehicle, font, 0.8);
-const bc2Sheen = media.renderBC2(vehicle, font, 1.3);
-assert.ok(changedPixels(bc2, bc2Later) > 100, 'BC page 2 should animate pulses and glow');
-assert.ok(changedPixels(bc2, bc2Sheen) > 50, 'BC page 2 sheen should move');
+// BC page 2 is fully static: no pulse, breathe, sheen or other animated light.
+assert.strictEqual(changedPixels(bc2, media.renderBC2(vehicle, font)), 0, 'BC page 2 must be static');
+// Negative power/torque are clamped to 0 on the card (signed drag values are diagnostics only).
+const bc2Neg = media.renderBC2(Object.assign({}, vehicle, { powerKw: -20, torqueNm: -50 }), font);
+const bc2Zero = media.renderBC2(Object.assign({}, vehicle, { powerKw: 0, torqueNm: 0 }), font);
+assert.strictEqual(changedPixels(bc2Neg, bc2Zero), 0, 'negative power/torque must render as zero');
+assert.ok(changedPixels(bc2, bc2Neg) > 100, 'clamped values differ from positive values');
+
+// Next-line lyric lookahead from the online LRC.
+const lrc = { lines: [
+    { t: 83000, text: '\u539f\u6765\u662f\u90a3\u4e48\u6df1\u7231\u4f60' },
+    { t: 89300, text: '\u6b64\u9645\u4f34\u7740\u6211\u8ffd\u5fc6\u7684\u5fc3\u75db' },
+    { t: 116000, text: '\u72ec\u8fc7\u8ffd\u5fc6\u5c81\u6708' },
+] };
+assert.strictEqual(media.nextLyricFrom(lrc, '\u6b64\u9645\u4f34\u7740\u6211', 92000), '\u8ffd\u5fc6\u7684\u5fc3\u75db');
+assert.strictEqual(media.nextLyricFrom(lrc, '\u539f\u6765\u662f\u90a3\u4e48\u6df1\u7231\u4f60', 84000), '\u6b64\u9645\u4f34\u7740\u6211\u8ffd\u5fc6\u7684\u5fc3\u75db');
+assert.strictEqual(media.nextLyricFrom(lrc, '\u6b64\u9645\u4f34\u7740\u6211\u8ffd\u5fc6\u7684\u5fc3\u75db', 90000), '\u72ec\u8fc7\u8ffd\u5fc6\u5c81\u6708');
+assert.strictEqual(media.nextLyricFrom(lrc, 'unknown line', 90000), '');
+assert.strictEqual(media.nextLyricFrom(null, '\u6b64\u9645\u4f34\u7740\u6211', 90000), '');
+// The second row draws the next line (not the previous line).
+const baseNext = media.renderMediaBase(active, null, font, null, '\u8ffd\u5fc6\u7684\u5fc3\u75db');
+assert.ok(changedPixels(base, baseNext) > 1000, 'next lyric line changes the base frame');
+const baseNoNext = media.renderMediaBase(active, null, font, null, '');
+assert.ok(changedPixels(baseNext, baseNoNext) > 1000, 'empty next line hides the second row');
 
 assert.ok(media.fitText(font, '\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341', 60, 24).endsWith('\u2026'));
 assert.strictEqual(media.decodeCover(Buffer.from('not an image')), null);

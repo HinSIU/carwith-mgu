@@ -261,8 +261,9 @@ async function main() {
         states[key].emit('visible', { visible: true });
     };
     rhmi.openState = (st) => { rhmi._show(st.key); return Promise.resolve(); };
-    rhmi.openEntryState = () => { rhmi._show('main'); return Promise.resolve(); };
-    rhmi.mapEntryState = () => Promise.resolve();
+    rhmi.openEntryState = (uuid) => { rhmi._show('main'); rhmi.openEntryCalls = (rhmi.openEntryCalls || []).concat([uuid]); return Promise.resolve(); };
+    rhmi.mapEntryCalls = [];
+    rhmi.mapEntryState = (uuid, state) => { rhmi.mapEntryCalls.push([uuid, state]); return Promise.resolve(); };
     rhmi.flush = () => Promise.resolve();
     const resourceCalls = [];
     rhmi.getResourceBundle = () => ({
@@ -307,16 +308,31 @@ async function main() {
             this.rhmiApplication = rhmi;
             FakeOnlineApp.instances.push(this);
         }
-        start() { return Promise.resolve(); }
+        start() {
+            // Like oap-sdk 24.10: start() creates the RHMI application and then
+            // emits 'initialized'; the app maps its entry point and reports
+            // initialized() from that event.
+            this.started = true;
+            setTimeout(() => this.emit('initialized'), 5);
+            return Promise.resolve();
+        }
         async getEntryPoints() {
+            this.getEntryPointsCalls = (this.getEntryPointsCalls || 0) + 1;
             // Simulate the HMI delivering entryPointExecute before the app has
             // resolved its entry UUID / finished loading RHMI resources.
             await sleep(30);
             this.emit('entryPointExecute', 'entry-1');
-            return [{ init: async () => {}, getDescription: () => ({ uuid: 'entry-1' }) }];
+            return [{
+                init: async () => { this.entryInitCalled = true; },
+                getDescription: () => ({ uuid: 'entry-1' }),
+                setAvailability: async (value) => { this.entryAvailability = value; },
+            }];
         }
         getLastExecutedEntryPointUuid() { return null; }
-        async registerActive() { this.registered = true; }
+        async registerActive() { this.registered = true; this.activeCalls = (this.activeCalls || 0) + 1; }
+        async registerHmiVisible() { this.hmiVisible = true; }
+        async unregisterHmiVisible() { this.hmiVisible = false; }
+        async registerInactive() { this.registered = false; this.inactiveCalls = (this.inactiveCalls || 0) + 1; }
         async initialized() { this.didInitialize = true; }
         async destroyBundles() {}
         getUseCaseFactory() { return Promise.resolve({ create: () => Promise.resolve(fakeUseCase) }); }
@@ -337,6 +353,11 @@ async function main() {
         app = FakeOnlineApp.instances[0];
         assert.ok(app, 'app instance created');
         await waitFor(() => app.didInitialize && counts.status >= 1, 4000, 'app init and first status poll');
+        assert.strictEqual(app.entryInitCalled, true, 'entry.init() called from the initialized event');
+        assert.strictEqual(app.entryAvailability, 'ENABLED', 'entry point enabled');
+        assert.deepStrictEqual(rhmi.mapEntryCalls, [['entry-1', states.main]], 'entry point mapped to the main state');
+        assert.strictEqual(app.activeCalls >= 1, true, 'foreground start registers active before/after initialized');
+        assert.strictEqual(app.hmiVisible, true, 'foreground start reports HMI visible');
 
         // Home page
         assert.strictEqual(states.main.visible, true);
@@ -478,6 +499,7 @@ async function main() {
         const before = counts.status;
         await sleep(1500);
         assert.strictEqual(counts.status, before, 'status polling must stop while pages are hidden');
+        assert.strictEqual(app.inactiveCalls >= 1, true, 'hiding all pages reports inactive');
 
         console.log('PASS: CarWith app UI runtime with fake RHMI and ui.sock');
     } finally {

@@ -299,17 +299,25 @@ def default_logs_provider(lines):
 
 
 class NftFirewall:
-    """Open only the debug port in mgu-uplink's inbound firewall.
+    """Open only the debug port in both inbound firewalls.
 
-    mgu-uplink's ``inet mgu_uplink`` input chain drops every inbound packet on
-    the uplink interface except DHCP and the phone page (port 8470). The debug
-    API must therefore insert one accept rule for its own interface/IP/port.
-    mgu-uplink rebuilds its table on network changes, so ensure() is idempotent
-    and the monitor re-inserts the rule if it disappeared.
+    Two base chains drop inbound traffic on the uplink interface:
+      * mgu-uplink's own ``inet mgu_uplink`` input chain (only DHCP and the
+        phone page's port 8470 at the lease address are accepted);
+      * the head unit's ``ip filter input`` chain (firewalldz), which drops
+        everything its input chain does not accept and logs
+        "Blocking unknown connection".
+    An accept in one base chain does not stop another base chain from dropping
+    the packet, so the debug API inserts one tagged rule at the top of each.
+    Both chains may be rebuilt by their owners, so ensure() is idempotent and
+    the monitor keeps the rules in place while the API listens.
     """
 
     COMMENT = "carwith-debug"
     TABLE = "mgu_uplink"
+    UNIT_FAMILY = "ip"
+    UNIT_TABLE = "filter"
+    UNIT_CHAIN = "input"
 
     def __init__(self, nft="nft", runner=None):
         self.nft = nft
@@ -330,26 +338,44 @@ class NftFirewall:
         code, out, err = self.runner([self.nft] + args)
         return code, out or "", err or ""
 
-    def _list_rules(self):
-        code, out, err = self._run(["-a", "list", "chain", "inet", self.TABLE, "input"])
+    def _list_chain(self, family, table, chain):
+        code, out, err = self._run(["-a", "list", "chain", family, table, chain])
         if code != 0:
             low = err.lower()
-            if "no such file" in low or "no such chain" in low or "not found" in low and "nft" in low:
+            if "no such file" in low or "no such chain" in low or ("not found" in low and "nft" in low):
                 return None, "table-missing", err
             return None, "unavailable", err
         marker = 'comment "' + self.COMMENT + '"'
         rules = []
         for line in out.splitlines():
-            if marker not in line:
+            stripped = line.strip()
+            if not stripped or stripped.startswith(("table ", "chain ", "}")):
                 continue
             match = re.search(r"# handle (\d+)\s*$", line)
             if match:
-                rules.append((match.group(1), line))
+                rules.append((match.group(1), stripped, marker in stripped))
         return rules, "ok", ""
 
-    def _delete(self, rules):
-        for handle, _line in rules:
-            self._run(["delete", "rule", "inet", self.TABLE, "input", "handle", handle])
+    def _delete_tagged(self, family, table, chain, rules):
+        for handle, _line, tagged in rules:
+            if tagged:
+                self._run(["delete", "rule", family, table, chain, "handle", handle])
+
+    def _ensure_chain(self, family, table, chain, parts):
+        rules, state, err = self._list_chain(family, table, chain)
+        if rules is None:
+            return state, err.strip(), "missing"
+        tagged = [r for r in rules if r[2]]
+        if (len(tagged) == 1 and rules and tagged[0][0] == rules[0][0]
+                and all(part in tagged[0][1] for part in parts)):
+            return "active", "", "kept"
+        self._delete_tagged(family, table, chain, rules)
+        code, _out, err = self._run([
+            "insert", "rule", family, table, chain,
+        ] + parts + ["accept", "comment", '"' + self.COMMENT + '"'])
+        if code != 0:
+            return "unavailable", err.strip(), "failed"
+        return "active", "", "inserted"
 
     def ensure(self, ifname, ip, port):
         if not ifname or not ip or not port:
@@ -366,49 +392,48 @@ class NftFirewall:
         except (ValueError, TypeError) as exc:
             self.last_error = str(exc)
             return self.state
-        rules, state, err = self._list_rules()
-        if rules is None:
-            self.state = "unavailable" if state != "table-missing" else "table-missing"
-            self.last_error = err.strip()
+        parts = [
+            "iifname", '"' + str(ifname) + '"',
+            "ip", "daddr", str(ip),
+            "tcp", "dport", str(port),
+        ]
+        state, err, action = self._ensure_chain("inet", self.TABLE, "input", parts)
+        if state != "active":
+            self.state = state
+            self.last_error = err
             if state == "unavailable" and not self._warned:
                 self._warned = True
                 log("nft firewall unavailable: " + self.last_error)
             return self.state
-        needle_if = 'iifname "' + str(ifname) + '"'
-        needle_ip = "ip daddr " + str(ip)
-        needle_port = "tcp dport " + str(port)
-        marker = 'comment "' + self.COMMENT + '"'
-        if len(rules) == 1 and all(part in rules[0][1] for part in (needle_if, needle_ip, needle_port, marker)):
-            self.state = "active"
-            self.last_error = ""
-            return self.state
-        if rules:
-            self._delete(rules)
-        code, _out, err = self._run([
-            "insert", "rule", "inet", self.TABLE, "input",
-            "iifname", '"' + str(ifname) + '"',
-            "ip", "daddr", str(ip),
-            "tcp", "dport", str(port),
-            "accept", "comment", '"' + self.COMMENT + '"',
-        ])
-        if code == 0:
-            self.state = "active"
-            self.last_error = ""
+        if action == "inserted":
+            self._warned = False
             log("debug firewall rule active for " + str(ifname) + " " + str(ip) + ":" + str(port))
-        else:
+        unit_state, unit_err, unit_action = self._ensure_chain(
+            self.UNIT_FAMILY, self.UNIT_TABLE, self.UNIT_CHAIN, parts)
+        if unit_state == "unavailable":
             self.state = "unavailable"
-            self.last_error = err.strip()
+            self.last_error = unit_err
             if not self._warned:
                 self._warned = True
-                log("debug firewall rule failed: " + self.last_error)
+                log("debug firewall unit rule failed: " + self.last_error)
+            return self.state
+        if unit_action == "inserted":
+            log("debug firewall rule active in ip filter input for " + str(ifname) + " tcp dport " + str(port))
+        elif unit_state == "table-missing":
+            # A unit without ip filter input has only mgu-uplink's chain.
+            self.last_error = ""
+        self.state = "active"
+        self.last_error = ""
         return self.state
 
     def clear(self):
-        rules, state, err = self._list_rules()
-        if rules:
-            self._delete(rules)
-        if state == "unavailable":
-            self.last_error = err.strip()
+        for family, table, chain in (("inet", self.TABLE, "input"),
+                                     (self.UNIT_FAMILY, self.UNIT_TABLE, self.UNIT_CHAIN)):
+            rules, state, err = self._list_chain(family, table, chain)
+            if rules:
+                self._delete_tagged(family, table, chain, rules)
+            elif state == "unavailable":
+                self.last_error = err.strip()
         self.state = ""
 
 

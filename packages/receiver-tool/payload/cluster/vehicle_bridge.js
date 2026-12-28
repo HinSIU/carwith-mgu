@@ -79,10 +79,14 @@ function state() {
         rpm: null,
         speedKmh: null,
         torqueNm: null,
+        torqueRawNm: null,
         powerKw: null,
         avgFuelL100: null,
         instFuelL100: null,
         fuelLh: null,
+        udsFuel: false,
+        uds: false,
+        udsError: '',
         injVolumeRaw: null,
         bcClicks: 0,
         lastBcAt: 0,
@@ -190,12 +194,38 @@ function feedKombiSelection(v, nowMs) {
     return false;
 }
 
+/* Crankshaft torque is signed: negative during overrun/engine braking (and a
+ * raw value around 0 when the engine is off).  The BC card shows drive power
+ * and torque, so the shown values are clamped to non-negative; the signed
+ * raw value stays in vehicle.json for diagnostics. */
+function applyTorque(raw) {
+    if (num(raw) === null || raw >= 4095) return;
+    const signed = Math.round((raw * 0.5 - 1023.5) * 10) / 10;
+    ST.torqueRawNm = signed;
+    ST.torqueNm = Math.max(0, signed);
+    recomputePower();
+}
+
 function recomputePower() {
     if (num(ST.torqueNm) !== null && num(ST.rpm) !== null) {
-        const kw = ST.torqueNm * ST.rpm * Math.PI * 2 / 60 / 1000;
-        ST.powerKw = Math.round(kw * 10) / 10;
+        const torque = Math.max(0, ST.torqueNm);
+        const kw = torque * ST.rpm * Math.PI * 2 / 60 / 1000;
+        ST.powerKw = Math.max(0, Math.round(kw * 10) / 10);
     } else {
         ST.powerKw = null;
+    }
+}
+
+/* Instant consumption in L/100 km from the DME fuel rate (L/h) and vehicle
+ * speed.  At standstill there is no meaningful L/100 km value. */
+function recomputeFuel(force) {
+    if (!ST.udsFuel && !force) return;
+    const lh = num(ST.fuelLh);
+    const spd = num(ST.speedKmh);
+    if (lh !== null && spd !== null && spd >= 5) {
+        ST.instFuelL100 = Math.round((lh / spd * 100) * 10) / 10;
+    } else {
+        ST.instFuelL100 = null;
     }
 }
 
@@ -434,13 +464,12 @@ function main() {
         watches.push(watch('de.bmw.infotainment.vehicle.Vehicle2', '1', {
             statusCarSpeed2: (v) => {
                 const raw = v && v.speedVehicleCentreOfGravity;
-                if (num(raw) !== null && raw < 65535) ST.speedKmh = raw * 0.015625;
+                if (num(raw) !== null && raw < 65535) { ST.speedKmh = raw * 0.015625; recomputeFuel(); }
             },
         }));
         watches.push(watch('de.bmw.infotainment.drivingexcitement.FES', '1', {
             statusActualValueTorque2: (v) => {
-                const raw = v && v.actualValueTorqueCrankshaft;
-                if (num(raw) !== null && raw < 4095) { ST.torqueNm = raw * 0.5 - 1023.5; recomputePower(); }
+                applyTorque(v && v.actualValueTorqueCrankshaft);
             },
             statusSwitchDriveDynamicSport2: (v) => {
                 if (v && num(v.displayBoostPressure) !== null) ST.boostBar = v.displayBoostPressure;
@@ -480,13 +509,70 @@ function main() {
         }));
     }
 
+    /* Read-only UDS over InternalTasu for values that SOME/IP fields do not
+     * carry on this car: 12 V battery voltage, DME fuel rate (instant
+     * consumption) and EGS transmission oil temperature. */
+    let udsRetry = null;
+    function startUds() {
+        if (!someip || !configsOk) return;
+        const tasuMod = require('./tasu_diag.js');
+        const tasu = tasuMod.createTasu({
+            nativeTick: nativeTick, someip: someip, loadConfig: loadConfig, log: log, noteWatchError: noteWatchError,
+        });
+        tasu.init().then(() => {
+            ST.uds = true;
+            ST.udsError = '';
+            log('UDS/TASU ready; polling 12V, fuel rate and gearbox oil temperature');
+            const picks = {};
+            let busy = false;
+            async function poll() {
+                if (busy) return;
+                busy = true;
+                try {
+                    const v12 = await tasuMod.readCandidates(tasu, tasuMod.DID_CONFIG.dme.ecu, tasuMod.DID_CONFIG.dme.v12, picks, 'v12');
+                    if (v12 !== null) ST.v12 = Math.round(v12 * 100) / 100;
+                    const rpm = num(ST.rpm) || 0;
+                    if (rpm >= 250) {
+                        const fuel = await tasuMod.readCandidates(tasu, tasuMod.DID_CONFIG.dme.ecu, tasuMod.DID_CONFIG.dme.fuelRate, picks, 'fuelRate');
+                        if (fuel !== null) {
+                            ST.fuelLh = Math.round(fuel * 100) / 100;
+                            ST.udsFuel = true;
+                            recomputeFuel(true);
+                        }
+                    } else if (ST.udsFuel) {
+                        ST.fuelLh = 0;
+                        recomputeFuel(true);
+                    }
+                    const gbx = await tasuMod.readCandidates(tasu, tasuMod.DID_CONFIG.egs.ecu, tasuMod.DID_CONFIG.egs.gearboxOil, picks, 'gearboxOil');
+                    if (gbx !== null) ST.gearboxOilC = Math.round(gbx * 10) / 10;
+                } catch (e) {
+                    ST.udsError = String(e && e.message || e).slice(0, 160);
+                } finally {
+                    busy = false;
+                }
+            }
+            const udsTimer = setInterval(poll, 5000);
+            timers.push(udsTimer);
+            setTimeout(poll, 1500);
+        }).catch((error) => {
+            ST.uds = false;
+            ST.udsError = String(error && error.message || error).slice(0, 160);
+            log('TASU/UDS unavailable: ' + ST.udsError);
+            if (!udsRetry) {
+                udsRetry = setTimeout(() => { udsRetry = null; startUds(); }, 60000);
+            }
+        });
+    }
+
     Promise.all(watches).then(() => {
         log('someip ' + (someip ? 'loaded' : 'missing') + ', configs ' + (configsOk ? 'ok' : 'unavailable') + ', active interfaces: ' + watches.length);
+        startUds();
     }).catch(() => {});
 
     const timer = setInterval(() => {
         readExtra(path.join(args.runtimeDir, 'vehicle-extra.json'));
         recomputePower();
+        recomputeFuel();
         ST.updatedAt = Date.now();
         ST.error = ST.error || '';
         try { writeJsonAtomic(args.out, ST); } catch (e) { log('write failed: ' + e.message); }
@@ -512,7 +598,9 @@ module.exports = {
     decodeBattery2: decodeBattery2,
     recomputeTpms: recomputeTpms,
     updateTpms: updateTpms,
+    applyTorque: applyTorque,
     recomputePower: recomputePower,
+    recomputeFuel: recomputeFuel,
     readExtra: readExtra,
     feedStalk: feedStalk,
     feedKombiSelection: feedKombiSelection,

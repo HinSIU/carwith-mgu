@@ -265,34 +265,49 @@ class UiServiceTests(unittest.TestCase):
 
 
 class NftFirewallTests(unittest.TestCase):
+    UPLINK = "inet mgu_uplink input"
+    UNIT = "ip filter input"
+
     class Runner:
         def __init__(self):
             self.missing = False
-            self.rules = {}
+            self.unit_missing = False
+            self.chains = {NftFirewallTests.UPLINK: {}, NftFirewallTests.UNIT: {}}
             self.next_handle = 10
             self.commands = []
+
+        @property
+        def rules(self):
+            return self.chains[NftFirewallTests.UPLINK]
 
         def __call__(self, args):
             self.commands.append(args)
             if args[1:4] == ["-a", "list", "chain"]:
-                if self.missing:
+                key = " ".join(args[4:7])
+                if (key == NftFirewallTests.UPLINK and self.missing) or (key == NftFirewallTests.UNIT and self.unit_missing):
                     return 1, "", "Error: No such file or directory"
-                lines = ["table inet mgu_uplink {", "  chain input {"]
-                for handle, rule in sorted(self.rules.items()):
+                family, table = args[4], args[5]
+                lines = ["table %s %s {" % (family, table), "  chain input {"]
+                for handle, rule in sorted(self.chains[key].items()):
                     lines.append("    " + rule + " # handle " + handle)
-                lines.append('    iifname "wlan1" counter drop # handle 999')
+                if key == NftFirewallTests.UPLINK:
+                    lines.append('    iifname "wlan1" counter drop # handle 999')
+                else:
+                    lines.append('    iifname "wlan1" log prefix "Blocking unknown connection" counter drop # handle 998')
                 lines.append("  }")
                 lines.append("}")
                 return 0, "\n".join(lines) + "\n", ""
             if args[1] == "delete":
+                key = " ".join(args[3:6])
                 handle = args[-1]
-                self.rules.pop(handle, None)
+                self.chains.get(key, {}).pop(handle, None)
                 return 0, "", ""
             if args[1] == "insert":
+                key = " ".join(args[3:6])
                 handle = str(self.next_handle)
                 self.next_handle += 1
                 # nft prints a normalized rule; join the arguments after 'input'
-                self.rules[handle] = " ".join(args[6:])
+                self.chains[key][handle] = " ".join(args[6:])
                 return 0, "", ""
             return 1, "", "unexpected"
 
@@ -301,29 +316,40 @@ class NftFirewallTests(unittest.TestCase):
         fw = NftFirewall(runner=runner)
         self.assertEqual(fw.ensure("wlan1", "172.20.10.2", 8787), "active")
         inserts = [c for c in runner.commands if c[1] == "insert"]
-        self.assertEqual(len(inserts), 1)
-        insert = inserts[0]
-        self.assertEqual(insert[:6], ["nft", "insert", "rule", "inet", "mgu_uplink", "input"])
-        self.assertIn('iifname', insert)
-        self.assertIn('"wlan1"', insert)
-        self.assertIn("172.20.10.2", insert)
-        self.assertIn("8787", insert)
-        self.assertIn('"carwith-debug"', insert)
+        self.assertEqual(len(inserts), 2, "one rule in mgu_uplink and one in the unit ip filter input")
+        uplink_insert, unit_insert = inserts
+        self.assertEqual(uplink_insert[:6], ["nft", "insert", "rule", "inet", "mgu_uplink", "input"])
+        self.assertEqual(unit_insert[:6], ["nft", "insert", "rule", "ip", "filter", "input"])
+        for insert in inserts:
+            self.assertIn('iifname', insert)
+            self.assertIn('"wlan1"', insert)
+            self.assertIn("172.20.10.2", insert)
+            self.assertIn("8787", insert)
+            self.assertIn('"carwith-debug"', insert)
         self.assertEqual(fw.state, "active")
-        # Second ensure finds the rule and does not insert again.
+        # Second ensure finds both rules and does not insert again.
         self.assertEqual(fw.ensure("wlan1", "172.20.10.2", 8787), "active")
-        self.assertEqual(len([c for c in runner.commands if c[1] == "insert"]), 1)
-        self.assertEqual(len(runner.rules), 1)
-        # A new port replaces the old rule instead of stacking rules.
+        self.assertEqual(len([c for c in runner.commands if c[1] == "insert"]), 2)
+        self.assertEqual(len(runner.chains[self.UPLINK]), 1)
+        self.assertEqual(len(runner.chains[self.UNIT]), 1)
+        # A new port replaces the old rules instead of stacking rules.
         self.assertEqual(fw.ensure("wlan1", "172.20.10.2", 9000), "active")
-        self.assertEqual(len(runner.rules), 1)
-        self.assertIn("9000", list(runner.rules.values())[0])
-        # A rebuilt mgu-uplink table loses the rule; the next ensure restores it.
-        runner.rules.clear()
+        self.assertEqual(len(runner.chains[self.UPLINK]), 1)
+        self.assertEqual(len(runner.chains[self.UNIT]), 1)
+        self.assertIn("9000", list(runner.chains[self.UPLINK].values())[0])
+        self.assertIn("9000", list(runner.chains[self.UNIT].values())[0])
+        # A rebuilt mgu-uplink table loses only its rule; next ensure restores it.
+        runner.chains[self.UPLINK].clear()
         self.assertEqual(fw.ensure("wlan1", "172.20.10.2", 9000), "active")
-        self.assertEqual(len(runner.rules), 1)
+        self.assertEqual(len(runner.chains[self.UPLINK]), 1)
+        self.assertEqual(len(runner.chains[self.UNIT]), 1)
+        # A rebuilt unit firewall (ip filter input dropped) is repaired too.
+        runner.chains[self.UNIT].clear()
+        self.assertEqual(fw.ensure("wlan1", "172.20.10.2", 9000), "active")
+        self.assertEqual(len(runner.chains[self.UNIT]), 1)
         fw.clear()
-        self.assertEqual(runner.rules, {})
+        self.assertEqual(runner.chains[self.UPLINK], {})
+        self.assertEqual(runner.chains[self.UNIT], {})
         self.assertEqual(fw.state, "")
 
     def test_missing_table_and_bad_inputs(self):
@@ -331,10 +357,17 @@ class NftFirewallTests(unittest.TestCase):
         runner.missing = True
         fw = NftFirewall(runner=runner)
         self.assertEqual(fw.ensure("wlan1", "172.20.10.2", 8787), "table-missing")
-        self.assertEqual(runner.rules, {})
+        self.assertEqual(runner.chains[self.UPLINK], {})
         self.assertEqual(fw.ensure("bad ifname", "172.20.10.2", 8787), "table-missing")
         self.assertEqual(fw.ensure("wlan1", "not-an-ip", 8787), "table-missing")
+        # A unit without ip filter input only needs the mgu-uplink rule.
+        runner.missing = False
+        runner.unit_missing = True
+        self.assertEqual(fw.ensure("wlan1", "172.20.10.2", 8787), "active")
+        self.assertEqual(len(runner.chains[self.UPLINK]), 1)
+        self.assertEqual(runner.chains[self.UNIT], {})
         fw.clear()
+        self.assertEqual(runner.chains[self.UPLINK], {})
 
 
 class DebugApiTests(unittest.TestCase):

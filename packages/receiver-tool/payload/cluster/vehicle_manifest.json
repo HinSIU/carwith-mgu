@@ -40,6 +40,10 @@
     },
     "de.bmw.infrastructure.EnvironmentalInformation": {
       "UnitBN2020": "rs"
+    },
+    "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {
+      "sendTasuRequest": "m",
+      "sendTasuResponse": "b"
     }
   }
 }

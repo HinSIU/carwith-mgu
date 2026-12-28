@@ -2,7 +2,7 @@
 
 更新时间：2026-12-28
 
-当前发布版本：`v0.8.2`
+当前发布版本：`v0.8.3`
 
 完整路线、里程碑与验收原则见 [project-plan.md](project-plan.md)。v0.6.0 后产品主线只保留两块：**仪表盘展示（中央屏 + BC 多功能卡）** 和 **HUD 展示（导航相关数据，内容/布局待定）**。
 
@@ -20,6 +20,7 @@
 
 | WP5 实车问题修复（v0.8.1） | 已实现，待实车复测 | 媒体底图缓存/进度小图层、去掉封面光环与音乐图标、歌词最新句高亮、深色底轨+明亮填充；应用启动容错；安装不再自动重启仅提示重启；天气以 UID 61010 抓取；SOME/IP 直接 schema 后备与多模块路径；`docs/v0.8.1-fixes.md` | 实车确认卡顿/应用打开、天气、车辆数据/BC 按键、歌词/进度条与安装重启提示 |
 | WP5 应用可打开与调试数据（v0.8.2） | 已实现，待实车复测 | 修复 `entryPointExecute` 提前到达导致不打开；调试 Web/API 随服务自动开启（`--no-auto-debug` 可关闭）并落盘 `/run/carwith/debug-api.json`；调试包加入 `debug-api.json`/`someip-generator.json`；`docs/v0.8.2-ensure.md` | 实车确认应用打开、热点内电脑访问 `:8787` 与调试包下载 |
+| WP5 实车日志问题修复（v0.8.3） | 已实现，待实车复测 | 应用改为 oap-sdk `initialized` 生命周期 + 入口映射/`setAvailability('ENABLED')`；调试入站同时维护 `inet mgu_uplink input` 与 `ip filter input`；TASU/UDS 只读 12V 电压、DME 燃油流量、EGS 变速箱油温；功率/扭矩钳制非负；BC2 静态无光效；虚化背景扩大；在线 LRC 下一句歌词预览；天气失败 60 秒重试；`docs/v0.8.3-fixes.md` | 实车确认应用图标可打开、`:8787` 可访问、`vehicle.json` 的 UDS 数值与无 `udsError`、行驶瞬时油耗、下一句歌词 |
 
 ## 主线 A：仪表盘展示
 
@@ -47,7 +48,7 @@
 python tools/run-checks.py
 ```
 
-当前包含 83 个 Python 测试、7 个 Node 测试、JSON 校验与 JS 语法检查（以 `python tools/run-checks.py` 实际输出为准）。
+当前包含 86 个 Python 测试、7 个 Node 测试、JSON 校验与 JS 语法检查（以 `python tools/run-checks.py` 实际输出为准）。
 
 ## 当前限制与待确认
 

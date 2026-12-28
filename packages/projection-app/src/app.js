@@ -140,8 +140,17 @@ class CarWithApplication extends OnlineApp {
         this._qr = { key: null, file: null, chain: Promise.resolve() };
         this._stateValues = { main: false };
         this._pendingOpen = null;
+        this._initialized = false;
+        this._visible = false;
 
         this.on('error', report);
+        // OnlineApp's lifecycle (oap-sdk 24.10): start() sets up the RHMI
+        // application and then emits 'initialized'. Only then do we map our
+        // entry point and report initialized() to the app manager. Overriding
+        // an initializeApp() method is never called by the SDK.
+        this.on('initialized', () => {
+            this._appInitialized().catch(report);
+        });
         this.on('entryPointExecute', (uuid) => {
             this.openPanel(uuid).catch(report);
         });
@@ -158,19 +167,47 @@ class CarWithApplication extends OnlineApp {
         });
     }
 
-    async initializeApp() {
+    _startedForeground() {
+        const reasons = ['ENTRY_POINT', 'LUM', 'BOOKMARK', 'START_WIDGET', 'TRIGGER_HMI', 'SPEECH_COMMAND'];
+        let reason = this.startReason;
+        try {
+            const data = this.getVisibilityData && this.getVisibilityData();
+            if (data && data.reason) reason = data.reason;
+        } catch (_) { /* default */ }
+        if (!reason) return true;
+        return reasons.indexOf(String(reason)) >= 0;
+    }
+
+    async _appInitialized() {
         const rhmi = this.rhmiApplication ||
-            (this.getRhmiApplication ? await this.getRhmiApplication() : undefined);
+            (this.getRhmiApplication ? await this.getRhmiApplication().catch(() => null) : null);
         if (rhmi) {
             try {
-                const entries = await this.getEntryPoints();
-                const entry = entries && entries[0];
-                if (!entry) throw Error('The OAP manager did not supply the CarWith entry');
-                this._entryUuid = entry.getDescription().uuid;
-                await entry.init();
                 await this._setupRhmi(rhmi);
-                if (rhmi.flush) await rhmi.flush();
+                const entries = await this.getEntryPoints();
+                let entry = entries && entries[0];
+                const descriptions = (this.appDescription && this.appDescription.application &&
+                    this.appDescription.application.entryPoints) || [];
+                if (entries && descriptions.length) {
+                    const found = entries.filter((ep) => {
+                        try {
+                            const d = ep && ep.getDescription && ep.getDescription();
+                            return !!(d && descriptions.some((x) => x && x.uuid === d.uuid));
+                        } catch (_) { return false; }
+                    })[0];
+                    if (found) entry = found;
+                }
+                if (!entry) throw Error('The OAP manager did not supply the CarWith entry');
+                const description = entry.getDescription ? entry.getDescription() : null;
+                if (!description || !description.uuid) throw Error('The CarWith entry has no UUID');
+                this._entryUuid = description.uuid;
+                if (typeof entry.init === 'function') await entry.init();
+                // The HMI only opens an entry point whose tile is mapped to a state.
                 await rhmi.mapEntryState(this._entryUuid, this._states.main);
+                if (typeof entry.setAvailability === 'function') {
+                    try { await Promise.resolve(entry.setAvailability('ENABLED')); } catch (e) { log('setAvailability: ' + (e && e.message)); }
+                }
+                if (rhmi.flush) await rhmi.flush();
                 this._ready = true;
             } catch (error) {
                 // Never leave the OAP app stuck before initialized(): log and
@@ -180,10 +217,33 @@ class CarWithApplication extends OnlineApp {
         }
         const last = this.getLastExecutedEntryPointUuid && this.getLastExecutedEntryPointUuid();
         const target = this._pendingOpen || last;
-        if (this._entryUuid && target === this._entryUuid) await this.registerActive();
+        const foreground = this._startedForeground();
+        if (foreground && this._entryUuid && target === this._entryUuid) {
+            try { await Promise.resolve(this.registerActive()); } catch (e) { log('registerActive: ' + (e && e.message)); }
+        }
         await this.initialized();
+        this._initialized = true;
         this._pendingOpen = null;
+        if (foreground) this._setVisible(true);
         if (target) await this.openPanel(target);
+    }
+
+    _setVisible(visible) {
+        if (this._visible === visible) return;
+        this._visible = visible;
+        const reports = [];
+        try {
+            if (visible) {
+                if (this.registerActive) reports.push(this.registerActive());
+                if (this.registerHmiVisible) reports.push(this.registerHmiVisible());
+            } else {
+                if (this.unregisterHmiVisible) reports.push(this.unregisterHmiVisible());
+                if (this.registerInactive) reports.push(this.registerInactive());
+            }
+        } catch (error) {
+            log('app status: ' + (error && error.message));
+        }
+        reports.forEach((p) => Promise.resolve(p).catch((error) => log('app status: ' + (error && error.message))));
     }
 
     async _setupRhmi(rhmi) {
@@ -241,6 +301,7 @@ class CarWithApplication extends OnlineApp {
             }
             this._notes[key] = '';
             this._clearNoteTimer(key);
+            if (this._initialized) this._setVisible(true);
             this._startPolling();
             this._maybeAutoScan();
             this._pollOnce();
@@ -255,7 +316,10 @@ class CarWithApplication extends OnlineApp {
         if (this._hideTimer) clearTimeout(this._hideTimer);
         this._hideTimer = setTimeout(() => {
             this._hideTimer = null;
-            if (this._visibleStates.size === 0) this._stopPolling();
+            if (this._visibleStates.size === 0) {
+                this._stopPolling();
+                if (this._initialized) this._setVisible(false);
+            }
         }, HIDE_SETTLE_MS);
     }
 
@@ -294,20 +358,35 @@ class CarWithApplication extends OnlineApp {
 
     async openPanel(uuid) {
         if (!uuid) return;
-        if (!this._entryUuid) {
-            // The HMI can deliver entryPointExecute before getEntryPoints()
-            // resolved; remember it until the entry UUID is known.
+        if (!this._entryUuid || !this._ready) {
+            // The HMI can deliver entryPointExecute before the app has resolved
+            // its entry point or loaded RHMI resources; open it once ready.
             this._pendingOpen = uuid;
             return;
         }
         if (uuid !== this._entryUuid) return;
-        if (!this._ready) {
-            // Or while initializeApp() is still loading RHMI resources.
+        const rhmi = this._rhmi;
+        if (!rhmi || typeof rhmi.openEntryState !== 'function') {
             this._pendingOpen = uuid;
             return;
         }
-        await this.registerActive();
-        if (this._rhmi && this._rhmi.openEntryState) await this._rhmi.openEntryState(uuid);
+        this._setVisible(true);
+        let lastError = null;
+        // Right after a tap the HMI can still refuse the state with
+        // INVALID_UUID/INVALID_COMPONENTID; retry instead of needing a 2nd tap.
+        for (let attempt = 0; attempt < 6; attempt++) {
+            try {
+                await Promise.resolve(rhmi.openEntryState(uuid));
+                return;
+            } catch (error) {
+                lastError = error;
+                const msg = String((error && (error.message || error)) || error);
+                log('openEntryState try ' + (attempt + 1) + ': ' + msg);
+                if (!/INVALID/i.test(msg)) break;
+                await new Promise((resolve) => setTimeout(resolve, 800));
+            }
+        }
+        if (lastError) report(lastError);
     }
 
     _bindActions(rhmi) {
@@ -734,4 +813,4 @@ class CarWithApplication extends OnlineApp {
 }
 
 const app = new CarWithApplication();
-app.start().then(() => app.initializeApp()).catch(report);
+app.start().catch(report);

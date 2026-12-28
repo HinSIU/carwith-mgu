@@ -28,6 +28,8 @@ const DEFAULT_SOCKET = '/dev/shm/cluster-render/render.sock';
 const DEFAULT_WEATHER = '/run/carwith/weather.json';
 const DEFAULT_VEHICLE = '/run/carwith/vehicle.json';
 const DEFAULT_WEATHER_CONFIG = '/var/opt/carwith/weather.json';
+const WEATHER_INTERVAL_MS = 30 * 60 * 1000;
+const WEATHER_RETRY_MS = 60 * 1000;
 
 function log(message) {
     process.stderr.write('carwith-cluster: ' + String(message) + '\n');
@@ -42,9 +44,11 @@ function parseArgs(argv) {
         weather: DEFAULT_WEATHER,
         vehicle: DEFAULT_VEHICLE,
         weatherConfig: DEFAULT_WEATHER_CONFIG,
+        lyrics: '',
         python: process.env.CARWITH_PYTHON || '/var/opt/mgu-python/current/bin/python3',
         noPanel: false,
         noWeatherFetch: false,
+        noLyricsFetch: false,
         dumpDir: '',
     };
     for (let i = 0; i < argv.length; i++) {
@@ -56,11 +60,14 @@ function parseArgs(argv) {
         else if (a === '--weather' && i + 1 < argv.length) out.weather = argv[++i];
         else if (a === '--vehicle' && i + 1 < argv.length) out.vehicle = argv[++i];
         else if (a === '--weather-config' && i + 1 < argv.length) out.weatherConfig = argv[++i];
+        else if (a === '--lyrics' && i + 1 < argv.length) out.lyrics = argv[++i];
         else if (a === '--python' && i + 1 < argv.length) out.python = argv[++i];
         else if (a === '--no-panel') out.noPanel = true;
         else if (a === '--no-weather-fetch') out.noWeatherFetch = true;
+        else if (a === '--no-lyrics-fetch') out.noLyricsFetch = true;
         else if (a === '--dump-dir' && i + 1 < argv.length) out.dumpDir = argv[++i];
     }
+    if (!out.lyrics) out.lyrics = path.join(path.dirname(out.media), 'lyrics-lrc.json');
     return out;
 }
 
@@ -613,21 +620,22 @@ function renderBackground(cover) {
     } else {
         cv.fillGradient('#05080f', '#080d15');
     }
-    // brace-shaped lens mask + darkening + warm/cool glow
+    // Wide lens mask: the blurred cover fills almost the whole media area with
+    // a soft edge, slightly wider in the middle, plus warm/cool glow.
     for (let y = 0; y < HEIGHT; y++) {
         const t = clamp((y - 8) / (472 - 8), 0, 1);
         const bulge = Math.sin(Math.PI * t);
-        const xL = 230 - 142 * bulge;
-        const xR = 858 + 142 * bulge;
-        const fy = smoothstep(y / 30) * smoothstep((HEIGHT - y) / 30);
+        const xL = 84 - 58 * bulge;
+        const xR = WIDTH - 84 + 58 * bulge;
+        const fy = smoothstep(y / 20) * smoothstep((HEIGHT - y) / 20);
         for (let x = 0; x < WIDTH; x++) {
-            const a = smoothstep((x - xL) / 22) * smoothstep((xR - x) / 22) * fy;
+            const a = smoothstep((x - xL) / 26) * smoothstep((xR - x) / 26) * fy;
             const i = (y * WIDTH + x) * 4;
             const bgR = cv.data[i], bgG = cv.data[i + 1], bgB = cv.data[i + 2];
-            // darken cover, then blend with dark background by brace mask
-            let r = bgR * 0.58 + 4 * 0.42;
-            let g = bgG * 0.58 + 7 * 0.42;
-            let b = bgB * 0.58 + 12 * 0.42;
+            // darken cover, then blend with dark background by the soft mask
+            let r = bgR * 0.66 + 4 * 0.34;
+            let g = bgG * 0.66 + 7 * 0.34;
+            let b = bgB * 0.66 + 12 * 0.34;
             // warm glow left, cool glow right
             const wdx = (x - 410) / 230, wdy = (y - 170) / 160;
             const wg = Math.exp(-(wdx * wdx + wdy * wdy)) * 30 * a;
@@ -654,7 +662,65 @@ function renderBackground(cover) {
     return cv;
 }
 
-function renderMediaBase(media, cover, font, background) {
+function normalizeLyricText(value) {
+    return String(value || '').toLowerCase().replace(/\s+/g, '').trim();
+}
+
+function suffixAfterPrefix(text, prefixNorm) {
+    const raw = String(text || '');
+    let acc = '', index = -1;
+    for (let i = 0; i < raw.length; i++) {
+        const ch = raw[i];
+        if (/\s/.test(ch)) continue;
+        acc += ch.toLowerCase();
+        if (acc === prefixNorm) { index = i + 1; break; }
+        if (prefixNorm.indexOf(acc) !== 0) return '';
+    }
+    if (index < 0) return '';
+    return raw.slice(index).replace(/^[\s\-—:：,，、]+/, '').trim();
+}
+
+/* Next line preview.  CarLife only sends the line that just started; the full
+ * timestamped lyric (if the online lookup succeeded) gives the upcoming phrase
+ * or line.  If the current CarLife chunk is a prefix of an LRC line (CarLife
+ * splits long lines into phrases), the remaining suffix is the next text. */
+function nextLyricFrom(lrc, current, positionMs) {
+    const curRaw = String(current || '').trim();
+    const cur = normalizeLyricText(curRaw);
+    if (!cur || !lrc || !Array.isArray(lrc.lines) || !lrc.lines.length) return '';
+    const lines = lrc.lines.filter(function (line) {
+        return line && typeof line.text === 'string' && line.text.trim() && typeof line.t === 'number' && isFinite(line.t);
+    }).sort(function (a, b) { return a.t - b.t; });
+    if (!lines.length) return '';
+    const pos = Math.max(0, Number(positionMs) || 0);
+    let best = -1, bestScore = -1e9;
+    for (let i = 0; i < lines.length; i++) {
+        const text = normalizeLyricText(lines[i].text);
+        if (!text) continue;
+        let score;
+        if (text === cur) score = 100;
+        else if (text.indexOf(cur) === 0) score = 90;
+        else if (cur.indexOf(text) === 0) score = 80;
+        else continue;
+        const dtSec = Math.abs(lines[i].t - pos) / 1000;
+        score -= Math.min(dtSec, 120) * 0.25;
+        if (lines[i].t > pos + 3000) score -= 8;
+        if (score > bestScore) { bestScore = score; best = i; }
+    }
+    if (best < 0) return '';
+    const matchedText = String(lines[best].text).trim();
+    if (normalizeLyricText(matchedText) !== cur && normalizeLyricText(matchedText).indexOf(cur) === 0) {
+        const suffix = suffixAfterPrefix(matchedText, cur);
+        if (suffix) return suffix.slice(0, 64);
+    }
+    for (let j = best + 1; j < lines.length; j++) {
+        const text = String(lines[j].text || '').trim();
+        if (text && normalizeLyricText(text) !== cur) return text.slice(0, 64);
+    }
+    return '';
+}
+
+function renderMediaBase(media, cover, font, background, nextLine) {
     const cv = new Canvas(WIDTH, HEIGHT);
     if (background && background.length === WIDTH * HEIGHT * 4) {
         Buffer.from(background).copy(cv.data);
@@ -680,10 +746,14 @@ function renderMediaBase(media, cover, font, background) {
     cv.fillRect(524, 210, 286, 1, [255, 255, 255, 26]);
 
     // Lyrics are pushed by CarLife as each line starts: the newest line is the
-    // one being sung now, the line before it is shown dimmed.
+    // one being sung now.  The second row previews the next line (from the
+    // online LRC lookahead when available), never the previous line.
     const lyrics = Array.isArray(media.lyrics) ? media.lyrics : [];
     const current = lyrics.length ? String(lyrics[lyrics.length - 1] || '') : '';
-    const previous = lyrics.length > 1 ? String(lyrics[lyrics.length - 2] || '') : '';
+    let upcoming = '';
+    if (typeof nextLine === 'string') upcoming = nextLine.trim();
+    else if (media && media.nextLine) upcoming = String(media.nextLine).trim();
+    if (upcoming === current) upcoming = '';
     if (current) {
         // soft glow duplicate + dark outline
         cv.drawText(font, current, 316, textTop(340, 34), 500, 34, [69, 214, 255, 90], 'left', true);
@@ -695,7 +765,7 @@ function renderMediaBase(media, cover, font, background) {
             const a = Math.round(150 * (1 - t));
             cv.fillRect(316 + dx, 354, 4, 2, [69, 214, 255, a]);
         }
-        if (previous) drawOutlinedText(cv, font, previous, 316, 380, 500, 26, [166, 183, 202, 235], 'left', false);
+        if (upcoming) drawOutlinedText(cv, font, upcoming, 316, 380, 500, 26, [166, 183, 202, 235], 'left', false);
     } else {
         drawOutlinedText(cv, font, '\u6682\u65e0\u6b4c\u8bcd', 316, 368, 500, 26, [140, 156, 174, 220], 'left', false);
     }
@@ -919,80 +989,62 @@ function renderBC1(vehicle, font) {
     return cv.data;
 }
 
-function renderBC2(vehicle, font, phase) {
+function renderBC2(vehicle, font) {
     const cv = new Canvas(392, 338);
-    const t = Number(phase) || 0;
-    // SVG keyframes: pulse 3.2s (.35 -> .85), breathe 5s (.24 -> .5), sheen 2.6s linear.
-    const pulseAt = function (delay) {
-        return 0.35 + 0.5 * (0.5 + 0.5 * Math.sin((t + (delay || 0)) * Math.PI * 2 / 3.2));
-    };
-    const breatheAt = function (delay) {
-        return 0.24 + 0.26 * (0.5 + 0.5 * Math.sin((t + (delay || 0)) * Math.PI * 2 / 5));
-    };
-    drawRadialGlow(cv, 104, 104, 100, 100, [255, 154, 74], 0.30 * breatheAt(0));
-    drawRadialGlow(cv, 288, 124, 100, 100, [69, 166, 255], 0.30 * breatheAt(2.5));
+    // Static soft glows only: page 2 has no animated light effects, it is
+    // redrawn only when the vehicle data or the BC page changes.
+    drawRadialGlow(cv, 104, 104, 100, 100, [255, 154, 74], 0.16);
+    drawRadialGlow(cv, 288, 124, 100, 100, [69, 166, 255], 0.16);
     cv.fillRect(196, 18, 1, 228, [255, 255, 255, 26]);
 
     const white = [242, 246, 251, 255], unit = [138, 163, 190, 255], lbl = [142, 176, 212, 255];
-    const rawInst = finiteOrNull(vehicle && vehicle.instFuelL100);
-    const rawAvg = finiteOrNull(vehicle && vehicle.avgFuelL100);
-    const rawPower = finiteOrNull(vehicle && vehicle.powerKw);
-    const rawTorque = finiteOrNull(vehicle && vehicle.torqueNm);
+    const nonneg = function (v) { return v !== null && v < 0 ? 0 : v; };
+    const rawInst = nonneg(finiteOrNull(vehicle && vehicle.instFuelL100));
+    const rawAvg = nonneg(finiteOrNull(vehicle && vehicle.avgFuelL100));
+    const rawPower = nonneg(finiteOrNull(vehicle && vehicle.powerKw));
+    const rawTorque = nonneg(finiteOrNull(vehicle && vehicle.torqueNm));
     const inst = rawInst !== null ? rawInst.toFixed(1) : '--';
     const avg = rawAvg !== null ? rawAvg.toFixed(1) : '--';
     const power = rawPower !== null ? String(Math.round(rawPower)) : '--';
     const torque = rawTorque !== null ? String(Math.round(rawTorque)) : '--';
 
-    const labelBar = function (x, y, color, delay) {
-        const p = pulseAt(delay || 0);
-        cv.fillRoundRect(x, y, 3, 13, 1.5, [color[0], color[1], color[2], Math.round(255 * p)]);
+    const labelBar = function (x, y, color) {
+        cv.fillRoundRect(x, y, 3, 13, 1.5, [color[0], color[1], color[2], 235]);
     };
-    const progress = function (x, y, raw, max, color, endpointDelay, sheenDelay) {
+    const progress = function (x, y, raw, max, color) {
         cv.fillRoundRect(x, y, 160, 5, 2.5, [255, 255, 255, 31]);
         if (raw === null) return;
         const fw = 160 * clamp(raw / max, 0, 1);
-        cv.fillRoundRect(x, y, fw, 5, 2.5, color);
+        if (fw > 0.5) cv.fillRoundRect(x, y, fw, 5, 2.5, color);
         const px = x + fw, py = y + 2.5;
-        const ep = pulseAt(endpointDelay || 0);
-        cv.fillCircle(px, py, 7, [color[0], color[1], color[2], Math.round(255 * 0.25 * ep)]);
-        cv.fillCircle(px, py, 2.8, [255, 255, 255, Math.round(255 * ep)]);
-        // bar sheen: translateX 0 -> 58px over 2.6s, fading at both ends, clipped to the fill.
-        const u = ((((t + (sheenDelay || 0)) % 2.6) + 2.6) % 2.6) / 2.6;
-        let op;
-        if (u < 0.15) op = (u / 0.15) * 0.75;
-        else if (u < 0.85) op = 0.75 - ((u - 0.15) / 0.70) * 0.20;
-        else op = ((1 - u) / 0.15) * 0.55;
-        const sx = x + 4 + 58 * u;
-        const sw = Math.min(16, x + fw - sx);
-        if (sw > 0.2 && op > 0.01) {
-            cv.fillRoundRect(sx, y, sw, 5, 2.5, [255, 255, 255, Math.round(255 * op)]);
-        }
+        cv.fillCircle(px, py, 5.5, [color[0], color[1], color[2], 70]);
+        cv.fillCircle(px, py, 2.8, [255, 255, 255, 235]);
     };
 
     // left top: instant fuel
-    labelBar(46, 26, [255, 180, 92], 0);
+    labelBar(46, 26, [255, 180, 92]);
     drawOutlinedText(cv, font, '\u77ac\u65f6\u6cb9\u8017', 56, 39, 140, 14, lbl, 'left', false);
     drawOutlinedText(cv, font, inst, 24, 90, 70, 42, white, 'right', false);
     drawOutlinedText(cv, font, 'L/100km', 102, 87, 100, 14, unit, 'left', false);
-    progress(24, 108, rawInst, 20, [255, 180, 92, 255], 0, 0.2);
+    progress(24, 108, rawInst, 20, [255, 180, 92, 255]);
     // left bottom: average fuel
-    labelBar(46, 148, [132, 169, 206], 1.6);
+    labelBar(46, 148, [132, 169, 206]);
     drawOutlinedText(cv, font, '\u5e73\u5747\u6cb9\u8017', 56, 161, 140, 14, lbl, 'left', false);
     drawOutlinedText(cv, font, avg, 24, 212, 70, 38, white, 'right', false);
     drawOutlinedText(cv, font, 'L/100km', 102, 209, 100, 14, unit, 'left', false);
-    progress(24, 230, rawAvg, 20, [132, 169, 206, 255], 1.6, 1.3);
+    progress(24, 230, rawAvg, 20, [132, 169, 206, 255]);
     // right top: power
-    labelBar(230, 26, [69, 214, 255], 0);
+    labelBar(230, 26, [69, 214, 255]);
     drawOutlinedText(cv, font, '\u529f\u7387', 240, 39, 140, 14, lbl, 'left', false);
     drawOutlinedText(cv, font, power, 200, 90, 80, 42, white, 'right', false);
     drawOutlinedText(cv, font, 'kW', 288, 87, 60, 14, unit, 'left', false);
-    progress(208, 108, rawPower, 200, [69, 214, 255, 255], 1.6, 0.8);
+    progress(208, 108, rawPower, 200, [69, 214, 255, 255]);
     // right bottom: torque
-    labelBar(230, 148, [124, 140, 255], 1.6);
+    labelBar(230, 148, [124, 140, 255]);
     drawOutlinedText(cv, font, '\u626d\u77e9', 240, 161, 140, 14, lbl, 'left', false);
     drawOutlinedText(cv, font, torque, 200, 212, 80, 38, white, 'right', false);
     drawOutlinedText(cv, font, 'N\u00b7m', 288, 209, 60, 14, unit, 'left', false);
-    progress(208, 230, rawTorque, 450, [124, 140, 255, 255], 0, 1.9);
+    progress(208, 230, rawTorque, 450, [124, 140, 255, 255]);
 
     // page dots: page 2 active
     cv.fillCircle(190, 320, 3.2, [255, 255, 255, 64]);
@@ -1032,7 +1084,10 @@ function dumpFrames(args, font) {
     try { cover = decodeCover(fs.readFileSync(args.cover)); } catch (e) {}
     const weather = readJson(args.weather) || {};
     const vehicle = readJson(args.vehicle) || {};
-    const base = renderMediaBase(media, cover, font);
+    const lrc = readJson(args.lyrics);
+    const lyrics = media && Array.isArray(media.lyrics) ? media.lyrics : [];
+    const nextLine = nextLyricFrom(lrc, lyrics.length ? lyrics[lyrics.length - 1] : '', Number(media.positionMs) || 0);
+    const base = renderMediaBase(media, cover, font, null, nextLine);
     writeRaw(path.join(dir, 'media-base.rgba'), base);
     writeRaw(path.join(dir, 'eq.rgba'), renderEq(1.2));
     writeRaw(path.join(dir, 'knob.rgba'), renderKnob(1.2, media.durationMs > 0 ? clamp((media.positionMs || 0) / media.durationMs, 0, 1) : 0,
@@ -1040,7 +1095,7 @@ function dumpFrames(args, font) {
     fontForTop = font;
     writeRaw(path.join(dir, 'top.rgba'), renderTopCard(weather, new Date(), font));
     writeRaw(path.join(dir, 'bc1.rgba'), renderBC1(vehicle, font));
-    writeRaw(path.join(dir, 'bc2.rgba'), renderBC2(vehicle, font, 1.2));
+    writeRaw(path.join(dir, 'bc2.rgba'), renderBC2(vehicle, font));
     console.log('dumped frames to ' + dir);
 }
 
@@ -1056,6 +1111,7 @@ function main() {
         weather: null, weatherKey: '', dateKey: '',
         vehicle: null, vehicleKey: '', bcPage: 1, bcClicks: 0, bcInit: false, bcVisualKey: '',
         lastWeatherFetch: 0,
+        lrc: null, lrcKey: '', lrcTrackKey: '', nextLyric: '',
     };
     let layer = { base: 0, eq: 0, knob: 0, top: 0, bc: 0 };
     let crReady = false;
@@ -1085,7 +1141,7 @@ function main() {
             state.bgData = renderBackground(state.cover).data;
             state.bgSha = sha;
         }
-        return renderMediaBase(media, state.cover, font, state.bgData);
+        return renderMediaBase(media, state.cover, font, state.bgData, state.nextLyric);
     }
 
     function sendAll() {
@@ -1106,7 +1162,7 @@ function main() {
             setVisible(layer.top, true);
         }
         if (layer.bc) {
-            sendLayer(layer.bc, state.bcPage === 2 ? renderBC2(state.vehicle, font, Date.now() / 1000) : renderBC1(state.vehicle, font));
+            sendLayer(layer.bc, state.bcPage === 2 ? renderBC2(state.vehicle, font) : renderBC1(state.vehicle, font));
             setVisible(layer.bc, true);
         }
     }
@@ -1124,10 +1180,16 @@ function main() {
     });
     cr.connect();
 
+    function weatherRetrySoon() {
+        // Try again in a minute instead of waiting 30 min; the first fetch at
+        // boot often runs before the phone hotspot/uplink is online.
+        state.lastWeatherFetch = Date.now() - WEATHER_INTERVAL_MS + WEATHER_RETRY_MS;
+    }
+
     function fetchWeather(force) {
         if (args.noWeatherFetch) return;
         const now = Date.now();
-        if (!force && now - state.lastWeatherFetch < 30 * 60 * 1000) return;
+        if (!force && now - state.lastWeatherFetch < WEATHER_INTERVAL_MS) return;
         state.lastWeatherFetch = now;
         try {
             const py = fs.existsSync(args.python) ? args.python : 'python3';
@@ -1143,15 +1205,18 @@ function main() {
                     if (err) {
                         const detail = stderr ? ' ' + String(stderr).trim().slice(0, 200) : '';
                         log('weather fetch failed: ' + (err.message || err) + detail);
+                        weatherRetrySoon();
                         return;
                     }
                     let snapshot;
                     try { snapshot = JSON.parse(String(stdout || '').trim()); } catch (e) {
                         log('weather parse failed: ' + (e && e.message || e));
+                        weatherRetrySoon();
                         return;
                     }
                     if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
                         log('weather parse failed: invalid snapshot');
+                        weatherRetrySoon();
                         return;
                     }
                     const tmp = args.weather + '.' + process.pid + '.tmp';
@@ -1162,15 +1227,79 @@ function main() {
                     } catch (e) {
                         log('weather write failed: ' + (e && e.message || e));
                         try { fs.unlinkSync(tmp); } catch (_) {}
+                        weatherRetrySoon();
                     }
                 });
-            if (child && child.on) child.on('error', function (err) { log('weather exec failed: ' + err.message); });
-        } catch (e) { log('weather spawn failed: ' + e.message); }
+            if (child && child.on) child.on('error', function (err) { log('weather exec failed: ' + err.message); weatherRetrySoon(); });
+        } catch (e) { log('weather spawn failed: ' + e.message); weatherRetrySoon(); }
+    }
+
+    function fetchLyrics(media) {
+        const title = String(media && media.title || '').trim();
+        const artist = String(media && media.artist || '').trim();
+        try {
+            const py = fs.existsSync(args.python) ? args.python : 'python3';
+            const opts = { timeout: 15000, maxBuffer: 512 * 1024 };
+            if (process.platform !== 'win32' && typeof process.getuid === 'function' && process.getuid() === 0) {
+                opts.uid = 61010;
+            }
+            const child = cp.execFile(py, [
+                path.join(__dirname, 'lyrics_fetch.py'),
+                '--title', title.slice(0, 128), '--artist', artist.slice(0, 128),
+                '--duration-ms', String(Math.round(Number(media && media.durationMs) || 0)), '--stdout',
+            ], opts, function (err, stdout, stderr) {
+                if (err) {
+                    const detail = stderr ? ' ' + String(stderr).trim().slice(0, 160) : '';
+                    log('lyrics fetch failed: ' + (err.message || err) + detail);
+                    return;
+                }
+                let snapshot;
+                try { snapshot = JSON.parse(String(stdout || '').trim()); } catch (e) {
+                    log('lyrics parse failed: ' + (e && e.message || e));
+                    return;
+                }
+                if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return;
+                if (snapshot.error) log('lyrics lookup: ' + String(snapshot.error).slice(0, 120));
+                else log('lyrics loaded: ' + (Array.isArray(snapshot.lines) ? snapshot.lines.length : 0) + ' lines');
+                const tmp = args.lyrics + '.' + process.pid + '.tmp';
+                try {
+                    mkdirp(path.dirname(args.lyrics));
+                    fs.writeFileSync(tmp, JSON.stringify(snapshot) + '\n');
+                    fs.renameSync(tmp, args.lyrics);
+                } catch (e) {
+                    log('lyrics write failed: ' + (e && e.message || e));
+                    try { fs.unlinkSync(tmp); } catch (_) {}
+                }
+            });
+            if (child && child.on) child.on('error', function (err) { log('lyrics exec failed: ' + err.message); });
+        } catch (e) { log('lyrics spawn failed: ' + e.message); }
+    }
+
+    function maybeFetchLyrics(media) {
+        if (args.noLyricsFetch) return;
+        const title = String(media && media.title || '').trim();
+        const artist = String(media && media.artist || '').trim();
+        if (!title) return;
+        const trackKey = title + '\n' + artist;
+        if (trackKey === state.lrcTrackKey) return;
+        state.lrcTrackKey = trackKey;
+        state.lrc = null;
+        state.lrcKey = '';
+        state.nextLyric = '';
+        try { if (fs.existsSync(args.lyrics)) fs.unlinkSync(args.lyrics); } catch (_) {}
+        fetchLyrics(media);
     }
 
     function refreshMedia(force) {
         const key = fileKey(args.media);
-        if (!force && key === state.mediaKey) return;
+        const lrcKey = fileKey(args.lyrics);
+        let lrcChanged = false;
+        if (lrcKey !== state.lrcKey) {
+            state.lrcKey = lrcKey;
+            state.lrc = lrcKey ? readJson(args.lyrics) : null;
+            lrcChanged = true;
+        }
+        if (!force && key === state.mediaKey && !lrcChanged) return;
         state.mediaKey = key;
         let media = readJson(args.media);
         if (media && media.state && typeof media.state === 'object') media = media.state;
@@ -1186,12 +1315,6 @@ function main() {
             }
         }
         const lyrics = media && Array.isArray(media.lyrics) ? media.lyrics : [];
-        // Progress/time updates are drawn only in the small renderKnob overlay;
-        // the expensive 1088x480 base frame changes only with track/cover/lyrics.
-        const visualKey = [
-            media && media.active ? 1 : 0, media && media.title || '', media && media.artist || '', media && media.album || '',
-            lyrics.join('\n'), sha,
-        ].join('|');
         const active = !!(media && media.active && (media.title || media.artist));
         const wasVisible = state.mediaVisible;
         state.media = media;
@@ -1200,6 +1323,8 @@ function main() {
         state.durationMs = Number(media && media.durationMs) || 0;
         state.positionFrac = state.durationMs > 0 ? clamp(state.positionMs / state.durationMs, 0, 1) : 0;
         if (!active) {
+            state.nextLyric = '';
+            state.lrcTrackKey = '';
             if (wasVisible) {
                 [layer.base, layer.eq, layer.knob].forEach(function (r) { setVisible(r, false); });
                 log('media hidden');
@@ -1207,6 +1332,17 @@ function main() {
             state.mediaKey = key;
             return;
         }
+        maybeFetchLyrics(media);
+        const currentLyric = lyrics.length ? String(lyrics[lyrics.length - 1] || '') : '';
+        const next = nextLyricFrom(state.lrc, currentLyric, state.positionMs);
+        state.nextLyric = next;
+        // Progress/time updates are drawn only in the small renderKnob overlay;
+        // the expensive 1088x480 base frame changes only with track/cover/lyrics
+        // or when the upcoming lyric line changes.
+        const visualKey = [
+            media && media.active ? 1 : 0, media && media.title || '', media && media.artist || '', media && media.album || '',
+            lyrics.join('\n'), 'next:' + next, sha,
+        ].join('|');
         if (force || visualKey !== state.mediaVisualKey) {
             state.mediaVisualKey = visualKey;
             if (crReady) {
@@ -1268,7 +1404,7 @@ function main() {
         if (!force && page === oldPage && visualKey === state.bcVisualKey) return;
         state.bcVisualKey = visualKey;
         if (crReady && layer.bc) {
-            sendLayer(layer.bc, page === 2 ? renderBC2(vehicle, font, Date.now() / 1000) : renderBC1(vehicle, font));
+            sendLayer(layer.bc, page === 2 ? renderBC2(vehicle, font) : renderBC1(vehicle, font));
             setVisible(layer.bc, true);
         }
     }
@@ -1285,11 +1421,9 @@ function main() {
         try { fetchWeather(false); } catch (e) { log('weather: ' + (e && e.message || e)); }
     }, 250);
 
-    let animTick = 0;
     const anim = setInterval(function () {
         if (!crReady) return;
         const phase = Date.now() / 1000;
-        animTick++;
         if (state.mediaVisible) {
             try {
                 sendLayer(layer.eq, renderEq(phase));
@@ -1297,12 +1431,6 @@ function main() {
                 sendLayer(layer.knob, renderKnob(phase, state.positionFrac, state.positionMs, state.durationMs, font));
                 if (layer.knob) setVisible(layer.knob, true);
             } catch (e) { log('animation: ' + (e && e.message || e)); }
-        }
-        if (layer.bc && state.bcPage === 2 && (animTick % 2 === 0)) {
-            try {
-                sendLayer(layer.bc, renderBC2(state.vehicle, font, phase));
-                setVisible(layer.bc, true);
-            } catch (e) { log('bc animation: ' + (e && e.message || e)); }
         }
     }, 125);
 
@@ -1328,6 +1456,7 @@ module.exports = {
     renderTopCard: renderTopCard,
     renderBC1: renderBC1,
     renderBC2: renderBC2,
+    nextLyricFrom: nextLyricFrom,
     decodeCover: decodeCover,
     fitText: fitText,
     textWidth: textWidth,
