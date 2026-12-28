@@ -123,4 +123,49 @@ try {
     fs.rmSync ? fs.rmSync(tmpGen, { recursive: true, force: true }) : null;
 }
 
+// --- left-stalk BC button: bit 0x40, short press on release; long press ignored ---
+function resetBc() {
+    bridge.state.bcClicks = 0;
+    bridge.state.lastBcAt = 0;
+    bridge.state.lastBcSource = '';
+    Object.keys(bridge.bc.stalk).forEach(function (k) { delete bridge.bc.stalk[k]; });
+    bridge.bc.kombiSeen = false;
+    bridge.bc.kombiBcBase = null;
+    bridge.bc.kombiSelBase = null;
+    bridge.bc.rawStalk = null;
+    bridge.bc.rawKombi = '';
+}
+resetBc();
+assert.strictEqual(bridge.feedStalk({ operationColumnStalks: 0 }, 1000, 'isc'), false); // initial baseline
+assert.strictEqual(bridge.feedStalk({ operationColumnStalks: 64 }, 1100, 'isc'), false); // press
+assert.strictEqual(bridge.feedStalk({ operationColumnStalks: 64 }, 1200, 'isc'), false); // still held
+assert.strictEqual(bridge.feedStalk({ operationColumnStalks: 0 }, 1300, 'isc'), true); // release 200ms
+assert.strictEqual(bridge.state.bcClicks, 1);
+assert.strictEqual(bridge.state.lastBcSource, 'stalk_isc');
+// Same press echoed on the second signal within the cross-channel guard is deduped.
+assert.strictEqual(bridge.feedStalk({ operationColumnStalks: 64 }, 1310, 'isc_complete'), false);
+assert.strictEqual(bridge.feedStalk({ operationColumnStalks: 0 }, 1360, 'isc_complete'), false);
+assert.strictEqual(bridge.state.bcClicks, 1);
+// A long press (>1200 ms) does not count as a BC page click.
+assert.strictEqual(bridge.feedStalk({ operationColumnStalks: 64 }, 3000, 'isc'), false);
+assert.strictEqual(bridge.feedStalk({ operationColumnStalks: 0 }, 4300, 'isc'), false);
+assert.strictEqual(bridge.state.bcClicks, 1);
+// HBA pressed together with 0x40 is ignored.
+assert.strictEqual(bridge.feedStalk({ operationColumnStalks: 64 }, 5000, 'isc'), false);
+assert.strictEqual(bridge.feedStalk({ operationColumnStalks: 64, statusPushButtonMainBeamAssistant: 'GEDRUECKT' }, 5100, 'isc'), false);
+assert.strictEqual(bridge.feedStalk({ operationColumnStalks: 0 }, 5200, 'isc'), false);
+assert.strictEqual(bridge.state.bcClicks, 1);
+// KombiBC counter fallback: base sample, then change -> click; deduped near a stalk click.
+assert.strictEqual(bridge.feedKombiSelection({ statusActivationInstrumentPackContent: 1, statusActivationInstrumentPackBC: 5 }, 7000), false);
+assert.strictEqual(bridge.feedKombiSelection({ statusActivationInstrumentPackContent: 1, statusActivationInstrumentPackBC: 5 }, 7100), false);
+assert.strictEqual(bridge.feedKombiSelection({ statusActivationInstrumentPackContent: 1, statusActivationInstrumentPackBC: 6 }, 7200), true);
+assert.strictEqual(bridge.state.bcClicks, 2);
+assert.strictEqual(bridge.state.lastBcSource, 'kombi_sel');
+assert.strictEqual(bridge.feedKombiSelection({ statusActivationInstrumentPackContent: 1, statusActivationInstrumentPackBC: 7 }, 7300), false);
+// Content fallback applies only before a BC counter was ever seen.
+resetBc();
+assert.strictEqual(bridge.feedKombiSelection({ statusActivationInstrumentPackContent: 10 }, 8000), false);
+assert.strictEqual(bridge.feedKombiSelection({ statusActivationInstrumentPackContent: 11 }, 8200), true);
+assert.strictEqual(bridge.state.bcClicks, 1);
+
 console.log('PASS: vehicle SOME/IP data bridge decoding and config generator');

@@ -50,6 +50,12 @@ the source tree of `mgu-carlife-plus`, `idrive-apps` or `idrive7-cockpit-plus`.
 - **Open-Meteo** (<https://open-meteo.com/>): weather data used by
   `payload/cluster/weather_fetch.py`; Open-Meteo data is provided under
   CC BY 4.0. No API key or bundled data is included.
+- **Project Nayuki qrcodegen** (MIT License, Copyright (c) Project Nayuki,
+  <https://www.nayuki.io/page/qr-code-generator-library>):
+  `packages/projection-app/src/qrcodegen.js` is the JavaScript QR Code
+  generator library (v1.5.0 with the CommonJS export line), included to render
+  the debug-page QR code on the MGU app; the MIT notice is retained in the
+  file header.
 
 ### MIT License (cauliflowermossgrape/idrive7-apps)
 

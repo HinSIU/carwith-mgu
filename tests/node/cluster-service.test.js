@@ -53,14 +53,18 @@ async function main() {
         durationMs: 240000, positionMs: 96000,
     }));
     fs.writeFileSync(weatherPath, JSON.stringify({ enabled: true, text: '多云', icon: 'partly' }));
-    fs.writeFileSync(vehiclePath, JSON.stringify({
-        tpms: {
-            FL: { pressureBar: 2.4, tempC: 32 }, FR: { pressureBar: 2.4, tempC: 33 },
-            RL: { pressureBar: 2.5, tempC: 31 }, RR: { pressureBar: 2.5, tempC: 32 },
-        },
-        v12: 12.4, soc12: 64, oilTempC: 92, gearboxOilC: 78,
-        instFuelL100: 7.8, avgFuelL100: 8.6, powerKw: 135, torqueNm: 320,
-    }));
+    function writeVehicle(clicks) {
+        fs.writeFileSync(vehiclePath, JSON.stringify({
+            tpms: {
+                FL: { pressureBar: 2.4, tempC: 32 }, FR: { pressureBar: 2.4, tempC: 33 },
+                RL: { pressureBar: 2.5, tempC: 31 }, RR: { pressureBar: 2.5, tempC: 32 },
+            },
+            v12: 12.4, soc12: 64, oilTempC: 92, gearboxOilC: 78,
+            instFuelL100: 7.8, avgFuelL100: 8.6, powerKw: 135, torqueNm: 320,
+            bcClicks: clicks, lastBcAt: Date.now(), lastBcSource: 'stalk_isc', updatedAt: Date.now(),
+        }));
+    }
+    writeVehicle(0);
 
     const layers = new Map();
     const visible = new Map();
@@ -122,7 +126,7 @@ async function main() {
             MEDIA_SCRIPT,
             '--media', mediaPath, '--cover', coverPath, '--socket', socketPath,
             '--weather', weatherPath, '--vehicle', vehiclePath,
-            '--target', 'map', '--bc-cycle-sec', '1', '--no-weather-fetch',
+            '--target', 'map', '--no-weather-fetch',
         ], { stdio: ['ignore', 'ignore', 'pipe'] });
         child.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
 
@@ -152,13 +156,28 @@ async function main() {
         assert.strictEqual(frameBytes.get(baseLayer.ref), 1088 * 480 * 4);
         const topFrameBefore = frameCounts.get(top.ref);
         const bcFrameBefore = frameCounts.get(bc.ref);
-
-        // BC page 2 (starts at 1s) animates the BC layer about 4fps.
-        await waitFor(() => frameCounts.get(bc.ref) >= bcFrameBefore + 3, 5000, 'BC page 2 animation frames');
         assert.ok(bcFrameBefore >= 1);
+        // No automatic page cycling: page 1 stays static when the file is unchanged.
+        await sleep(1300);
+        assert.strictEqual(frameCounts.get(bc.ref), bcFrameBefore, 'BC page 1 must not auto-switch or animate');
         // Media animation overlays keep updating while active.
         const eqLayer = mapLayers.find((l) => l.x === 520 && l.y === 252);
         assert.ok(frameCounts.get(eqLayer.ref) >= 3, 'equalizer should animate');
+
+        // One BC button click switches to page 2, which animates at about 4fps.
+        writeVehicle(1);
+        await waitFor(() => frameCounts.get(bc.ref) >= bcFrameBefore + 3, 5000, 'BC page 2 animation after click');
+        // A second click returns to static page 1 (no auto cycle, no animation).
+        const beforeBack = frameCounts.get(bc.ref);
+        writeVehicle(2);
+        await waitFor(() => frameCounts.get(bc.ref) >= beforeBack + 1, 3000, 'BC page 1 after second click');
+        await sleep(150);
+        const afterBack = frameCounts.get(bc.ref);
+        await sleep(800);
+        assert.strictEqual(frameCounts.get(bc.ref), afterBack, 'BC page 1 must stay static after switching back');
+        // A third click switches to page 2 again.
+        writeVehicle(3);
+        await waitFor(() => frameCounts.get(bc.ref) >= afterBack + 3, 4000, 'BC page 2 after third click');
 
         // Updating weather refreshes the top panel layer.
         fs.writeFileSync(weatherPath, JSON.stringify({ enabled: true, text: '晴', icon: 'sunny' }));
@@ -187,7 +206,7 @@ async function main() {
 
         assert.strictEqual(badFrame, null, String(badFrame));
         assert.ok(setOps.some((m) => m.visible === 0), 'visibility hide messages were sent');
-        console.log('PASS: cluster service layers, BC page cycling, animation and media hide/show');
+        console.log('PASS: cluster service layers, BC button page switching, animation and media hide/show');
     } catch (error) {
         if (stderr) process.stderr.write(stderr);
         throw error;

@@ -5,9 +5,13 @@
 // animations; status is polled every second only while one of our pages is
 // visible.
 
+const fs = require('fs');
 const net = require('net');
+const os = require('os');
+const path = require('path');
 const model = require('./ui_model.js');
 const speller = require('./speller.js');
+const qrPng = require('./qr_png.js').qrPng;
 
 function log(message) {
     console.log('CarWith UI: ' + String(message));
@@ -42,9 +46,10 @@ const COMPONENT_NAMES = [
     'homeStatus', 'homeSub', 'homePrimary', 'homeWifi', 'homeDebug', 'homeNote',
     'wifiStatus', 'wifiNote', 'wifiPower', 'wifi5', 'wifiScan', 'wifiListHeader', 'wifiList', 'wifiEmpty', 'wifiForget',
     'forgetStatus', 'forgetNote', 'forgetList', 'forgetEmpty',
-    'debugStatus', 'debugSub', 'debugNote', 'debugToggle', 'debugPort', 'debugAddress',
+    'debugStatus', 'debugSub', 'debugNote', 'debugToggle', 'debugPort', 'debugAddress', 'debugQr',
     'debugApiHeader', 'debugApiStatus', 'debugApiDebug', 'debugApiLogs', 'debugHint',
 ];
+const QR_MAX_PX = 240;
 
 let OnlineApp;
 try {
@@ -132,6 +137,7 @@ class CarWithApplication extends OnlineApp {
         this._ready = false;
         this._spellSeq = 0;
         this._seenHidden = false;
+        this._qr = { key: null, file: null, chain: Promise.resolve() };
 
         this.on('error', report);
         this.on('entryPointExecute', (uuid) => {
@@ -464,6 +470,74 @@ class CarWithApplication extends OnlineApp {
         this._render();
     }
 
+    _qrDir() {
+        const uid = typeof process.getuid === 'function' ? process.getuid() : 'x';
+        const base = fs.existsSync('/dev/shm') ? '/dev/shm' : os.tmpdir();
+        const dir = path.join(base, 'carwith_ui_qr_' + uid);
+        try {
+            if (!fs.existsSync(dir)) fs.mkdirSync(dir);
+            fs.chmodSync(dir, 0o755);
+        } catch (_) { /* best effort */ }
+        return dir;
+    }
+
+    _retireQr(bundle, file) {
+        if (!file) return Promise.resolve();
+        let p;
+        try {
+            p = bundle && bundle.destroyResourceHandles
+                ? Promise.resolve(bundle.destroyResourceHandles([file]))
+                : Promise.resolve();
+        } catch (_) {
+            p = Promise.resolve();
+        }
+        return p.catch((error) => log('QR cleanup: ' + (error && error.message))).then(() => {
+            try { fs.unlinkSync(file); } catch (_) {}
+        });
+    }
+
+    _showQr(text) {
+        const value = text ? String(text) : '';
+        this._show('debugQr', !!value);
+        if (this._qr.key === value) return;
+        this._qr.key = value;
+        this._qr.chain = this._qr.chain.then(() => {
+            const rhmi = this._rhmi;
+            const comp = this._components.debugQr;
+            if (!rhmi || !comp || !rhmi.getResourceBundle) return undefined;
+            const bundle = rhmi.getResourceBundle();
+            const old = this._qr.file;
+            if (!value) {
+                this._qr.file = null;
+                return this._retireQr(bundle, old);
+            }
+            let file = null;
+            try {
+                const dir = this._qrDir();
+                const image = qrPng(value, QR_MAX_PX);
+                file = path.join(dir, 'qr_debug_' + Date.now() + '.png');
+                fs.writeFileSync(file, image.png);
+                try { fs.chmodSync(file, 0o644); } catch (_) {}
+            } catch (error) {
+                log('QR generate failed: ' + (error && error.message));
+                this._qr.key = null;
+                this._show('debugQr', false);
+                return undefined;
+            }
+            return Promise.resolve(bundle.createResourceHandles([file]))
+                .then(() => comp.setValue(0, 'Graphic', file, 'ResourceId'))
+                .then(() => (rhmi.flush ? rhmi.flush() : undefined))
+                .then(() => {
+                    this._qr.file = file;
+                    return this._retireQr(bundle, old);
+                }, (error) => this._retireQr(bundle, file).then(() => { throw error; }));
+        }).catch((error) => {
+            log('QR display failed: ' + (error && error.message));
+            this._qr.key = null;
+            this._show('debugQr', false);
+        });
+    }
+
     _maybeAutoScan() {
         if (!this._visibleStates.has('wifi')) return;
         const wifi = this._wifi();
@@ -623,6 +697,7 @@ class CarWithApplication extends OnlineApp {
         this._pair('debugToggle', debug.toggle.left, debug.toggle.right);
         this._pair('debugPort', debug.port.left, debug.port.right);
         this._pair('debugAddress', debug.address.left, debug.address.right);
+        this._showQr(debug.qrText);
     }
 }
 

@@ -20,7 +20,7 @@ const COMPONENT_NAMES = [
     'homeStatus', 'homeSub', 'homePrimary', 'homeWifi', 'homeDebug', 'homeNote',
     'wifiStatus', 'wifiNote', 'wifiPower', 'wifi5', 'wifiScan', 'wifiListHeader', 'wifiList', 'wifiEmpty', 'wifiForget',
     'forgetStatus', 'forgetNote', 'forgetList', 'forgetEmpty',
-    'debugStatus', 'debugSub', 'debugNote', 'debugToggle', 'debugPort', 'debugAddress',
+    'debugStatus', 'debugSub', 'debugNote', 'debugToggle', 'debugPort', 'debugAddress', 'debugQr',
     'debugApiHeader', 'debugApiStatus', 'debugApiDebug', 'debugApiLogs', 'debugHint',
 ];
 
@@ -264,6 +264,11 @@ async function main() {
     rhmi.openEntryState = () => { rhmi._show('main'); return Promise.resolve(); };
     rhmi.mapEntryState = () => Promise.resolve();
     rhmi.flush = () => Promise.resolve();
+    const resourceCalls = [];
+    rhmi.getResourceBundle = () => ({
+        createResourceHandles: (files) => { resourceCalls.push(['create', files.slice()]); return Promise.resolve(); },
+        destroyResourceHandles: (files) => { resourceCalls.push(['destroy', files.slice()]); return Promise.resolve(); },
+    });
     rhmi.componentValues = function () {
         const out = {};
         for (const name of Object.keys(components)) out[name] = Object.assign({ values: components[name].values, props: components[name].props, rowCount: components[name].rowCount }, {});
@@ -437,6 +442,15 @@ async function main() {
         await waitFor(() => text('debugStatus') === '调试接口 已开启', 3000, 'debug enabled status');
         assert.strictEqual(col('debugToggle', 'Text2ndCol'), '开');
         assert.strictEqual(col('debugAddress', 'Text2ndCol'), 'http://172.20.10.2:9000');
+        // The debug URL is shown as a QR picture via the RHMI resource bundle.
+        await waitFor(() => components.debugQr.values['0.Graphic'] && components.debugQr.props.Visible === 1, 4000, 'QR code graphic');
+        const qrFile = components.debugQr.values['0.Graphic'];
+        assert.ok(fs.existsSync(qrFile), 'QR PNG file exists');
+        const qrBytes = fs.readFileSync(qrFile);
+        assert.deepStrictEqual(Array.from(qrBytes.slice(0, 4)), [0x89, 0x50, 0x4e, 0x47]);
+        assert.strictEqual(qrBytes.readUInt32BE(16), qrBytes.readUInt32BE(20), 'QR is square');
+        assert.ok(qrBytes.readUInt32BE(16) >= 120 && qrBytes.readUInt32BE(16) <= 240, 'QR size within picture limit');
+        assert.ok(resourceCalls.some((c) => c[0] === 'create' && c[1][0] === qrFile), 'resource handle created for QR');
         // API row help note
         await sleep(450);
         components.debugApiDebug.trigger(0);
@@ -447,6 +461,9 @@ async function main() {
         components.debugToggle.trigger(0);
         await waitFor(() => text('debugStatus') === '调试接口 已关闭', 3000, 'debug disabled status');
         assert.strictEqual(col('debugAddress', 'Text2ndCol'), '--');
+        await waitFor(() => components.debugQr.props.Visible === 0, 3000, 'QR hidden when debug off');
+        await waitFor(() => !fs.existsSync(qrFile), 3000, 'QR file removed when debug off');
+        assert.ok(resourceCalls.some((c) => c[0] === 'destroy' && c[1][0] === qrFile), 'resource handle destroyed');
 
         // Leaving all pages stops polling (no status requests while hidden).
         rhmi._show('wifi');

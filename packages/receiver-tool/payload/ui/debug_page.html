@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CarWith 调试</title>
+<style>
+  :root { color-scheme: dark; --bg:#05090f; --card:#0d1622; --line:#243447; --text:#eef4fa; --muted:#93a7bd; --accent:#45d6ff; --green:#5be38e; --amber:#ffb45c; --red:#ff6b6b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:linear-gradient(180deg,#04080e,#08111c 60%,#05090f); color:var(--text); font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif; }
+  header { padding:18px 16px 12px; display:flex; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); background:#070d15; position:sticky; top:0; z-index:2; }
+  header h1 { margin:0; font-size:20px; letter-spacing:.5px; }
+  header .live { font-size:12px; color:var(--green); border:1px solid rgba(91,227,142,.4); border-radius:999px; padding:3px 10px; white-space:nowrap; }
+  main { max-width:980px; margin:0 auto; padding:14px 12px 40px; }
+  .card { background:rgba(13,22,34,.94); border:1px solid var(--line); border-radius:14px; padding:14px; margin:12px 0; }
+  .card h2 { margin:0 0 10px; font-size:16px; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+  .chip { border:1px solid var(--line); background:#0a1320; border-radius:10px; padding:6px 10px; font-size:13px; color:var(--muted); }
+  .chip b { color:var(--text); font-weight:600; margin-left:4px; }
+  .chip.ok b { color:var(--green); }
+  .chip.warn b { color:var(--amber); }
+  .chip.err b { color:var(--red); }
+  .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .kv { background:#0a1320; border:1px solid var(--line); border-radius:10px; padding:8px 10px; min-width:0; }
+  .kv .k { font-size:12px; color:var(--muted); }
+  .kv .v { font-size:14px; margin-top:2px; word-break:break-all; }
+  .actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  button, .btn { appearance:none; border:1px solid var(--accent); background:rgba(69,214,255,.14); color:var(--text); border-radius:10px; padding:10px 14px; font-size:14px; text-decoration:none; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; }
+  .btn.primary { background:linear-gradient(180deg,#2a8fb5,#1e6f90); border-color:#45d6ff; font-weight:700; }
+  .btn.ghost { border-color:var(--line); background:#0a1320; color:var(--muted); }
+  button:active, .btn:active { transform:translateY(1px); }
+  .hint { color:var(--muted); font-size:12px; margin:6px 0 8px; }
+  pre { margin:0; padding:12px; background:#060b12; border:1px solid var(--line); border-radius:10px; color:#b9d7ee; font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace; white-space:pre-wrap; word-break:break-word; max-height:52vh; overflow:auto; }
+  .err { color:var(--red); }
+  @media (max-width:520px) { .grid { grid-template-columns:1fr; } .actions .btn, .actions button { flex:1 1 100%; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>CarWith 调试</h1>
+  <span class="live" id="live">连接中…</span>
+</header>
+<main>
+  <section class="card">
+    <h2>当前状态</h2>
+    <div class="chips" id="chips"><span class="chip">加载中…</span></div>
+    <div class="grid" id="summary">
+      <div class="kv"><div class="k">手机热点</div><div class="v" id="s-uplink">--</div></div>
+      <div class="kv"><div class="k">CarWith</div><div class="v" id="s-carwith">--</div></div>
+      <div class="kv"><div class="k">导航</div><div class="v" id="s-nav">--</div></div>
+      <div class="kv"><div class="k">媒体</div><div class="v" id="s-media">--</div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>导出调试数据</h2>
+    <div class="actions">
+      <a class="btn primary" id="download" href="/api/bundle" download>下载调试数据包</a>
+      <button type="button" id="refreshLogs">刷新日志</button>
+      <a class="btn ghost" href="/api/debug" target="_blank" rel="noreferrer">原始调试 JSON</a>
+    </div>
+    <div class="hint">数据包包含当前状态、导航/媒体/天气/车辆数据与最近日志；请妥善保管，调试后删除。</div>
+  </section>
+
+  <section class="card">
+    <h2>实时调试数据</h2>
+    <div class="hint">每 2 秒自动刷新；仅显示当前车机内存中的只读调试数据。</div>
+    <pre id="debug">加载中…</pre>
+  </section>
+
+  <section class="card">
+    <h2>最近日志</h2>
+    <div class="hint" id="logsHint">最近 150 行 carwith 服务日志</div>
+    <pre id="logs">加载中…</pre>
+  </section>
+</main>
+<script>
+(function () {
+  'use strict';
+  function $(id) { return document.getElementById(id); }
+  function text(value, fallback) { return value === null || value === undefined || value === '' ? (fallback || '--') : String(value); }
+  function safe(value) { return text(value).replace(/[<>]/g, function (c) { return c === '<' ? '&lt;' : '&gt;'; }); }
+  function getJson(url) {
+    return fetch(url, { cache: 'no-store' }).then(function (response) {
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      return response.json();
+    });
+  }
+  function chip(label, value, cls) {
+    return '<span class="chip ' + (cls || '') + '">' + safe(label) + '<b>' + safe(value) + '</b></span>';
+  }
+  var lastStatus = null;
+  function refreshStatus() {
+    return getJson('/api/status').then(function (data) {
+      lastStatus = data;
+      $('live').textContent = '实时 · ' + new Date().toLocaleTimeString();
+      var u = data.uplink || {};
+      var t = data.transport || {};
+      var d = data.debug || {};
+      var chips = [];
+      chips.push(chip('热点', u.online ? ('已连接 ' + (u.wifi && u.wifi.ssid ? u.wifi.ssid : (u.name || ''))) : '未连接', u.online ? 'ok' : 'warn'));
+      var car = t.state === 'running' ? '已连接' : (t.state === 'searching' || t.state === 'connecting' ? '连接中' : (t.manualHold ? '已断开' : '未连接'));
+      chips.push(chip('CarWith', car, car === '已连接' ? 'ok' : (car === '未连接' || car === '已断开' ? 'warn' : '')));
+      chips.push(chip('调试接口', d.listening ? ('开启 :' + d.port) : (d.requested ? '等待热点' : '关闭'), d.listening ? 'ok' : 'warn'));
+      if (d.listening && d.firewall && d.firewall !== 'active') chips.push(chip('入站规则', d.firewall, 'err'));
+      chips.push(chip('版本', data.version || '--'));
+      $('chips').innerHTML = chips.join('');
+      $('s-uplink').textContent = u.online ? ((u.wifi && u.wifi.ssid) || u.name || '已连接') + ' · ' + text(u.ip) : '未连接';
+      $('s-carwith').textContent = car + (t.phoneName ? ' · ' + t.phoneName : '') + (t.lastError ? ' · ' + t.lastError : '');
+    }).catch(function (error) {
+      $('live').textContent = '连接中断';
+      $('chips').innerHTML = chip('错误', error.message, 'err');
+    });
+  }
+  function refreshDebug() {
+    return getJson('/api/debug').then(function (data) {
+      var files = data.files || {};
+      var nav = files.nav || {};
+      var media = files.media || {};
+      var transport = files.transport || {};
+      var navDistance = nav.distanceToManeuverMeters !== undefined && nav.distanceToManeuverMeters !== null ? nav.distanceToManeuverMeters : nav.distanceMeters;
+      var navText = nav.active ? ('导航中' + (nav.roadName ? ' · ' + nav.roadName : '') + (navDistance !== undefined && navDistance !== null ? ' · ' + navDistance + ' m' : '')) : '未导航';
+      $('s-nav').textContent = navText;
+      $('s-media').textContent = media.active ? ((media.title || '未知歌曲') + (media.artist ? ' · ' + media.artist : '')) : ('未播放' + (transport.state ? ' · 传输 ' + transport.state : ''));
+      $('debug').textContent = JSON.stringify(data, null, 2);
+      if (lastStatus && lastStatus.uplink && lastStatus.uplink.online) $('live').textContent = '实时 · ' + new Date().toLocaleTimeString();
+    }).catch(function (error) {
+      $('debug').textContent = '读取失败：' + error.message;
+    });
+  }
+  function refreshLogs() {
+    $('logsHint').textContent = '正在刷新日志…';
+    $('logs').textContent = '加载中…';
+    return getJson('/api/logs?lines=150').then(function (data) {
+      $('logs').textContent = (data.lines || []).join('\n') || '暂无日志';
+      $('logsHint').textContent = '最近 ' + (data.count || 0) + ' 行 carwith 服务日志';
+    }).catch(function (error) {
+      $('logs').textContent = '读取日志失败：' + error.message;
+      $('logsHint').textContent = '日志暂不可用';
+    });
+  }
+  $('refreshLogs').addEventListener('click', refreshLogs);
+  refreshStatus();
+  refreshDebug();
+  refreshLogs();
+  setInterval(refreshStatus, 2000);
+  setInterval(refreshDebug, 2000);
+  setInterval(refreshLogs, 15000);
+})();
+</script>
+</body>
+</html>

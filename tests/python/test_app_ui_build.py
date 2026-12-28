@@ -50,7 +50,7 @@ class AppUiBuildTests(unittest.TestCase):
             "wifiStatus", "wifiNote", "wifiPower", "wifi5", "wifiScan", "wifiListHeader",
             "wifiList", "wifiEmpty", "wifiForget",
             "forgetStatus", "forgetNote", "forgetList", "forgetEmpty",
-            "debugStatus", "debugSub", "debugNote", "debugToggle", "debugPort", "debugAddress",
+            "debugStatus", "debugSub", "debugNote", "debugToggle", "debugPort", "debugAddress", "debugQr",
             "debugApiHeader", "debugApiStatus", "debugApiDebug", "debugApiLogs", "debugHint",
         }
         self.assertTrue(expected.issubset(names), sorted(expected - names))
@@ -64,6 +64,11 @@ class AppUiBuildTests(unittest.TestCase):
         self.assertEqual(comps["25"]["rows"][0]["Text"]["value"], "扫描网络")
         self.assertEqual(comps["16"]["properties"]["Focusable"]["value"], 0)
         self.assertEqual(comps["13"]["properties"]["Focusable"]["value"], 3)
+        self.assertEqual(comps["52"]["type"], "label")
+        self.assertEqual(comps["52"]["name"], "debugQr")
+        self.assertEqual(comps["52"]["rows"], [{}])
+        self.assertEqual(comps["52"]["properties"]["Visible"]["value"], 0)
+        self.assertIn('id="52" type="label" widget="LT_Label_1Graphic_Scalable"', app_build.render_layout().decode("utf-8"))
         for container in containers.values():
             for comp in container["components"].values():
                 self.assertEqual(set(comp["properties"]), {"Visible", "Focusable"} if comp["type"] != "title" else {"Visible"})
@@ -76,6 +81,8 @@ class AppUiBuildTests(unittest.TestCase):
         self.assertIn("javascript/app.js", files)
         self.assertIn("javascript/ui_model.js", files)
         self.assertIn("javascript/speller.js", files)
+        self.assertIn("javascript/qr_png.js", files)
+        self.assertIn("javascript/qrcodegen.js", files)
         application = json.loads(files["rhmiData/application.json"].decode("utf-8"))
         self.assertEqual(application["application"]["defaultLanguage"], "zh_CN")
         self.assertIn("同一手机热点下的电脑可直接访问访问地址", files["rhmiData/uiDescriptions/ID7/uiDescription.json"].decode("utf-8"))

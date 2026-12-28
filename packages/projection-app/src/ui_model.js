@@ -175,6 +175,7 @@ function debugView(status, note) {
         on: on,
         port: { left: '端口', right: String(d.port || 8787) + ' · 修改' },
         address: { left: '访问地址', right: d.listening && d.url ? d.url : '--' },
+        qrText: d.listening && d.url ? d.url + '/' : '',
         apiRows: [
             { path: '/api/status', left: '/api/status', right: '服务与连接状态' },
             { path: '/api/debug', left: '/api/debug', right: '调试数据汇总' },

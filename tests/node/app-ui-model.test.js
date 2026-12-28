@@ -143,6 +143,7 @@ assert.strictEqual(debug.status, '调试接口 已关闭');
 assert.strictEqual(debug.toggle.right, '关');
 assert.strictEqual(debug.port.right, '8787 · 修改');
 assert.strictEqual(debug.address.right, '--');
+assert.strictEqual(debug.qrText, '');
 assert.strictEqual(debug.apiRows.length, 3);
 assert.ok(debug.sub.indexOf('PhoneAP') >= 0 && debug.sub.indexOf('172.20.10.2') >= 0);
 
@@ -154,6 +155,7 @@ assert.strictEqual(debug.status, '调试接口 已开启');
 assert.strictEqual(debug.toggle.right, '开');
 assert.strictEqual(debug.port.right, '9000 · 修改');
 assert.strictEqual(debug.address.right, 'http://172.20.10.2:9000');
+assert.strictEqual(debug.qrText, 'http://172.20.10.2:9000/');
 
 // Waiting for the hotspot after it dropped: switch stays on, url is empty.
 debug = model.debugView(baseStatus({
@@ -163,6 +165,7 @@ debug = model.debugView(baseStatus({
 assert.strictEqual(debug.status, '调试接口 等待手机热点');
 assert.strictEqual(debug.toggle.right, '开');
 assert.strictEqual(debug.address.right, '--');
+assert.strictEqual(debug.qrText, '');
 assert.ok(debug.note.indexOf('等待手机热点恢复') >= 0);
 
 // Port occupied error is surfaced off/port-in-use.

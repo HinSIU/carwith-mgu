@@ -1,6 +1,6 @@
 # Projection App
 
-OAP 应用 ID：`carwith_projection`，当前版本：`0.7.0`。
+OAP 应用 ID：`carwith_projection`，当前版本：`0.8.0`。
 
 当前实现：
 
@@ -8,16 +8,17 @@ OAP 应用 ID：`carwith_projection`，当前版本：`0.7.0`。
   - `CarWith 连接`：状态、手动连接/取消/断开、Wi-Fi 设置与手机调试入口；
   - `Wi-Fi 设置`：Wi-Fi 开关、允许 5 GHz、扫描、网络列表、忘记已保存网络入口；
   - `忘记已保存网络`：已保存网络列表，点击即忘记并显示结果；
-  - `手机调试`：调试接口开关、端口修改、访问地址、只读接口说明。
+  - `手机调试`：调试接口开关、端口修改、访问地址、访问地址二维码、只读接口说明。
 - `src/app.js`：仅当页面可见时每 1 秒通过 `/run/carwith-ui.sock` 读取聚合状态；无变化不写 HMI；页面隐藏停止轮询；无自绘、无动画、无图片资源。
 - `src/ui_model.js`：纯视图状态模型（中文文案、按钮状态、列表行、端口/密码校验），可在 Node 离线测试。
 - `src/speller.js`：调用 ID7 系统输入键盘（Wi-Fi 密码、调试端口）。
+- `src/qr_png.js` + `src/qrcodegen.js`：调试接口开启时离线生成访问地址二维码 PNG，通过 RHMI ResourceBundle 显示到 `debugQr` 图片控件；关闭/断开时清理临时文件与资源句柄。qrcodegen 为 Project Nayuki（MIT），许可头保留在文件内。
 - 不直接访问 root 文件：Wi-Fi 控制、手动连接与调试接口由 `carwith-receiver` 的 `carwith-ui.service` 转发/管理。
 - 不包含 `node_modules/oap-sdk`，由车机 MGU Store 从原厂 donor 生成；
 - 应用本身不接管投屏；中控画面由原厂 CarLife 显示桥接呈现；
 - catalog 中应用条目声明 `requires: {"carwith-receiver": "<version>"}`，在 MGU Store 中只点击 `CarWith Bridge` 安装/更新时会自动安装或更新接收器依赖。
 
-设计、接口与实车验证说明：[docs/app-ui-design.md](../../docs/app-ui-design.md)、[docs/v0.7.0-app-ui.md](../../docs/v0.7.0-app-ui.md)。
+设计、接口与实车验证说明：[docs/app-ui-design.md](../../docs/app-ui-design.md)、[docs/v0.7.0-app-ui.md](../../docs/v0.7.0-app-ui.md)、[docs/v0.8.0-bc-web.md](../../docs/v0.8.0-bc-web.md)。
 
 后续工作：
 

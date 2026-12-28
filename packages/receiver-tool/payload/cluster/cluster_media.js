@@ -43,7 +43,6 @@ function parseArgs(argv) {
         vehicle: DEFAULT_VEHICLE,
         weatherConfig: DEFAULT_WEATHER_CONFIG,
         python: process.env.CARWITH_PYTHON || '/var/opt/mgu-python/current/bin/python3',
-        bcCycleSec: 12,
         noPanel: false,
         noWeatherFetch: false,
         dumpDir: '',
@@ -58,7 +57,6 @@ function parseArgs(argv) {
         else if (a === '--vehicle' && i + 1 < argv.length) out.vehicle = argv[++i];
         else if (a === '--weather-config' && i + 1 < argv.length) out.weatherConfig = argv[++i];
         else if (a === '--python' && i + 1 < argv.length) out.python = argv[++i];
-        else if (a === '--bc-cycle-sec' && i + 1 < argv.length) out.bcCycleSec = Math.max(0, parseFloat(argv[++i]) || 0);
         else if (a === '--no-panel') out.noPanel = true;
         else if (a === '--no-weather-fetch') out.noWeatherFetch = true;
         else if (a === '--dump-dir' && i + 1 < argv.length) out.dumpDir = argv[++i];
@@ -1062,12 +1060,11 @@ function main() {
     const state = {
         media: null, cover: null, coverSha: '', mediaKey: '', mediaVisible: false, positionFrac: 0,
         weather: null, weatherKey: '', dateKey: '',
-        vehicle: null, vehicleKey: '', bcPage: 1, bcKey: '',
+        vehicle: null, vehicleKey: '', bcPage: 1, bcClicks: 0, bcInit: false, bcVisualKey: '',
         lastWeatherFetch: 0,
     };
     let layer = { base: 0, eq: 0, halo: 0, knob: 0, top: 0, bc: 0 };
     let crReady = false;
-    const bcStart = Date.now();
     const cr = new ClusterRender('carwith_media', args.socket);
 
     function sendLayer(ref, frame) {
@@ -1076,11 +1073,6 @@ function main() {
     }
     function setVisible(ref, visible) {
         if (ref) cr.set(ref, { visible: !!visible });
-    }
-
-    function bcPageAt(now) {
-        if (!(args.bcCycleSec > 0)) return 1;
-        return 1 + (Math.floor(Math.max(0, now - bcStart) / (args.bcCycleSec * 1000)) % 2);
     }
 
     function createLayers() {
@@ -1213,15 +1205,38 @@ function main() {
         }
     }
 
+    function bcDataKey(v) {
+        return JSON.stringify([
+            v.tpms || null, v.v12, v.soc12, v.oilTempC, v.gearboxOilC,
+            v.instFuelL100, v.avgFuelL100, v.powerKw, v.torqueNm,
+        ]);
+    }
+
     function refreshBC(force) {
         const key = fileKey(args.vehicle);
-        const page = bcPageAt(Date.now());
-        if (!force && key === state.vehicleKey && page === state.bcPage) return;
+        if (!force && key === state.vehicleKey) return;
         state.vehicleKey = key;
+        const vehicle = readJson(args.vehicle) || {};
+        const clicks = Number(vehicle.bcClicks) || 0;
+        const oldPage = state.bcPage;
+        let page = oldPage;
+        if (state.bcInit) {
+            if (clicks > state.bcClicks) {
+                const delta = clicks - state.bcClicks;
+                page = ((page - 1 + delta) % 2) + 1;
+                log('BC button click x' + delta + ' -> page ' + page);
+            }
+        } else {
+            state.bcInit = true;
+        }
+        state.bcClicks = clicks;
         state.bcPage = page;
-        state.vehicle = readJson(args.vehicle) || {};
+        state.vehicle = vehicle;
+        const visualKey = page + '|' + bcDataKey(vehicle);
+        if (!force && page === oldPage && visualKey === state.bcVisualKey) return;
+        state.bcVisualKey = visualKey;
         if (crReady && layer.bc) {
-            sendLayer(layer.bc, page === 2 ? renderBC2(state.vehicle, font, Date.now() / 1000) : renderBC1(state.vehicle, font));
+            sendLayer(layer.bc, page === 2 ? renderBC2(vehicle, font, Date.now() / 1000) : renderBC1(vehicle, font));
             setVisible(layer.bc, true);
         }
     }

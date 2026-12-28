@@ -46,6 +46,10 @@ def _button(cid, name, text):
     return {"id": cid, "kind": "button", "name": name, "text": text}
 
 
+def _picture(cid, name):
+    return {"id": cid, "kind": "picture", "name": name}
+
+
 UI_STATES = [
     {
         "id": 1, "name": "ST_CarWith_Main", "parent": None, "title": "CarWith 连接",
@@ -98,11 +102,12 @@ UI_STATES = [
             _row(44, "debugToggle", "调试接口", "关"),
             _row(45, "debugPort", "端口", "8787 · 修改"),
             _row(46, "debugAddress", "访问地址", "--"),
+            _picture(52, "debugQr"),
             _label(47, "debugApiHeader", "只读接口"),
             _row(48, "debugApiStatus", "/api/status", "服务与连接状态"),
             _row(49, "debugApiDebug", "/api/debug", "调试数据汇总"),
             _row(50, "debugApiLogs", "/api/logs?lines=100", "最近服务日志"),
-            _text(51, "debugHint", "同一手机热点下的电脑可直接访问访问地址（默认关闭，重启车机后关闭；只读、不写入）"),
+            _text(51, "debugHint", "手机可扫描二维码打开调试页；同一手机热点下的电脑可直接访问访问地址（默认关闭，重启车机后关闭；只读、不写入）"),
         ],
     },
 ]
@@ -113,6 +118,7 @@ WIDGETS = {
     "text": "LT_Label_4Row_1TextDyn",
     "row": "LT_Button_1Row_2Col7030_2Text",
     "button": "LT_Button_1Row",
+    "picture": "LT_Label_1Graphic_Scalable",
 }
 
 
@@ -135,7 +141,7 @@ def render_layout(states=None):
         for comp in state["components"][1:]:
             kind = comp["kind"]
             widget = WIDGETS[kind]
-            ctype = "button" if kind in ("button", "row") else kind
+            ctype = "button" if kind in ("button", "row") else ("label" if kind == "picture" else kind)
             tag = '      <component id="%d" type="%s"%s>' % (
                 comp["id"], ctype, (' widget="%s"' % widget) if widget else "")
             lines.append(tag)
@@ -183,6 +189,14 @@ def build_ui_description(states=None):
                     "Text1stCol": {"value": comp.get("left", ""), "type": "Text"},
                     "Text2ndCol": {"value": comp.get("right", ""), "type": "Text"},
                 }]
+            elif kind == "picture":
+                name = comp["name"]
+                ctype = "label"
+                properties = {
+                    "Visible": {"value": 0, "type": "UInt"},
+                    "Focusable": {"value": 0, "type": "UInt"},
+                }
+                rows = [{}]
             else:
                 name = comp["name"]
                 ctype = "label"
@@ -314,6 +328,8 @@ def package():
         "javascript/app.js": (SRC / "app.js").read_bytes(),
         "javascript/ui_model.js": (SRC / "ui_model.js").read_bytes(),
         "javascript/speller.js": (SRC / "speller.js").read_bytes(),
+        "javascript/qr_png.js": (SRC / "qr_png.js").read_bytes(),
+        "javascript/qrcodegen.js": (SRC / "qrcodegen.js").read_bytes(),
     }
     for lang in ("en_GB", "zh_CN", "zh_TW"):
         files["rhmiData/variantGroups/Common/texts/" + lang + ".json"] = encode({"SID_CARWITH_BRIDGE": TITLE})

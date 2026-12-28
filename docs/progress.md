@@ -2,7 +2,7 @@
 
 更新时间：2026-12-28
 
-当前发布版本：`v0.7.0`
+当前发布版本：`v0.8.0`
 
 完整路线、里程碑与验收原则见 [project-plan.md](project-plan.md)。v0.6.0 后产品主线只保留两块：**仪表盘展示（中央屏 + BC 多功能卡）** 和 **HUD 展示（导航相关数据，内容/布局待定）**。
 
@@ -16,14 +16,14 @@
 | WP3 transport 与中控投屏 | 进行中（手机热点已实车验证） | 自动发现、CarLife 7 通道握手、UID 61010 降权、视音频/触控/按键转发、原厂 CarLife 显示桥接、首帧/视频流看门狗、`MediaTracker` 媒体与歌词解析、`NavState` 导航输出 | 更多媒体/歌词来源兼容；按仪表盘实车结果修正 |
 | WP3 音频路由 | 完成 | `carwith-mediasource.service` 自动切换到蓝牙媒体源，实车验证自动出声 | 多手机/多音源场景细化 |
 | WP5 应用与 MGU Store 打包 | 进行中 | 接收器工具/OAP 应用打包、GitHub Actions Release 与 catalog、U盘离线安装、诊断收集（含 weather/vehicle/ui） | 应用实车验证后按反馈修正；应用连接控制/导航调试等支撑界面按需完善 |
-| WP5 应用界面与手机调试 | v0.7.0 已实现，待实车验证 | 四页中文原生 RHMI 界面（CarWith 连接 / Wi-Fi 设置 / 忘记已保存网络 / 手机调试）；手动连接/取消/断开并暂停自动连接；Wi-Fi 开关/5GHz/扫描/系统密码键盘/忘记网络；只读调试 HTTP API（默认关闭、仅绑定手机热点 IP、默认 8787、端口可改 1024–65535、占用提示）；新增 `carwith-ui.service` 与 `transportd` 手动控制 socket | 实车验证 `mgu-uplink` 控制转发、应用 UID 访问 `/run/carwith-ui.sock`、系统 Speller、热点 IP/调试 API 连通性；按实车结果修正 |
+| WP5 应用界面与手机调试 | v0.7.0/v0.8.0 已实现，待实车验证 | 四页中文原生 RHMI 界面（CarWith 连接 / Wi-Fi 设置 / 忘记已保存网络 / 手机调试）；手动连接/取消/断开并暂停自动连接；Wi-Fi 开关/5GHz/扫描/系统密码键盘/忘记网络；只读调试 HTTP API（默认关闭、仅绑定手机热点 IP、默认 8787、端口可改 1024–65535、占用提示）；`v0.8.0` 增加调试 Web 页面（实时数据/日志/下载调试数据包）与应用内二维码（Nayuki qrcodegen）；新增 `carwith-ui.service`、nft 入站规则与 `transportd` 手动控制 socket | 实车验证 `mgu-uplink` 控制转发、应用 UID 访问 `/run/carwith-ui.sock`、系统 Speller、热点 IP/调试 Web/二维码/数据包连通性、二维码显示；按实车结果修正 |
 
 ## 主线 A：仪表盘展示
 
 | 工作包 | 状态 | 已完成 | 待完成 |
 |---|---|---|---|
 | A1 中央屏（媒体展示 + 顶部日期/天气） | v0.6.0 首次实现，待实车验证 | `map` target 沉浸式媒体展示：封面模糊背景 + 两侧大括号渐变、侧置封面、标题/歌手/专辑、两行歌词、底部进度条；均衡条/封面光环/旋转虚线环/进度圆点小图层动效；`panel` 顶部日期/天气（Open-Meteo，30 分钟缓存，缺失 `--`）；媒体不活跃隐藏并释放中央区域 | 实车验证封面/歌词/字体/布局与天气联网；确认 `map` 恢复原厂地图；根据实车结果修正 |
-| A2 BC 多功能卡 | v0.6.0 首次实现，待实车验证 | `panel` 右侧 392×338 透明无边框两页：第 1 页四轮胎压/胎温 + 12V/机油/变速箱油温；第 2 页瞬时油耗/平均油耗 + 功率/扭矩，带扫光/端点脉冲/竖条脉冲/背景呼吸；12 秒自动切页；`carwith-vehicle.service` 通过 SOME/IP 读取车辆数据，失败显示 `--` | 实车验证 SOME/IP 权限/字段/单位；补齐 12V 电压与瞬时油耗来源；验证 `panel 0x203` 隐藏原厂 `0x200` 与回退；接入 BC 按键切页；按实车观感调整布局/内容 |
+| A2 BC 多功能卡 | v0.6.0 首次实现、v0.8.0 BC 按键切页，待实车验证 | `panel` 右侧 392×338 透明无边框两页：第 1 页四轮胎压/胎温 + 12V/机油/变速箱油温；第 2 页瞬时油耗/平均油耗 + 功率/扭矩，带扫光/端点脉冲/竖条脉冲/背景呼吸；`v0.8.0` 取消自动切页，`vehicle_bridge.js` 读取 `de.bmw.body.Light` 的 `operationColumnStalks` bit `0x40`（`KombiIF.statusKombiSelection` 后备）短按切页，`cluster_media.js` 按 `bcClicks` 增量切换；`carwith-vehicle.service` 通过 SOME/IP 读取车辆数据，失败显示 `--` | 实车验证 Light/KombiIF 字段与按键时序、SOME/IP 权限/单位；补齐 12V 电压与瞬时油耗来源；验证 `panel 0x203` 隐藏原厂 `0x200` 与回退；按实车观感调整布局/内容 |
 | A3 仪表盘共享数据 | 进行中 | `carwith-vehicle.service`、`weather_fetch.py`、36px 字体图集、独立诊断文件、SOME/IP 配置生成器与离线测试 | 实车验证后修正字段/单位/降级策略 |
 
 设计图与说明：[idrive7-cluster-design.md](idrive7-cluster-design.md)、[idrive7-cluster-media.png](idrive7-cluster-media.png)、[idrive7-cluster-media-bc2.png](idrive7-cluster-media-bc2.png)、[idrive7-bc-pages.png](idrive7-bc-pages.png)；v0.6.0 实现与风险：[v0.6.0-cluster-overlay.md](v0.6.0-cluster-overlay.md)。
@@ -44,13 +44,13 @@
 python tools/run-checks.py
 ```
 
-当前包含 79 个 Python 测试、7 个 Node 测试、JSON 校验与 JS 语法检查（以 `python tools/run-checks.py` 实际输出为准）。
+当前包含 80 个 Python 测试、7 个 Node 测试、JSON 校验与 JS 语法检查（以 `python tools/run-checks.py` 实际输出为准）。
 
 ## 当前限制与待确认
 
 1. **仪表盘展示待实车验证**：v0.6.0 的中央屏、顶部日期/天气、BC 两页与车辆数据桥均为首次实现；需实车确认 `panel 0x203` 兼容性、SOME/IP 权限/字段/单位、天气联网、歌词推送与字体/布局效果。瞬时油耗与 12V 电压暂无可靠来源，缺失显示 `--`。
 2. **HUD 方案待定**：HUD 可用渲染通道、导航展示内容与布局均需后续确认，确认前不预设最终方案。
 3. **WLAN Direct / P2P 已暂停调试**：代码保留，默认使用手机热点；不作为当前主线。
-4. **应用界面与手机调试 API（v0.7.0，待实车验证）**：四页中文界面、Wi-Fi 控制转发、手动连接/暂停自动连接、系统输入键盘与只读调试 API 需实车验证；调试 API 首版无 Token，仅绑定手机热点 IP，使用后请关闭。详见 [v0.7.0-app-ui.md](v0.7.0-app-ui.md)。
+4. **应用界面与手机调试 API/Web 页面（v0.7.0/v0.8.0，待实车验证）**：四页中文界面、Wi-Fi 控制转发、手动连接/暂停自动连接、系统输入键盘、二维码显示、调试 Web 页面/数据包、nft 入站规则与 BC 按键切页均需实车验证；调试 API/Web 页面首版无 Token，仅绑定手机热点 IP，使用后请关闭。详见 [v0.7.0-app-ui.md](v0.7.0-app-ui.md)、[v0.8.0-bc-web.md](v0.8.0-bc-web.md)。
 5. **固件限制**：仅允许 `P18_23w44.2-1-3`，固件文件指纹不匹配时拒绝安装。
 6. **发布规则**：每次新版本必须同步更新 `CHANGELOG.md` 和 GitHub Release 说明。

@@ -1,8 +1,10 @@
+import io
 import json
 import os
 from pathlib import Path
 import socket
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -344,7 +346,7 @@ class DebugApiTests(unittest.TestCase):
         self.config.mkdir()
         self.uplink = FakeUplink("127.0.0.1", "wlan1")
         self.firewall = FakeFirewall()
-        self.status = lambda: {"version": "0.7.0", "uplink": self.uplink.snapshot()}
+        self.status = lambda: {"version": "0.7.0", "uplink": self.uplink.snapshot(), "debug": self.api.snapshot()}
         self.api = DebugApi(self.runtime, self.config, self.uplink, self.status,
                             log_provider=lambda lines: ["line1-" + str(lines), "line2"],
                             firewall=self.firewall)
@@ -426,6 +428,49 @@ class DebugApiTests(unittest.TestCase):
             urllib.request.urlopen(req, timeout=3)
         self.assertEqual(ctx.exception.code, 405)
         self.assertIn("只读", json.loads(ctx.exception.read().decode("utf-8"))["error"])
+
+    def test_web_page_and_debug_bundle_download(self):
+        (self.runtime / "nav.json").write_text(json.dumps({"active": True, "roadName": "测试路"}), encoding="utf-8")
+        (self.runtime / "transport.json").write_text(json.dumps({"state": "idle"}), encoding="utf-8")
+        (self.runtime / "media-cover.bin").write_bytes(b"\x89PNG\r\n")
+        self.api.port = 0
+        self.assertTrue(self.api.enable(True)["ok"])
+        port = self.api.snapshot()["port"]
+        with urllib.request.urlopen("http://127.0.0.1:%d/" % port, timeout=3) as response:
+            self.assertEqual(response.status, 200)
+            self.assertIn("text/html", response.headers.get("Content-Type"))
+            html = response.read().decode("utf-8")
+        self.assertIn("CarWith 调试", html)
+        self.assertIn("下载调试数据包", html)
+        self.assertIn("/api/status", html)
+        self.assertIn("/api/debug", html)
+        self.assertIn("setInterval(refreshStatus, 2000)", html)
+        self.assertNotIn("http://", html.replace("http://www.w3.org", ""))  # no external assets
+
+        with urllib.request.urlopen("http://127.0.0.1:%d/api/bundle" % port, timeout=5) as response:
+            self.assertEqual(response.status, 200)
+            self.assertIn("application/gzip", response.headers.get("Content-Type"))
+            disposition = response.headers.get("Content-Disposition") or ""
+            self.assertIn("attachment", disposition)
+            self.assertIn("carwith-debug-", disposition)
+            self.assertTrue(disposition.strip('"').endswith('.tgz"') or ".tgz" in disposition)
+            data = response.read()
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+            names = set(archive.getnames())
+            self.assertIn("README.txt", names)
+            self.assertIn("status.json", names)
+            self.assertIn("nav.json", names)
+            self.assertIn("transport.json", names)
+            self.assertIn("media-cover.bin", names)
+            self.assertIn("logs.txt", names)
+            self.assertNotIn("weather.json", names)  # missing file omitted
+            status = json.loads(archive.extractfile("status.json").read().decode("utf-8"))
+            self.assertEqual(status["version"], "0.7.0")
+            self.assertTrue(status["debug"]["listening"])
+            nav = json.loads(archive.extractfile("nav.json").read().decode("utf-8"))
+            self.assertEqual(nav["roadName"], "测试路")
+            logs = archive.extractfile("logs.txt").read().decode("utf-8")
+            self.assertIn("line1-300", logs)
 
     def test_hotspot_loss_stops_and_recovery_rebinds(self):
         self.api.port = 0

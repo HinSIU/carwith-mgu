@@ -13,6 +13,7 @@ HTTP debug API bound only to the head unit's current phone-hotspot address.
 import argparse
 import errno
 import http.server
+import io
 import ipaddress
 import json
 import os
@@ -24,6 +25,7 @@ import socketserver
 import stat
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 import urllib.parse
@@ -396,6 +398,7 @@ class DebugApi:
         self.uplink = uplink
         self.status_provider = status_provider
         self.log_provider = log_provider or default_logs_provider
+        self.page_path = Path(__file__).with_name("debug_page.html")
         self.firewall = firewall if firewall is not None else NftFirewall()
         self.firewall_state = ""
         self.lock = threading.RLock()
@@ -487,12 +490,13 @@ class DebugApi:
 
         return Handler
 
-    def _send_json(self, handler, status, payload, head=False):
-        body = (json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    def _send_bytes(self, handler, status, body, content_type, head=False, headers=None):
         try:
             handler.send_response(status)
-            handler.send_header("Content-Type", "application/json; charset=utf-8")
+            handler.send_header("Content-Type", content_type)
             handler.send_header("Cache-Control", "no-store")
+            for key, value in (headers or {}).items():
+                handler.send_header(key, value)
             handler.send_header("Content-Length", str(len(body)))
             handler.end_headers()
             if not head:
@@ -500,9 +504,75 @@ class DebugApi:
         except OSError:
             pass
 
+    def _send_json(self, handler, status, payload, head=False):
+        body = (json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+        self._send_bytes(handler, status, body, "application/json; charset=utf-8", head)
+
+    def make_bundle(self):
+        """Build a read-only debug tarball for download from the web page."""
+        now = int(time.time())
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            def add_bytes(name, data):
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                info.mtime = now
+                info.mode = 0o644
+                tar.addfile(info, io.BytesIO(data))
+
+            add_bytes("README.txt", (
+                "CarWith 调试数据包\n"
+                "包含当前状态、transport/nav/media/weather/vehicle 快照、媒体封面（如有）与最近日志。\n"
+                "可能包含路名、媒体信息、设备地址等隐私数据，调试结束后请删除。\n"
+            ).encode("utf-8"))
+            try:
+                snapshot = {"ok": True, "time": int(time.time() * 1000)}
+                snapshot.update(self.status_provider())
+            except Exception as exc:
+                snapshot = {"ok": False, "error": "状态读取失败", "detail": str(exc)}
+            add_bytes("status.json", (json.dumps(snapshot, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+            netd = read_json(self.runtime_dir / "status.json")
+            if netd is not None:
+                add_bytes("netd-status.json", (json.dumps(netd, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+            for name in ("transport", "nav", "media", "weather", "vehicle", "vehicle-extra"):
+                value = read_json(self.runtime_dir / (name + ".json"))
+                if value is not None:
+                    add_bytes(name + ".json", (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+            cover = self.runtime_dir / "media-cover.bin"
+            try:
+                if cover.is_file() and cover.stat().st_size <= 2 * 1024 * 1024:
+                    add_bytes("media-cover.bin", cover.read_bytes())
+            except OSError:
+                pass
+            try:
+                rows = self.log_provider(300)
+            except Exception:
+                rows = None
+            if rows:
+                add_bytes("logs.txt", ("\n".join(rows) + "\n").encode("utf-8"))
+        filename = "carwith-debug-" + time.strftime("%Y%m%d-%H%M%S") + ".tgz"
+        return buf.getvalue(), filename
+
     def _handle_http(self, handler, head=False):
         parsed = urllib.parse.urlsplit(handler.path)
         path = parsed.path
+        if path in ("/", "/index.html"):
+            try:
+                page = self.page_path.read_bytes()
+            except OSError:
+                page = "<!doctype html><meta charset='utf-8'><h1>CarWith 调试</h1><p>调试页面文件缺失</p>".encode("utf-8")
+            self._send_bytes(handler, 200, page, "text/html; charset=utf-8", head)
+            return
+        if path == "/api/bundle":
+            try:
+                data, filename = self.make_bundle()
+            except Exception as exc:
+                log("bundle failed: " + str(exc))
+                self._send_json(handler, 500, {"ok": False, "error": "调试数据包生成失败"}, head)
+                return
+            self._send_bytes(handler, 200, data, "application/gzip", head,
+                             {"Content-Disposition": 'attachment; filename="' + filename + '"'})
+            return
         if path == "/api/status":
             try:
                 status = self.status_provider()

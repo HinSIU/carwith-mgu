@@ -84,10 +84,110 @@ function state() {
         instFuelL100: null,
         fuelLh: null,
         injVolumeRaw: null,
+        bcClicks: 0,
+        lastBcAt: 0,
+        lastBcSource: "",
     };
 }
 
 const ST = state();
+/* Left-stalk BC button tracking (same decoding as idrive7-cockpit-plus):
+ * operationColumnStalks bit 0x40; a short release (<= 1200 ms) is one click.
+ * KombiIF pack counter is a fallback when the stalk broadcast is absent. */
+const BC = {
+    stalk: {},
+    kombiSeen: false,
+    kombiBcBase: null,
+    kombiSelBase: null,
+    rawStalk: null,
+    rawKombi: "",
+};
+let notifyBcChange = null;
+
+function isObj(v) {
+    return !!v && typeof v === "object";
+}
+
+function triggerBcClick(reason, nowMs) {
+    const now = typeof nowMs === "number" ? nowMs : Date.now();
+    const src = reason || "bc";
+    const minGap = ST.lastBcSource && ST.lastBcSource !== src ? 650 : 160;
+    if (ST.lastBcAt > 0 && now - ST.lastBcAt < minGap) return false;
+    ST.lastBcAt = now;
+    ST.bcClicks = (ST.bcClicks || 0) + 1;
+    ST.lastBcSource = src;
+    ST.updatedAt = now;
+    if (notifyBcChange) {
+        try { notifyBcChange(); } catch (e) {}
+    }
+    return true;
+}
+
+function feedStalk(v, nowMs, channel) {
+    const now = typeof nowMs === "number" ? nowMs : Date.now();
+    const raw = isObj(v) ? v.operationColumnStalks : v;
+    if (typeof raw === "number" && isFinite(raw)) BC.rawStalk = raw;
+    if (typeof raw !== "number" || !isFinite(raw) || raw < 0 || raw >= 255) return false;
+    const chKey = channel || "default";
+    const bcPressed = (raw & 0x40) !== 0;
+    let st = BC.stalk[chKey];
+    if (!st) {
+        BC.stalk[chKey] = { bcDown: bcPressed, downAt: bcPressed ? now : 0 };
+        return false;
+    }
+    if (isObj(v)) {
+        const hba = String(v.statusPushButtonMainBeamAssistant || "").toUpperCase();
+        if (hba && /GEDRUECKT|PRESSED|ACTIVE|ON/.test(hba) && !/KEINE|NOT|INACTIVE|OFF/.test(hba)) {
+            st.bcDown = false;
+            return false;
+        }
+    }
+    if (bcPressed) {
+        if (!st.bcDown) {
+            st.bcDown = true;
+            st.downAt = now;
+        }
+        return false;
+    }
+    if (st.bcDown) {
+        const heldMs = now - st.downAt;
+        st.bcDown = false;
+        if (heldMs >= 0 && heldMs <= 1200) return triggerBcClick("stalk_" + chKey, now);
+    }
+    return false;
+}
+
+function feedKombiSelection(v, nowMs) {
+    if (!isObj(v)) return false;
+    const c1 = typeof v.statusActivationInstrumentPackContent === "number" && v.statusActivationInstrumentPackContent < 65535
+        ? v.statusActivationInstrumentPackContent : null;
+    const c2 = typeof v.statusActivationInstrumentPackBC === "number" && v.statusActivationInstrumentPackBC < 2147483647
+        ? v.statusActivationInstrumentPackBC : null;
+    if (c1 === null && c2 === null) return false;
+    BC.rawKombi = String(c1) + ":" + String(c2);
+    if (c2 !== null) {
+        BC.kombiSeen = true;
+        if (BC.kombiBcBase === null || BC.kombiBcBase === undefined) {
+            BC.kombiBcBase = c2;
+            return false;
+        }
+        if (c2 !== BC.kombiBcBase) {
+            BC.kombiBcBase = c2;
+            return triggerBcClick("kombi_sel", nowMs);
+        }
+        return false;
+    }
+    if (BC.kombiSeen) return false;
+    if (BC.kombiSelBase === null || BC.kombiSelBase === undefined) {
+        BC.kombiSelBase = c1;
+        return false;
+    }
+    if (String(c1) !== String(BC.kombiSelBase)) {
+        BC.kombiSelBase = c1;
+        return triggerBcClick("kombi_sel", nowMs);
+    }
+    return false;
+}
 
 function recomputePower() {
     if (num(ST.torqueNm) !== null && num(ST.rpm) !== null) {
@@ -235,6 +335,10 @@ function main() {
         if (!configsOk) ST.error = 'someip configs unavailable';
     }
 
+    notifyBcChange = function () {
+        try { writeJsonAtomic(args.out, ST); } catch (e) { log('bc write failed: ' + e.message); }
+    };
+
     function loadConfig(iface) {
         const file = path.join(args.configDir, iface.replace(/\./g, '_') + '.json');
         return JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -334,6 +438,11 @@ function main() {
                 const l100 = bcToL100(raw * 0.1, v.statusUnitOfMeasurementConsumptionBC);
                 if (num(l100) !== null && l100 > 0 && l100 <= 99.9) ST.avgFuelL100 = Math.round(l100 * 10) / 10;
             },
+            statusKombiSelection: (v) => feedKombiSelection(v, Date.now()),
+        }));
+        watches.push(watch('de.bmw.body.Light', '1', {
+            IndicatorSteeringColumn: (v) => feedStalk(v, Date.now(), 'isc'),
+            IndicatorSteeringColumnComplete: (v) => feedStalk(v, Date.now(), 'isc_complete'),
         }));
         watches.push(watch('de.bmw.infrastructure.analytics.BasicDataSet', '1', {
             basicDataSet: (v) => {
@@ -387,5 +496,9 @@ module.exports = {
     updateTpms: updateTpms,
     recomputePower: recomputePower,
     readExtra: readExtra,
+    feedStalk: feedStalk,
+    feedKombiSelection: feedKombiSelection,
+    triggerBcClick: triggerBcClick,
+    bc: BC,
     state: ST,
 };

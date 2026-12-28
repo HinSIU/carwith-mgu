@@ -25,7 +25,12 @@
       "statusSwitchDriveDynamicSport2": "rs"
     },
     "de.bmw.infotainment.KombiIF": {
-      "statusBordcomputerAverage": "rs"
+      "statusBordcomputerAverage": "rs",
+      "statusKombiSelection": "rs"
+    },
+    "de.bmw.body.Light": {
+      "IndicatorSteeringColumn": "s",
+      "IndicatorSteeringColumnComplete": "s"
     },
     "de.bmw.infrastructure.analytics.BasicDataSet": {
       "basicDataSet": "rs"

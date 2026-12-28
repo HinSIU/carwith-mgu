@@ -2,6 +2,15 @@
 
 本项目每次发布新版本都必须更新本文件和 GitHub Release 说明，写清改动内容、适用范围和已知限制。
 
+## 0.8.0 · 调试 Web 页面/二维码与 BC 按键切页
+
+- 手机调试接口新增简洁中文 Web 页面（`http://<车机热点IP>:<端口>/`）：手机或同热点电脑打开后可查看实时连接状态、每 2 秒刷新的调试数据 JSON、最近日志，并可一键下载调试数据包（`.tgz`，包含状态快照、`transport`/`nav`/`media`/`weather`/`vehicle` 文件、媒体封面和最近日志）。
+- CarWith Bridge 应用“手机调试”页新增二维码图片：调试接口开启后自动显示调试页面 URL 的二维码，手机关闭 CarWith 后扫码即可访问；关闭接口/热点断开时二维码隐藏并清理临时图片；新增 Nayuki qrcodegen（MIT）用于离线生成二维码。
+- 多功能 BC 卡片取消 12 秒自动切页；改为接入方向盘左侧 BC 按键：`vehicle_bridge.js` 订阅 `de.bmw.body.Light` 的 `IndicatorSteeringColumn`/`IndicatorSteeringColumnComplete`（`operationColumnStalks` bit `0x40`，短按释放 ≤1200ms 计一次点击），并以 `KombiIF.statusKombiSelection` 作为后备；`vehicle.json` 新增 `bcClicks`/`lastBcAt`/`lastBcSource`，点击后立即写入状态，`cluster_media.js` 按 `bcClicks` 增量在 BC 第 1/2 页间切换（长按不切页，跨通道 650ms 去重）。
+- BC 第 1 页仅在数据变化时重绘，第 2 页显示期间仍保持约 4fps 动效；无自动轮播。
+- 新增/更新自动化测试：调试 Web 页面与数据包、二维码生成/资源句柄、BC 按键解码与去重、BC 按键切页与无自动切页；更新 README、应用界面设计说明与 U盘离线包：`carwith-mgu-usb-0.8.0.zip`。
+- 已知限制：调试 Web 页面/二维码扫码访问与 BC 按键实车信号（`Light`/`KombiIF` 字段、按键时序）需实车验证；调试接口首版仍无访问 Token，仅在调试时开启。
+
 ## 0.7.0 · MGU 应用界面、Wi-Fi 设置、手动连接与手机调试 API
 
 - 重写 `carwith_projection`（CarWith Bridge）应用界面：基于 ID7 RHMI 原生控件的四页中文界面（CarWith 连接 / Wi-Fi 设置 / 忘记已保存网络 / 手机调试），无自绘、无动画、无图片资源；仅页面可见时每 1 秒轮询状态，页面隐藏即停止。
