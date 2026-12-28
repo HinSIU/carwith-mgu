@@ -1,7 +1,7 @@
-# CarWith MGU Bridge — 项目计划（v0.9.1 后）
+# CarWith MGU Bridge — 项目计划（v0.9.2 后）
 
 - 更新日期：2026-12-28
-- 当前基线：`v0.9.1`
+- 当前基线：`v0.9.2`
 - 目标车型：2023 BMW G32 630GT，MGU / iDrive 7，带 HUD
 - 固件基线：`P18_23w44.2-1-3`
 - 手机基线：小米 CarWith `4.0.25-20261125`，CarLife+ `8.8.5`
@@ -12,7 +12,8 @@
 - 应用可打开与调试数据加固说明：[v0.8.2-ensure.md](v0.8.2-ensure.md)
 - 实车日志修复说明：[v0.8.3-fixes.md](v0.8.3-fixes.md)
 - 多功能 BC 三页设计与实现：[v0.9.0-bc3cards.md](v0.9.0-bc3cards.md)（设计示意图：[bc-three-cards-design.png](bc-three-cards-design.png)）
-- 实车调试包修复说明：[v0.9.1-fixes.md](v0.9.1-fixes.md)（封面边框方案展示图：[cover-frame-design.png](cover-frame-design.png)）
+- 实车调试包修复说明：[v0.9.1-fixes.md](v0.9.1-fixes.md)（封面边框方案展示图旧稿：[cover-frame-design.png](cover-frame-design.png)）
+- 自动蓝牙音频/顶部海拔/新设计说明：[v0.9.2-fixes.md](v0.9.2-fixes.md)（中央媒体 Apple 风格极简玻璃设计方案：[media-apple-glass-design.png](media-apple-glass-design.png)）
 
 ---
 
@@ -28,17 +29,17 @@
 - 所有自绘展示保留关闭/回滚能力；数据缺失时优雅降级，不因单类数据失败拖垮连接、仪表或其它服务；
 - 实车验证优先于继续堆叠未验证功能；涉及 `cluster-render`/HUD 目标冲突时，以原厂安全显示和可回退为前提。
 
-## 2. v0.9.1 已交付基线
+## 2. v0.9.2 已交付基线
 
 | 模块 | 当前状态 |
 |---|---|
 | 手机热点发现与 CarLife 会话 | 已实车验证 |
-| 中控投屏、音频自动切换 | 已实车验证 |
+| 中控投屏、音频自动切换 | 投屏已实车验证；`v0.9.2` 修复自动切换 HMI 菜单首次读取超时（3500 ms 超时 + 1800 ms 周期重试），待实车复测 |
 | 媒体/歌词解析（`0x10035`/`0x10036`） | 已实现，随 v0.6.0 展示待实车验证 |
 | 导航数据采集（`0x10030`/`0x10026` → `nav.json`） | 已实车抓包确认，已送入原厂桥接 guidance |
-| 仪表盘中央媒体展示与顶部日期 | v0.6.0 首次实现；v0.9.1 删除天气显示、改为单行歌词（不联网）并去掉两个音乐符号；封面边框高级感方案展示图待确认 |
+| 仪表盘中央媒体展示与顶部日期/海拔 | v0.6.0 首次实现；v0.9.1 删除天气显示、改为单行歌词（不联网）并去掉两个音乐符号；v0.9.2 顶部日期后显示海拔（xView/GPS 高度），并给出进度条/封面 Apple 风格极简玻璃设计图待确认 |
 | 右侧多功能 BC 三页 | v0.6.0 首次实现；v0.9.0 重构为 BC1 车辆状态 / BC2 油耗里程 / BC3 性能数据（G-force、Max G、单位跟随车机设置）；v0.9.1 修复 TASU 注入并适配 P18 实际单位字段，待实车验证 |
-| 车辆数据桥 `carwith-vehicle.service` | v0.6.0 首次实现；v0.9.1 修复 `getSomeip is not a function`（兼容 someip 模块对象），12V 电压/变速箱油温/燃油流量待实车验证 |
+| 车辆数据桥 `carwith-vehicle.service` | v0.6.0 首次实现；v0.9.1 修复 `getSomeip is not a function`（兼容 someip 模块对象），12V 电压/变速箱油温/燃油流量待实车验证；v0.9.2 新增 GPSData/Positioning 海拔（`altitudeM`） |
 | 天气抓取 | v0.9.1 按用户要求删除天气显示与 `weather_fetch.py` | 
 | MGU 应用界面（CarWith 连接 / Wi-Fi / 忘记网络 / 手机调试） | v0.7.0 首次实现；v0.8.1 启动容错；v0.8.2 修复入口打开时序；v0.8.3 修正 oap-sdk `initialized` 生命周期与入口点注册；v0.9.1 修正 `application.xml` 文字组件 `type="text"`→`type="label"` 并加入应用日志落盘/调试包收集，待实车验证 |
 | 手动连接/断开与暂停自动连接 | v0.7.0 首次实现，待实车验证 |
@@ -61,7 +62,7 @@
 
 ```text
 主线 A：仪表盘展示
-  ├── A1 中央屏（媒体展示 + 单行歌词 + 顶部日期附加层）
+  ├── A1 中央屏（媒体展示 + 单行歌词 + 顶部日期/海拔附加层）
   └── A2 BC 多功能三页卡（车辆状态 / 油耗里程 / 性能数据）
 
 主线 B：HUD 展示
@@ -79,9 +80,9 @@
 - 中央屏使用 `map` target（slot `0x100`，1088×480 @ world 416,120）；
 - 媒体展示：放大模糊封面背景 + 两侧大括号轮廓羽化、左侧封面、右侧标题/歌手/专辑、单行歌词（仅 CarLife 最新推送的一句，高亮 + 下划线，不联网）、底部进度条；
 - 小图层动效：均衡条、进度圆点/时间/进度填充小图层；
-- 顶部日期附加层：`panel` target（slot `0x203`），480×78 @ world 720,22，无底图/无边框/无竖线，仅居中显示日期（`v0.9.1` 删除天气显示与联网抓取）；
+- 顶部日期/海拔附加层：`panel` target（slot `0x203`），480×78 @ world 720,22，无底图/无边框/无竖线，居中显示 `日期 · 海拔 xx m`（`v0.9.1` 删除天气显示与联网抓取；`v0.9.2` 日期后增加 xView/GPS 海拔，缺失 `海拔 --`）；
 - 媒体不活跃或会话结束时隐藏媒体图层并释放中央区域，恢复原厂中央地图；
-- 封面边框高级感优化方案展示图：[cover-frame-design.png](cover-frame-design.png)（当前/方案 A 磨砂玻璃/方案 B 金属倒角/方案 C 双层悬浮玻璃，待确认后实现）。
+- 进度条与封面 Apple 风格极简玻璃方案展示图：[media-apple-glass-design.png](media-apple-glass-design.png)（当前对照/方案 A 极简玻璃推荐/方案 B 通透玻璃板/方案 C 克制无圆点，待确认后实现；旧稿 [cover-frame-design.png](cover-frame-design.png) 已被替代）。
 
 **待办**
 
@@ -90,10 +91,11 @@
    - 确认 CarWith/CarLife 推送歌词行与 `media.json` 更新频率是否足够驱动进度圆点；
    - 确认字体、字号、封面模糊背景与两侧羽化在真实仪表上的观感；
    - 确认媒体停止/断开后 `map` target 能恢复原厂地图；
-2. 顶部日期：
-   - 确认仅显示日期、无天气图标/文字且不再发起网络请求；
+2. 顶部日期/海拔：
+   - 确认无天气图标/文字且不再发起网络请求，日期后显示 `海拔 xx m`；
+   - 检查 `vehicle.json` 的 `altitudeM/altitudeSource/altitudeAt` 与 `watchErrors`，确认 GPSData/Positioning 可读；
    - 验证 `panel 0x203` 与原厂 HUD/其它 `panel` 应用不冲突，必要时提供 `--no-panel` 回退；
-3. 封面边框：等用户确认方案 A/B/C（或组合）后实现到 `cluster_media.js` 并补测试；
+3. 进度条与封面：等用户确认方案 A/B/C（或组合）后实现到 `cluster_media.js` 并补测试；
 4. 根据实车结果修正布局、可读性、性能与异常处理。
 
 **明确不做**
@@ -130,7 +132,7 @@
 #### A3 仪表盘共享数据与支撑
 
 - 车辆数据桥：保持 `carwith-vehicle.service` 独立于 `carwith-cluster.service`，SOME/IP 失败时仍持续输出空值快照，展示层显示 `--`；
-- 网络：仪表盘不再抓取天气或在线歌词（`v0.9.1` 已删除 `weather_fetch.py`/`lyrics_fetch.py`）；
+- 网络：仪表盘不再抓取天气或在线歌词（`v0.9.1` 已删除 `weather_fetch.py`/`lyrics_fetch.py`）；`v0.9.2` 海拔来自本地 SOME/IP（GPSData / Positioning），不新增网络请求；
 - 字体图集：36px Noto Sans CJK（OFL 1.1），后续仅在实车确认缺字或清晰度问题时调整；
 - 诊断包：包含 `vehicle.json`、`vehicle-extra.json`、`media.json`、应用日志 `carwith-ui.log` 及 `carwith-vehicle` 日志，便于实车反馈。
 
@@ -175,7 +177,7 @@ HUD 后续只做 **导航相关数据展示**，不投放 CarLife 视频流、�
 |---|---|---|---|
 | M0 仪表盘实车验证 | 中央屏（单行歌词/无天气/无音符）、BC 三页、车辆数据桥与 TASU 只读数据、P18 单位解码 | 实车逐项验证并导出诊断包；明确问题清单 | 进行中（需车机） |
 | M0b 应用界面实车验证 | v0.7.0/v0.8.0 四页界面、Wi-Fi 控制转发、手动连接/暂停自动连接、手机调试 API/Web 页面、二维码、BC 按键切页 | 实车完成 [v0.7.0-app-ui.md](v0.7.0-app-ui.md) 与 [v0.8.0-bc-web.md](v0.8.0-bc-web.md) 验证清单：页面操作、`ui.sock`、`mgu-uplink` 转发、热点直连 API/Web/二维码/端口占用/关闭、BC 按键短按/长按 | 待开始（需车机） |
-| M1 仪表盘修正与稳定 | 根据 M0 修正媒体/单行歌词、封面边框已确认方案、SOME/IP 字段/单位、布局与 `panel` 兼容 | 中央屏与 BC 三页在实车稳定显示/隐藏/回退；数据缺失显示 `--` | 待开始 |
+| M1 仪表盘修正与稳定 | 根据 M0 修正媒体/单行歌词、进度条/封面已确认方案、顶部海拔、SOME/IP 字段/单位、布局与 `panel` 兼容 | 中央屏与 BC 三页在实车稳定显示/隐藏/回退；数据缺失显示 `--` | 待开始 |
 | M2 BC 数据补全 | 复测 TASU 12V 电压/变速箱油温/瞬时油耗、BC 按键切页、必要的数据/布局调整 | 按键切页可用；TASU 字段有值或缺失保持 `--` | 待开始 |
 | M3 HUD 通道验证与数据补齐 | 确认 HUD 可绘制通道、冲突让出；补齐导航字段映射 | 可安全绘制/隐藏并恢复原厂 HUD；`nav.json` 字段满足设计输入 | 待开始 |
 | M4 HUD 设计确认 | 确认 HUD 展示字段、布局、样式与降级规则 | 输出 HUD 设计稿并评审确认 | 待定 |
@@ -187,7 +189,7 @@ HUD 后续只做 **导航相关数据展示**，不投放 CarLife 视频流、�
 
 - 不修改原厂固件/二进制；安装/卸载可恢复原厂 `carlife.service` drop-in；
 - 媒体不活跃时 `map` target 恢复原厂中央区域；停止 `carwith-cluster`/`carwith-vehicle` 后 `panel` 与 `map` 图层释放；
-- 数据缺失不崩溃：车辆数据 `--`、无歌词显示“暂无歌词”；顶部日期不依赖网络；
+- 数据缺失不崩溃：车辆数据/海拔 `--`、无歌词显示“暂无歌词”；顶部日期/海拔不依赖网络；
 - HUD 无导航或服务异常时必须让出/隐藏，不能遮挡原厂安全信息；
 - 任何新展示层必须可在不卸载整个组件的情况下停止服务回退；
 - 每次发布同步更新 `CHANGELOG.md` 与 Release 说明；实车风险与限制写入对应版本文档。
@@ -197,9 +199,10 @@ HUD 后续只做 **导航相关数据展示**，不投放 CarLife 视频流、�
 1. `panel 0x203` 在目标车机上与原厂 HUD、其它 `panel` 应用是否存在冲突？停止服务后原厂 `0x200` 是否立即恢复？
 2. `carwith-vehicle.service` 以独立 Node 进程访问 `/usr/lib/someip.node` 是否需要额外权限/ACL/环境变量？实车各字段是否可读、单位是否正确？
 3. `v0.9.1` 修复 TASU 注入后，12V 电压、变速箱油温、燃油流量在目标车 DME/EGS 是否应答？若仍无应答是否接受继续显示 `--`？
-4. 封面边框选择哪个方案（A 磨砂玻璃细边 / B 金属倒角 / C 双层悬浮玻璃）或需要如何调整？
-5. HUD 在 MGU 上有哪些可用渲染目标/API？可绘制区域、颜色、亮度、刷新率与冲突规则是什么？
-6. HUD 导航展示最终包含哪些字段、如何布局、如何降级（无导航/导航结束/数据过期）？
+4. `v0.9.2` 的自动蓝牙音频重试后，热点自动连接是否可直接出声？`GPSData`/`Positioning` 海拔在目标车是否可用？
+5. 中央媒体进度条/封面选择哪个方案（A 极简玻璃推荐 / B 通透玻璃板 / C 克制无圆点）或需要如何调整？
+6. HUD 在 MGU 上有哪些可用渲染目标/API？可绘制区域、颜色、亮度、刷新率与冲突规则是什么？
+7. HUD 导航展示最终包含哪些字段、如何布局、如何降级（无导航/导航结束/数据过期）？
 
 ## 8. 相关文档
 
@@ -207,7 +210,8 @@ HUD 后续只做 **导航相关数据展示**，不投放 CarLife 视频流、�
 - v0.6.0 实现、风险与实车验证清单：[v0.6.0-cluster-overlay.md](v0.6.0-cluster-overlay.md)
 - 设计预览与 SVG 源文件：[idrive7-cluster-media.png](idrive7-cluster-media.png)、[idrive7-cluster-media-bc2.png](idrive7-cluster-media-bc2.png)、[idrive7-bc-pages.png](idrive7-bc-pages.png)、[idrive7-cluster-media-layout.png](idrive7-cluster-media-layout.png)、[idrive7-media-display.png](idrive7-media-display.png)
 - v0.9.1 实车调试包修复说明：[v0.9.1-fixes.md](v0.9.1-fixes.md)
-- 封面边框优化方案展示图：[cover-frame-design.png](cover-frame-design.png)
+- v0.9.2 自动蓝牙音频/顶部海拔/新设计说明：[v0.9.2-fixes.md](v0.9.2-fixes.md)
+- 中央媒体 Apple 风格极简玻璃设计方案展示图：[media-apple-glass-design.png](media-apple-glass-design.png)
 - 项目进度：[progress.md](progress.md)
 - 第一阶段实施方案（历史）：[phase1-implementation-plan.md](phase1-implementation-plan.md)
 - 版本变更记录：[../CHANGELOG.md](../CHANGELOG.md)

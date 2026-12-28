@@ -2,6 +2,15 @@
 
 本项目每次发布新版本都必须更新本文件和 GitHub Release 说明，写清改动内容、适用范围和已知限制。
 
+## 0.9.2 · 自动蓝牙音频重试、顶部日期后显示海拔、中央媒体 Apple 风格极简玻璃设计图
+
+- **热点自动连接后没有声音（自动切换蓝牙音频失败）**：实车日志 `carwith-mediasource` 的 `get:menu()` 在 1400 ms 超时后不再重试（`bridgeUpdates` 不变时不会再次 `observe`），导致自动切换未执行。现延长 `menu`/`deviceList` 读取超时至 3500 ms、`selectMenuEntry` 至 3000 ms、代理可用性等待至 8000 ms；`mediasource.js` 每 800 ms 调用 `media.retry()`，在 45 秒窗口内按 1800 ms 退避重试，直到选中蓝牙音频/原生 CarLife 音乐路由接管；未确认选中前不置 `sourceDone`，并记录失败或等待原因日志；新增超时后重试成功的单元测试。
+- **顶部日期后增加海拔显示（xView / GPS 高度）**：`vehicle_bridge.js` 订阅 `de.bmw.infotainment.GPSData.GPSPositionExtendedCAN.statusHeightGPSCAN`（`raw - 32768` 米，`65535` 无效），并以后备 `de.bmw.infotainment.navigation.positioning.Positioning.currentLocation.height.rawLengthMeter`（`Main_Instance`）；`vehicle.json` 新增 `altitudeM`、`altitudeSource`、`altitudeAt`；`vehicle_manifest.json` 增加对应接口；`renderTopCard` 在日期后显示 `· 海拔 45 m`（缺失显示 `海拔 --`），仅在日期/海拔变化时重绘顶部图层；移除无封面占位音符字符。
+- **中央媒体 Apple 风格极简玻璃质感设计图（待确认后实现）**：新增 `docs/media-apple-glass-design.png`，基于实车媒体画面（「面具 · 许廷铿」）给出当前对照与三种方案：A 极简玻璃（窄玻璃描边 + 左上高光弧；6px 深色玻璃胶囊 + 冰白渐变 + 小毛玻璃圆点，推荐）、B 通透玻璃板（8px 磨砂玻璃底板；10px 玻璃轨道）、C 克制无圆点（1px 极细玻璃边；4px 超细进度条无圆点）；同时预览顶部日期+海拔样式。进度条与封面绘制代码暂未修改，确认方案后再实现。
+- 文档：新增 `docs/v0.9.2-fixes.md`，同步更新 `README.md`、`docs/progress.md`、`docs/project-plan.md` 与版本号 `0.9.2`。
+- 测试：`python tools/run-checks.py` 通过（78 Python + 8 Node；包含音频重试、海拔解码/渲染/服务测试）。
+- U盘离线包：`carwith-mgu-usb-0.9.2.zip`。
+
 ## 0.9.1 · 实车调试包修复：应用界面/蓄电池/变速箱温度、移除天气与在线歌词、单行歌词、去掉音符
 
 - **CarWith Bridge 应用界面仍打不开（根因）**：`application.xml` 把 `text` 类型组件写成了 `<component type="text">`，而 ID7 HMI 组件类型只有 `title`/`button`/`label`；`uiDescription.json` 对应类型却是 `label`，两者不一致导致 HMI 无法打开入口状态。`build.py` 现在把 `text`/`picture` 统一生成为 `type="label"`，并重新生成 `src/wireless.xml`；测试断言 `application.xml` 不再出现 `type="text"`/`type="picture"`。

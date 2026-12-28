@@ -31,7 +31,9 @@ function proxy(key, instance) {
             const client = await someip.buildProxy(configs[key], instance);
             await client.init();
             await new Promise((resolve, reject) => {
-                const timeout = setTimeout(() => reject(Error(instance + ' unavailable')), 15000);
+                // Keep this short enough that the 45 s auto-selection window
+                // still has time for retries if the HMI starts late.
+                const timeout = setTimeout(() => reject(Error(instance + ' unavailable')), 8000);
                 client.subscribeToAvailability(flag => {
                     if (flag) { clearTimeout(timeout); resolve(); }
                 });
@@ -46,7 +48,7 @@ function proxy(key, instance) {
 
 async function devices() {
     const device = await proxy('de.bmw.infotainment.devicemanager.devicepresentation.DevicePresentation', '1');
-    return device.getValue('deviceList', 1400);
+    return device.getValue('deviceList', 3500);
 }
 
 let currentSession = null;
@@ -84,12 +86,19 @@ async function tick() {
             bluetoothAddress: transport.bluetoothAddress || '',
             focusReports: 0,
             sourceDone: false,
+            failures: 0,
+            nextTryAt: 0,
         };
         log('tracking CarWith session ' + transport.session);
     }
     const updates = Number(transport.bridgeUpdates || 0);
     if (!currentSession || updates === lastBridgeUpdates && updates === 0) return;
-    if (updates === lastBridgeUpdates) return;
+    if (updates === lastBridgeUpdates) {
+        // Periodic retry: the first HMI menu read can time out right after
+        // session start, and the bridge may not send another status update.
+        media.retry(currentSession);
+        return;
+    }
     lastBridgeUpdates = updates;
     const bridge = transport.bridge || {};
     media.observe(currentSession, {

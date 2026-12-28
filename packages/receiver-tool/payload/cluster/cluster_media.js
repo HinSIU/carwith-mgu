@@ -665,8 +665,8 @@ function renderMediaBase(media, cover, font, background) {
         const thumb = squareCrop(cover, 184);
         cv.drawRgba(thumb, 184, 184, 316, 82, 184, 184, 20);
     } else {
+        // No music-note glyph placeholder; keep a plain dark rounded tile.
         cv.fillRoundRect(316, 82, 184, 184, 20, [20, 32, 48, 255]);
-        drawPlainText(cv, font, '\u266a', 316, 186, 184, 72, [130, 160, 190, 230], 'center', false);
     }
     // title / artist / album
     const title = String(media.title || media.artist || '');
@@ -751,12 +751,29 @@ function dateLabel(now) {
     return (d.getMonth() + 1) + '\u6708' + d.getDate() + '\u65e5 ' + WEEKDAYS[d.getDay()];
 }
 
-function renderTopCard(now, font) {
-    // Only the date is shown; weather and network fetching were removed.
+function altitudeLabel(altitudeM) {
+    return (typeof altitudeM === 'number' && isFinite(altitudeM))
+        ? ('\u6d77\u62d4 ' + Math.round(altitudeM) + ' m')
+        : '\u6d77\u62d4 --';
+}
+
+function renderTopCard(now, font, altitudeM) {
+    // Date followed by the xView/GPS altitude; weather is no longer shown.
     const cv = new Canvas(480, 78);
     const f = font || fontForTop;
     const date = dateLabel(now);
-    drawOutlinedText(cv, f, date, 0, 49, 480, 30, [242, 246, 251, 255], 'center', false);
+    const alt = altitudeLabel(altitudeM);
+    const sep = '  \u00b7  ';
+    const dateSize = 30, sepSize = 22, altSize = 24;
+    const wDate = textWidth(f, date, dateSize);
+    const wSep = textWidth(f, sep, sepSize);
+    const wAlt = textWidth(f, alt, altSize);
+    let x = Math.max(10, Math.round((480 - (wDate + wSep + wAlt)) / 2));
+    drawOutlinedText(cv, f, date, x, 49, Math.ceil(wDate) + 4, dateSize, [242, 246, 251, 255], 'left', false);
+    x += wDate;
+    drawOutlinedText(cv, f, sep, x, 51, Math.ceil(wSep) + 4, sepSize, [134, 156, 184, 225], 'left', false);
+    x += wSep;
+    drawOutlinedText(cv, f, alt, x, 50, Math.ceil(wAlt) + 4, altSize, [212, 222, 234, 245], 'left', false);
     return cv.data;
 }
 let fontForTop = null;
@@ -1126,7 +1143,8 @@ function dumpFrames(args, font) {
     writeRaw(path.join(dir, 'knob.rgba'), renderKnob(1.2, media.durationMs > 0 ? clamp((media.positionMs || 0) / media.durationMs, 0, 1) : 0,
         media.positionMs || 0, media.durationMs || 0, font));
     fontForTop = font;
-    writeRaw(path.join(dir, 'top.rgba'), renderTopCard(new Date(), font));
+    writeRaw(path.join(dir, 'top.rgba'), renderTopCard(new Date(), font,
+        finiteOrNull(vehicle.altitudeM)));
     writeRaw(path.join(dir, 'bc1.rgba'), renderBC1(vehicle, font));
     writeRaw(path.join(dir, 'bc2.rgba'), renderBC2(vehicle, font));
     writeRaw(path.join(dir, 'bc3.rgba'), renderBC3(vehicle, font));
@@ -1142,7 +1160,7 @@ function main() {
     const state = {
         media: null, cover: null, coverSha: '', bgData: null, bgSha: '', mediaKey: '', mediaVisible: false,
         positionFrac: 0, positionMs: 0, durationMs: 0,
-        dateKey: '',
+        dateKey: '', topVehicleKey: '', topAltitudeM: null, topAltDrawn: undefined,
         vehicle: null, vehicleKey: '', bcPage: 1, bcClicks: 0, bcInit: false, bcVisualKey: '',
     };
     let layer = { base: 0, eq: 0, knob: 0, top: 0, bc: 0 };
@@ -1190,7 +1208,7 @@ function main() {
             [layer.base, layer.eq, layer.knob].forEach(function (r) { setVisible(r, false); });
         }
         if (layer.top) {
-            sendLayer(layer.top, renderTopCard(new Date(), font));
+            sendLayer(layer.top, renderTopCard(new Date(), font, state.topAltitudeM));
             setVisible(layer.top, true);
         }
         if (layer.bc) {
@@ -1270,11 +1288,23 @@ function main() {
     }
 
     function refreshTop(force) {
-        const date = dateLabel(new Date());
-        if (!force && date === state.dateKey) return;
+        const now = new Date();
+        const date = dateLabel(now);
+        const vkey = fileKey(args.vehicle);
+        if (force || vkey !== state.topVehicleKey) {
+            state.topVehicleKey = vkey;
+            let alt = null;
+            if (vkey) {
+                const vehicle = readJson(args.vehicle);
+                if (vehicle && finiteOrNull(vehicle.altitudeM) !== null) alt = Math.round(vehicle.altitudeM);
+            }
+            state.topAltitudeM = alt;
+        }
+        if (!force && date === state.dateKey && state.topAltitudeM === state.topAltDrawn) return;
         state.dateKey = date;
+        state.topAltDrawn = state.topAltitudeM;
         if (crReady && layer.top) {
-            sendLayer(layer.top, renderTopCard(new Date(), font));
+            sendLayer(layer.top, renderTopCard(now, font, state.topAltitudeM));
             setVisible(layer.top, true);
         }
     }

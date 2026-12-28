@@ -110,6 +110,28 @@ bridge.state.gLong = null;
 bridge.state.gLat = null;
 bridge.state.maxG = null;
 
+// --- xView / GPS altitude ---
+assert.strictEqual(bridge.decodeGpsHeight(32813), 45);
+assert.strictEqual(bridge.decodeGpsHeight(32768), 0);
+assert.strictEqual(bridge.decodeGpsHeight(32268), -500);
+assert.strictEqual(bridge.decodeGpsHeight(65535), null);
+assert.strictEqual(bridge.decodeGpsHeight(undefined), null);
+assert.strictEqual(bridge.decodePositioningHeight({ coordinatesValid: true, heightValid: true, height: { rawLengthMeter: 52.4 } }), 52);
+assert.strictEqual(bridge.decodePositioningHeight({ coordinatesValid: true, heightValid: false, height: { rawLengthMeter: 52.4 } }), null);
+assert.strictEqual(bridge.decodePositioningHeight({ coordinatesValid: false, height: { rawLengthMeter: 52.4 } }), null);
+bridge.state.altitudeSource = '';
+bridge.state.altitudeAt = 0;
+bridge.applyAltitude(45, 'gps');
+assert.strictEqual(bridge.state.altitudeM, 45);
+assert.strictEqual(bridge.state.altitudeSource, 'gps');
+bridge.applyAltitude(60, 'nav');
+assert.strictEqual(bridge.state.altitudeM, 45, 'fresh GPS height wins over navigation fallback');
+bridge.state.altitudeSource = '';
+bridge.state.altitudeAt = 0;
+bridge.applyAltitude(60, 'nav');
+assert.strictEqual(bridge.state.altitudeM, 60);
+assert.strictEqual(bridge.state.altitudeSource, 'nav');
+
 // --- head-unit unit settings decoded into display units ---
 bridge.state.unitsRaw = {
     ext: { unitOfMeasurementTemperature: 2, unitOfMeasurementAirPressure: 3, unitOfMeasurementDistance: 2, unitOfMeasurementConsumptionFuel: 3 },

@@ -41,14 +41,33 @@ function unavailable() {
     throw error;
 }
 
+// The head unit HMI and device presentation services can answer slowly right
+// after the CarWith session starts (the first field run timed out at 1400 ms
+// and never retried because no new bridge status arrived). Use a generous
+// timeout and keep retrying until the 45 s session window closes.
+const MENU_TIMEOUT_MS = 3500;
+const SELECT_TIMEOUT_MS = 3000;
+const RETRY_DELAY_MS = 1800;
+const SESSION_WINDOW_MS = 45000;
+const START_DELAY_MS = 1800;
+
+function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
+
 function create({proxy, devices, current, peer, log, now = Date.now}) {
+    function eligible(session, manual) {
+        if (!session || current() !== session) return false;
+        if (manual) return true;
+        return !session.sourceDone && !session.nativeMusic && !session.paused &&
+            now() - session.since >= START_DELAY_MS && now() - session.since < SESSION_WINDOW_MS;
+    }
+
     async function select(session, manual) {
-        const valid = () => current() === session && (manual || (!session.sourceDone &&
-            now() - session.since < 45000 && !session.nativeMusic && !session.paused));
-        if (!session || !valid()) return manual ? unavailable() : undefined;
+        const valid = () => eligible(session, manual) &&
+            (manual || !session.sourceDone && !session.nativeMusic && !session.paused);
+        if (!eligible(session, manual)) return manual ? unavailable() : undefined;
         if (manual) session.sourceDone = true;
         const hmi = await proxy(menuKey, 'HMI_CID');
-        const read = () => Promise.all([hmi.getValue('menu', 1400), devices()]);
+        const read = () => Promise.all([hmi.getValue('menu', MENU_TIMEOUT_MS), devices()]);
         const [menu, list] = await read();
         if (!valid()) return manual ? unavailable() : undefined;
         const found = target(menu, list, manual);
@@ -85,29 +104,64 @@ function create({proxy, devices, current, peer, log, now = Date.now}) {
             if (manual) unavailable();
             return;
         }
-        session.sourceDone = true;
-        await hmi.callMethod('selectMenuEntry', {id: latest.entry.id}, 1600);
+        await hmi.callMethod('selectMenuEntry', {id: latest.entry.id}, SELECT_TIMEOUT_MS);
         log('Requested factory Bluetooth media source ' + (manual ? 'manually' : 'automatically'));
-        await new Promise(resolve => setTimeout(resolve, 550));
+        await sleep(550);
         if (current() !== session) return;
-        const after = await hmi.getValue('menu', 1400);
-        const confirmed = after && String(after.selectedEntryId) === String(latest.entry.id);
+        const after = await hmi.getValue('menu', MENU_TIMEOUT_MS);
+        const confirmed = !!(after && String(after.selectedEntryId) === String(latest.entry.id));
         log(confirmed ? 'Factory Bluetooth source selected' : 'Factory Bluetooth source selection unconfirmed');
-        if (!confirmed && manual) unavailable();
+        if (confirmed) session.sourceDone = true;
+        else if (manual) unavailable();
+        else session.nextTryAt = now() + RETRY_DELAY_MS;
+    }
+
+    function attempt(session) {
+        if (!session || session.selecting || session.sourceDone ||
+            session.nativeMusic || session.paused) return;
+        if (now() - session.since < START_DELAY_MS || now() - session.since >= SESSION_WINDOW_MS) return;
+        if (now() < (session.nextTryAt || 0)) return;
+        session.selecting = true;
+        select(session, false).then(() => {
+            if (!session.sourceDone && !session.nativeMusic && !session.paused) {
+                // Guards were not met yet (focus reports, AVRCP link, etc.):
+                // try again shortly instead of hammering the HMI every tick.
+                if (!session.guardNoted) {
+                    session.guardNoted = true;
+                    log('Bluetooth media source not ready yet; waiting and retrying');
+                }
+                session.nextTryAt = now() + RETRY_DELAY_MS;
+            } else {
+                session.failures = 0;
+            }
+        }).catch((error) => {
+            session.failures = (session.failures || 0) + 1;
+            session.nextTryAt = now() + RETRY_DELAY_MS;
+            log('Bluetooth media source attempt ' + session.failures + ' failed: ' +
+                (error && error.message || error) + '; retry in ' + RETRY_DELAY_MS + ' ms');
+        }).then(() => {
+            session.selecting = false;
+        });
     }
 
     function observe(session, data) {
+        if (!session) return;
         session.nativeMusic = session.nativeMusic || data.nativeMusic;
         session.paused = data.paused;
         session.focusReports = data.focus && !data.paused ? (session.focusReports || 0) + 1 : 0;
-        if (session.nativeMusic || session.paused || session.sourceDone || session.selecting ||
-            now() - session.since < 1800 || now() - session.since >= 45000) return;
-        session.selecting = true;
-        select(session, false).catch(log).then(() => { session.selecting = false; });
+        attempt(session);
+    }
+
+    function retry(session) {
+        // Called periodically by the service tick so a transient HMI timeout
+        // is retried even when no new bridge status event arrives.
+        if (!session || session.selecting) return;
+        attempt(session);
     }
 
     return {
         observe,
+        retry,
         manual: async () => {
             const session = current();
             if (!session || session.manualPending) unavailable();

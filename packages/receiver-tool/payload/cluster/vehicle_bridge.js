@@ -75,6 +75,9 @@ function state() {
         units: unitsMod.decodeUnits(null, null, null),
         v12: null,
         soc12: null,
+        altitudeM: null,
+        altitudeSource: '',
+        altitudeAt: 0,
         oilTempC: null,
         coolantTempC: null,
         gearboxOilC: null,
@@ -271,6 +274,41 @@ function decodeAccelerationG(v) {
     const accel = raw * 0.002 - 65;
     const g = accel / 9.80665;
     return isFinite(g) ? g : null;
+}
+
+// iDrive 7 xView / navigation altitude. GPSData.GPSPositionExtendedCAN
+// statusHeightGPSCAN is a 16-bit word in metres centred at 32768 (65535 none);
+// Positioning.currentLocation.height.rawLengthMeter is the navigation fallback.
+function decodeGpsHeight(raw) {
+    const n = num(raw);
+    if (n === null || n < 0 || n >= 65535) return null;
+    const m = Math.round(n - 32768);
+    return (m >= -1000 && m <= 10000) ? m : null;
+}
+
+function decodePositioningHeight(v) {
+    if (!isObj(v) || v.heightValid === false || v.coordinatesValid === false) return null;
+    const h = v.height;
+    let m = null;
+    if (isObj(h)) {
+        if (num(h.rawLengthMeter) !== null) m = h.rawLengthMeter;
+        else if (num(h.displayLength) !== null) m = h.displayLength;
+    } else if (num(h) !== null) {
+        m = h;
+    }
+    if (m === null) return null;
+    const rounded = Math.round(m);
+    return (rounded >= -1000 && rounded <= 10000) ? rounded : null;
+}
+
+function applyAltitude(m, source) {
+    if (num(m) === null || m < -1000 || m > 10000) return;
+    const at = Date.now();
+    // Prefer the fresh GPS receiver height over the navigation fallback.
+    if (source !== 'gps' && ST.altitudeSource === 'gps' && ST.altitudeAt && at - ST.altitudeAt < 10000) return;
+    ST.altitudeM = Math.round(m);
+    ST.altitudeSource = source;
+    ST.altitudeAt = at;
 }
 
 function pressureToBar(raw) {
@@ -588,6 +626,20 @@ function main() {
                 recomputeUnits();
             },
         }));
+        // Altitude shown by BMW xView: GPS receiver height (GPSData) plus the
+        // navigation's matched position height as fallback.
+        watches.push(watch('de.bmw.infotainment.GPSData', '1', {
+            GPSPositionExtendedCAN: (v) => {
+                const m = decodeGpsHeight(v && v.statusHeightGPSCAN);
+                if (m !== null) applyAltitude(m, 'gps');
+            },
+        }));
+        watches.push(watch('de.bmw.infotainment.navigation.positioning.Positioning', 'Main_Instance', {
+            currentLocation: (v) => {
+                const m = decodePositioningHeight(v);
+                if (m !== null) applyAltitude(m, 'nav');
+            },
+        }));
     }
 
     /* Read-only UDS over InternalTasu for values that SOME/IP fields do not
@@ -689,6 +741,9 @@ module.exports = {
     recomputeFuel: recomputeFuel,
     recomputeUnits: recomputeUnits,
     decodeAccelerationG: decodeAccelerationG,
+    decodeGpsHeight: decodeGpsHeight,
+    decodePositioningHeight: decodePositioningHeight,
+    applyAltitude: applyAltitude,
     updateMaxG: updateMaxG,
     pruneGSamples: pruneGSamples,
     gSamples: gSamples,

@@ -88,7 +88,9 @@ async function main() {
             "  'de.bmw.infotainment.KombiIF': { statusBordcomputerAverage: { consumptionAverage1BC1: 86, consumptionAverage2BC2: 0, statusUnitOfMeasurementConsumptionBC: 1 } },",
             "  'de.bmw.infrastructure.analytics.BasicDataSet': { basicDataSet: { valueTemperatureTransmissionOil: 126 } },",
             "  'de.bmw.infotainment.vehicle.Vehicle': { statusNewCurrentUnitsStatusExt: { unit: 1 } },",
-            "  'de.bmw.infrastructure.EnvironmentalInformation': { UnitBN2020: { unit: 1 } }",
+            "  'de.bmw.infrastructure.EnvironmentalInformation': { UnitBN2020: { unit: 1 } },",
+            "  'de.bmw.infotainment.GPSData': { GPSPositionExtendedCAN: { statusHeadingGPSCAN: 0, statusHeightGPSCAN: 32813, statusQualityPositionGPSCAN: 1, speedGPSCAN: 32768 } },",
+            "  'de.bmw.infotainment.navigation.positioning.Positioning': { currentLocation: { latitude: 31.2, longitude: 121.4, coordinatesValid: true, heightValid: true, height: { rawLengthMeter: 52 } } }",
             '};',
             'function val(iface, field) { return VALUES[iface] && VALUES[iface][field]; }',
             'function clone(v) { return JSON.parse(JSON.stringify(v)); }',
@@ -147,6 +149,8 @@ async function main() {
         assert.strictEqual(snapshot.avgFuelL100, 8.6);
         assert.strictEqual(snapshot.instFuelL100, 7.8);
         assert.strictEqual(snapshot.v12, 12.4);
+        assert.strictEqual(snapshot.altitudeM, 45, 'GPS height decoded from xView/GPS extended data');
+        assert.strictEqual(snapshot.altitudeSource, 'gps');
         assert.ok(fs.existsSync(path.join(runtimeDir, 'someip', 'acl.json')), 'generated acl.json');
         assert.ok(fs.existsSync(path.join(runtimeDir, 'someip', 'de_bmw_infotainment_vehicle_TPMS.json')), 'generated TPMS config');
 

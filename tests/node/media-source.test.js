@@ -14,13 +14,17 @@ function fixture() {
     ]};
     const session = {since: 0, name: 'vivo V2602A'};
     const f = {session, menu, entry, phone, devices: [phone], calls: [], now: 2200, state: 'PLAYER_STATE_PLAY',
-        current: session, count: 0};
+        current: session, count: 0, failMenu: 0, logs: []};
     const proxy = async (key, instance) => {
         assert(config[key].instances[instance]);
         return {
             async getValue(field) {
                 assert(config[key].fields[field]);
                 if (field === 'menu') {
+                    if (f.failMenu > 0) {
+                        f.failMenu -= 1;
+                        throw new Error('method call get:menu() with session 15 timed out after 3500ms');
+                    }
                     if (++f.count === 2 && f.onRead) f.onRead();
                     return menu;
                 }
@@ -35,8 +39,9 @@ function fixture() {
         };
     };
     const media = create({proxy, peer: async () => f.peer, devices: async () => f.devices,
-        current: () => f.current, now: () => f.now, log: () => {}});
+        current: () => f.current, now: () => f.now, log: (m) => { f.logs.push(String(m && m.message || m)); }});
     f.tick = async (data = {}) => { media.observe(session, data); await idle(); };
+    f.retry = async () => { media.retry(session); await idle(); };
     f.manual = media.manual;
     return f;
 }
@@ -76,6 +81,7 @@ function fixture() {
     focus.state = 'PLAYER_STATE_UNKNOWN';
     await focus.tick({focus: true});
     assert(!focus.calls.length);
+    focus.now += 1800; // next music-focus report arrives after the retry delay
     await focus.tick({focus: true});
     assert.equal(focus.calls.length, 1);
     const manual = fixture();
@@ -87,5 +93,19 @@ function fixture() {
     ambiguous.devices.push(ambiguous.phone);
     await assert.rejects(ambiguous.manual(), /BT_SOURCE_UNAVAILABLE/);
     assert(!ambiguous.calls.length);
+    // Transient HMI menu timeout: automatic selection schedules a retry and
+    // succeeds once the HMI answers, without needing a new bridge update.
+    const flaky = fixture();
+    flaky.failMenu = 1;
+    await flaky.tick();
+    assert.strictEqual(flaky.calls.length, 0, 'first menu read timed out');
+    assert(flaky.logs.some((m) => /attempt 1 failed/.test(m) && /retry in 1800 ms/.test(m)), 'retry logged');
+    await flaky.retry();
+    assert.strictEqual(flaky.calls.length, 0, 'retry waits for the backoff delay');
+    flaky.now += 1800;
+    await flaky.retry();
+    assert.deepStrictEqual(flaky.calls, [['HMI_CID', 'selectMenuEntry', flaky.entry.id]], 'retry selected the Bluetooth source');
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    assert.strictEqual(flaky.session.sourceDone, true);
     console.log('PASS: automatic Bluetooth media source selection, guards and manual fallback');
 })().catch(error => { console.error(error); process.exitCode = 1; });

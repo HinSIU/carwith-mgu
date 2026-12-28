@@ -45,6 +45,12 @@
     "de.bmw.infrastructure.EnvironmentalInformation": {
       "UnitBN2020": "rs"
     },
+    "de.bmw.infotainment.GPSData": {
+      "GPSPositionExtendedCAN": "s"
+    },
+    "de.bmw.infotainment.navigation.positioning.Positioning": {
+      "currentLocation": "rs"
+    },
     "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {
       "sendTasuRequest": "m",
       "sendTasuResponse": "b"

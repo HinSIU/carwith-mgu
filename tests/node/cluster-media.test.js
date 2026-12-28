@@ -69,11 +69,15 @@ assert.ok(changedPixels(knob, media.renderKnob(1.2, 0.6, 144000, 240000, font)) 
 const knobFill = knob[((18 + 3) * 502 + 40) * 4 + 3];
 assert.ok(knobFill > 200, 'progress fill should be bright/opaque');
 
-// Top card shows only the date (weather display and fetching were removed).
+// Top card shows the date followed by altitude (weather display removed).
 const top = media.renderTopCard(new Date(2026, 11, 28), font);
 assert.strictEqual(top.length, 480 * 78 * 4);
-assert.ok(countAlpha(top, 20) > 300, 'top card should draw the date');
+assert.ok(countAlpha(top, 20) > 300, 'top card should draw the date and altitude placeholder');
 assert.ok(changedPixels(top, media.renderTopCard(new Date(2026, 11, 29), font)) > 100, 'date change should redraw the top card');
+const topAlt = media.renderTopCard(new Date(2026, 11, 28), font, 45);
+assert.ok(changedPixels(top, topAlt) > 100, 'altitude value should redraw the top card');
+assert.ok(changedPixels(topAlt, media.renderTopCard(new Date(2026, 11, 28), font, -12)) > 50, 'negative altitude should render');
+assert.strictEqual(changedPixels(topAlt, media.renderTopCard(new Date(2026, 11, 28), font, 45)), 0, 'altitude card is deterministic');
 
 const metricUnits = { tempUnit: 'C', pressUnit: 'bar', distUnit: 'km', fuelUnit: 'l_100km', powerUnit: 'kw', torqueUnit: 'nm' };
 const vehicle = {
@@ -133,7 +137,7 @@ const baseSingle = media.renderMediaBase(singleLyrics, null, font);
 assert.ok(changedPixels(baseSingle, base) > 1000, 'changing the current lyric line changes the frame');
 // The static media frame is deterministic and contains no floating music notes.
 assert.ok(changedPixels(base, media.renderMediaBase(active, null, font)) === 0, 'media base is deterministic');
-assert.strictEqual(changedPixels(top, media.renderTopCard(new Date(2026, 11, 28), font)), 0, 'top card is deterministic date-only');
+assert.strictEqual(changedPixels(top, media.renderTopCard(new Date(2026, 11, 28), font)), 0, 'top card is deterministic without altitude');
 
 assert.ok(media.fitText(font, '\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341', 60, 24).endsWith('\u2026'));
 assert.strictEqual(media.decodeCover(Buffer.from('not an image')), null);
