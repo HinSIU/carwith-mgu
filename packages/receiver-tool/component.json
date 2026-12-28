@@ -1,7 +1,7 @@
 {
   "id": "carwith-receiver",
   "kind": "tool",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "title": "CarWith Receiver",
   "description": "CarWith wireless receiver with cluster display, vehicle data, app UI control bridge and phone debug API",
   "mguHmi": [
@@ -79,15 +79,7 @@
     "carwith-vehicle",
     "carwith-ui"
   ],
-  "restart": [
-    "carwith-netd.service",
-    "carwith-navd.service",
-    "carwith-transport.service",
-    "carwith-mediasource.service",
-    "carwith-cluster.service",
-    "carwith-vehicle.service",
-    "carwith-ui.service"
-  ],
+  "restart": [],
   "activate": [
     "node",
     "install.js",

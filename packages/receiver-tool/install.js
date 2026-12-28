@@ -178,7 +178,9 @@ function activateDisplay() {
     try {
         rootWrite(() => write(dropTarget, displayDropInBytes, 0o644));
         systemctl(['daemon-reload']);
-        systemctl(['restart', 'carlife.service']);
+        // Do not restart carlife.service or the head unit here: the new
+        // drop-in and receiver services take effect after the user restarts
+        // the head unit, so a pending Store update is never interrupted.
     } catch (error) {
         try {
             rootWrite(() => restoreDisplayDropIn(record));
@@ -188,7 +190,6 @@ function activateDisplay() {
                 write(target(displayStatePath), previousStateBytes, 0o600);
             }
             systemctl(['daemon-reload']);
-            systemctl(['restart', 'carlife.service']);
         } catch (_) {}
         throw error;
     }
@@ -214,7 +215,10 @@ function activate() {
     }
     phase = 'display';
     activateDisplay();
-    console.log(JSON.stringify({status: 'CarWith receiver activated; config preserved or initialized'}));
+    console.log(JSON.stringify({
+        status: 'CarWith receiver activated; restart the head unit to apply',
+        reboot: 'restart the head unit to apply the CarWith display adapter and receiver services',
+    }));
 }
 
 function deactivate() {
@@ -234,9 +238,9 @@ function deactivate() {
             if (error.code !== 'ENOENT') throw error;
         }
         systemctl(['daemon-reload']);
-        systemctl(['restart', 'carlife.service']);
+        // The restored drop-in takes effect after the next head-unit restart.
     }
-    console.log(JSON.stringify({status: 'CarWith receiver deactivated; user config preserved'}));
+    console.log(JSON.stringify({status: 'CarWith receiver deactivated; restart the head unit to apply'}));
 }
 
 try {

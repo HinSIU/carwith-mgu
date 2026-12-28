@@ -138,6 +138,7 @@ class CarWithApplication extends OnlineApp {
         this._spellSeq = 0;
         this._seenHidden = false;
         this._qr = { key: null, file: null, chain: Promise.resolve() };
+        this._stateValues = { main: false };
 
         this.on('error', report);
         this.on('entryPointExecute', (uuid) => {
@@ -160,15 +161,21 @@ class CarWithApplication extends OnlineApp {
         const rhmi = this.rhmiApplication ||
             (this.getRhmiApplication ? await this.getRhmiApplication() : undefined);
         if (rhmi) {
-            const entries = await this.getEntryPoints();
-            const entry = entries && entries[0];
-            if (!entry) throw Error('The OAP manager did not supply the CarWith entry');
-            this._entryUuid = entry.getDescription().uuid;
-            await entry.init();
-            await this._setupRhmi(rhmi);
-            if (rhmi.flush) await rhmi.flush();
-            await rhmi.mapEntryState(this._entryUuid, this._states.main);
-            this._ready = true;
+            try {
+                const entries = await this.getEntryPoints();
+                const entry = entries && entries[0];
+                if (!entry) throw Error('The OAP manager did not supply the CarWith entry');
+                this._entryUuid = entry.getDescription().uuid;
+                await entry.init();
+                await this._setupRhmi(rhmi);
+                if (rhmi.flush) await rhmi.flush();
+                await rhmi.mapEntryState(this._entryUuid, this._states.main);
+                this._ready = true;
+            } catch (error) {
+                // Never leave the OAP app stuck before initialized(): log and
+                // still report ready so the manager does not restart-loop it.
+                report(error);
+            }
         }
         const last = this.getLastExecutedEntryPointUuid && this.getLastExecutedEntryPointUuid();
         if (this._entryUuid && last === this._entryUuid) await this.registerActive();
@@ -186,9 +193,6 @@ class CarWithApplication extends OnlineApp {
             this._states[key] = state;
             this._stateNames[STATE_NAMES[key]] = key;
             state.on('visible', (event) => this._onStateVisible(key, event));
-            state.on('focus', (event) => {
-                if (isTrue(event && event.focus) && this._visibleStates.has(key)) this._refresh();
-            });
         }
         for (let i = 0; i < COMPONENT_NAMES.length; i++) {
             const name = COMPONENT_NAMES[i];
@@ -199,14 +203,24 @@ class CarWithApplication extends OnlineApp {
         this._bindActions(rhmi);
         rhmi.on('restoreHmi', () => {
             this._forgetWritten();
-            Promise.all(STATE_KEYS.map((key) => Promise.resolve(this._states[key].updateResources())
-                .catch((error) => log('updateResources ' + key + ': ' + (error && error.message))))).then(() => {
+            this._stateValues = { main: false };
+            this._loadStateValues('main').then(() => {
                 if (this._visibleStates.size) this._pollOnce();
                 this._render();
-            });
+            }).catch((error) => log('restoreHmi: ' + (error && error.message)));
         });
-        await Promise.all(STATE_KEYS.map((key) => Promise.resolve(this._states[key].updateResources())
-            .catch((error) => log('updateResources ' + key + ': ' + (error && error.message)))));
+        // Match the Store's start-up: only the entry state's starting values are
+        // sent before the page opens; child states are loaded when first opened.
+        await this._loadStateValues('main');
+    }
+
+    _loadStateValues(key) {
+        const state = this._states[key];
+        if (!state) return Promise.resolve();
+        if (this._stateValues[key]) return Promise.resolve();
+        return Promise.resolve(state.updateResources())
+            .catch((error) => log('updateResources ' + key + ': ' + (error && error.message)))
+            .then(() => { this._stateValues[key] = true; });
     }
 
     _forgetWritten() {
@@ -373,7 +387,10 @@ class CarWithApplication extends OnlineApp {
         if (!state || !this._rhmi) return;
         this._notes[key] = '';
         this._render();
-        Promise.resolve(this._rhmi.openState(state)).catch((error) => log('openState ' + key + ': ' + error));
+        this._loadStateValues(key).then(() => {
+            this._render();
+            return Promise.resolve(this._rhmi.openState(state)).catch((error) => log('openState ' + key + ': ' + error));
+        }).catch((error) => log('openState ' + key + ': ' + error));
     }
 
     _command(cmd, extra, page, okNote) {

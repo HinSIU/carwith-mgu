@@ -130,18 +130,18 @@ async function main() {
         ], { stdio: ['ignore', 'ignore', 'pipe'] });
         child.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
 
-        await waitFor(() => layers.size >= 6 && Array.from(layers.keys()).every((r) => frameCounts.get(r) >= 1), 8000, 'all six layers with initial frames');
+        await waitFor(() => layers.size >= 5 && Array.from(layers.keys()).every((r) => frameCounts.get(r) >= 1), 8000, 'all five layers with initial frames');
         assert.strictEqual(badFrame, null, String(badFrame));
 
         const byTarget = (target) => Array.from(layers.values()).filter((l) => l.target === target);
         const mapLayers = byTarget('map');
         const panelLayers = byTarget('panel');
-        assert.strictEqual(mapLayers.length, 4, 'map target: base + halo + eq + knob');
+        assert.strictEqual(mapLayers.length, 3, 'map target: base + eq + knob (no cover halo)');
         assert.strictEqual(panelLayers.length, 2, 'panel target: top + bc');
         assert.ok(mapLayers.some((l) => l.class === 'content' && l.contend === 1 && l.w === 1088 && l.h === 480));
         assert.ok(mapLayers.some((l) => l.class === 'overlay' && l.x === 520 && l.y === 252 && l.w === 288 && l.h === 40));
-        assert.ok(mapLayers.some((l) => l.class === 'overlay' && l.x === 296 && l.y === 62 && l.w === 224 && l.h === 224));
         assert.ok(mapLayers.some((l) => l.class === 'overlay' && l.x === 312 && l.y === 418 && l.w === 502 && l.h === 44));
+        assert.ok(!mapLayers.some((l) => l.x === 296 && l.y === 62), 'cover halo layer was removed');
         const top = panelLayers.find((l) => l.x === 720 && l.y === 22);
         const bc = panelLayers.find((l) => l.x === 1268 && l.y === 186);
         assert.ok(top && top.w === 480 && top.h === 78, 'top date/weather layer');
@@ -156,10 +156,13 @@ async function main() {
         assert.strictEqual(frameBytes.get(baseLayer.ref), 1088 * 480 * 4);
         const topFrameBefore = frameCounts.get(top.ref);
         const bcFrameBefore = frameCounts.get(bc.ref);
+        const baseFrameBefore = frameCounts.get(baseLayer.ref);
         assert.ok(bcFrameBefore >= 1);
         // No automatic page cycling: page 1 stays static when the file is unchanged.
         await sleep(1300);
         assert.strictEqual(frameCounts.get(bc.ref), bcFrameBefore, 'BC page 1 must not auto-switch or animate');
+        // The large 1088x480 base frame stays cached while only small overlays animate.
+        assert.strictEqual(frameCounts.get(baseLayer.ref), baseFrameBefore, 'base frame must not re-render for position updates');
         // Media animation overlays keep updating while active.
         const eqLayer = mapLayers.find((l) => l.x === 520 && l.y === 252);
         assert.ok(frameCounts.get(eqLayer.ref) >= 3, 'equalizer should animate');
@@ -183,7 +186,7 @@ async function main() {
         fs.writeFileSync(weatherPath, JSON.stringify({ enabled: true, text: '晴', icon: 'sunny' }));
         await waitFor(() => frameCounts.get(top.ref) > topFrameBefore, 4000, 'top layer refresh after weather update');
 
-        // Media inactive: all four map layers hide and stop animating.
+        // Media inactive: all three map layers hide and stop animating.
         await sleep(150);
         fs.writeFileSync(mediaPath, JSON.stringify({ active: false, title: '晴天', lyrics: [] }));
         await waitFor(() => mapLayers.every((l) => visible.get(l.ref) === false), 4000, 'map layers hidden when media inactive');

@@ -91,6 +91,28 @@ class WeatherFetchTests(unittest.TestCase):
             self.assertFalse(data["enabled"])
             self.assertEqual(data["text"], "--")
 
+    def test_stdout_mode_prints_full_snapshot_without_touching_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            out = tmp / "run" / "weather.json"
+            cfg = tmp / "weather.json"
+            cfg.write_text(json.dumps({"enabled": True, "latitude": 39.9, "longitude": 116.4, "location": "北京"}), encoding="utf-8")
+            stdout = io.StringIO()
+            with mock.patch.object(weather, "fetch", return_value={"code": 2, "text": "多云", "icon": "partly"}), \
+                    mock.patch("sys.stdout", stdout):
+                self.assertEqual(weather.main(["--config", str(cfg), "--out", str(out), "--stdout"]), 0)
+            snapshot = json.loads(stdout.getvalue().strip())
+            self.assertTrue(snapshot["enabled"])
+            self.assertEqual(snapshot["text"], "多云")
+            self.assertEqual(snapshot["location"], "北京")
+            self.assertFalse(out.exists())
+            # Disabled config still emits a disabled snapshot for the caller to cache.
+            cfg.write_text(json.dumps({"enabled": False}), encoding="utf-8")
+            stdout = io.StringIO()
+            with mock.patch("sys.stdout", stdout):
+                self.assertEqual(weather.main(["--config", str(cfg), "--out", str(out), "--stdout"]), 0)
+            self.assertFalse(json.loads(stdout.getvalue().strip())["enabled"])
+
     def test_failed_fetch_keeps_previous_cache(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)

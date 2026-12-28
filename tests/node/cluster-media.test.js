@@ -41,24 +41,33 @@ for (let i = 0; i < base.length; i += 4) {
     if (base[i] > 30 || base[i + 1] > 30 || base[i + 2] > 30) colored++;
 }
 assert.ok(colored > 1000, 'media base should contain rendered text and artwork');
-// Different progress fraction and lyrics should produce a different frame.
-const active2 = Object.assign({}, active, { lyrics: ['\u4e58\u7740\u98ce\u4e00\u76f4\u5f80\u524d', '\u770b\u5230\u4e86\u592a\u9633\u7684\u65b9\u5411'], positionMs: 180000 });
-assert.ok(changedPixels(base, media.renderMediaBase(active2, null, font)) > 1000);
+// The expensive base frame no longer depends on playback position; progress
+// fill/time/knob live in the small overlay. Lyrics changes still redraw it.
+const activePos = Object.assign({}, active, { positionMs: 180000 });
+assert.strictEqual(changedPixels(base, media.renderMediaBase(activePos, null, font)), 0, 'base frame must not re-render for position only');
+// Newest lyric line is the current one; reordering the two lines changes the frame.
+const activeLyrics = Object.assign({}, active, { lyrics: ['\u4e58\u7740\u98ce\u4e00\u76f4\u5f80\u524d', '\u770b\u5230\u4e86\u592a\u9633\u7684\u65b9\u5411'] });
+assert.ok(changedPixels(base, media.renderMediaBase(activeLyrics, null, font)) > 1000);
+// Base progress track is dark (bright fill is in the overlay).
+const trackIdx = (439 * media.WIDTH + 800) * 4;
+assert.ok(base[trackIdx] < 80 && base[trackIdx + 1] < 80 && base[trackIdx + 2] < 80, 'progress track should be dark');
+// Cover background cache can be passed in to skip rebuilding it.
+const bg = media.renderBackground(null).data;
+assert.strictEqual(bg.length, media.WIDTH * media.HEIGHT * 4);
+assert.ok(changedPixels(base, media.renderMediaBase(active, null, font, bg)) === 0, 'cached background matches');
 
 const eq = media.renderEq(1.2);
 assert.strictEqual(eq.length, 288 * 40 * 4);
 assert.ok(countAlpha(eq) > 100, 'equalizer overlay should contain bars');
 assert.ok(changedPixels(eq, media.renderEq(1.5)) > 100, 'equalizer should animate');
 
-const halo = media.renderHalo(1.2);
-assert.strictEqual(halo.length, 224 * 224 * 4);
-assert.ok(countAlpha(halo) > 100, 'halo overlay should contain rings');
-assert.ok(changedPixels(halo, media.renderHalo(2.0)) > 100, 'halo and dashed ring should animate');
-
-const knob = media.renderKnob(1.2, 0.4);
+// Progress overlay: bright fill, time labels and pulsing knob.
+const knob = media.renderKnob(1.2, 0.4, 96000, 240000, font);
 assert.strictEqual(knob.length, 502 * 44 * 4);
-assert.ok(changedPixels(knob, media.renderKnob(1.9, 0.4)) > 10, 'progress knob should pulse');
-assert.ok(changedPixels(knob, media.renderKnob(1.2, 0.6)) > 10, 'progress knob should follow progress');
+assert.ok(changedPixels(knob, media.renderKnob(1.9, 0.4, 96000, 240000, font)) > 10, 'progress knob should pulse');
+assert.ok(changedPixels(knob, media.renderKnob(1.2, 0.6, 144000, 240000, font)) > 100, 'progress fill/knob/time should follow progress');
+const knobFill = knob[((18 + 3) * 502 + 40) * 4 + 3];
+assert.ok(knobFill > 200, 'progress fill should be bright/opaque');
 
 const top = media.renderTopCard({ enabled: true, text: '\u591a\u4e91', icon: 'partly' }, new Date(2026, 11, 28), font);
 assert.strictEqual(top.length, 480 * 78 * 4);

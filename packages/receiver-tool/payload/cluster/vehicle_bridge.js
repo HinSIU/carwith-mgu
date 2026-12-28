@@ -22,7 +22,7 @@ function parseArgs(argv) {
         configDir: '',
         manifest: path.join(__dirname, 'vehicle_manifest.json'),
         db: '/etc/oap/someip/someip-interfaces.json',
-        someipModule: process.env.CARWITH_SOMEIP_MODULE || '/usr/lib/someip.node',
+        someipModule: process.env.CARWITH_SOMEIP_MODULE || '',
         intervalMs: 500,
     };
     for (let i = 0; i < argv.length; i++) {
@@ -87,6 +87,7 @@ function state() {
         bcClicks: 0,
         lastBcAt: 0,
         lastBcSource: "",
+        watchErrors: [],
     };
 }
 
@@ -323,10 +324,20 @@ function ensureConfigs(args) {
 function main() {
     const args = parseArgs(process.argv.slice(2));
     let someip = null;
-    try {
-        someip = require(args.someipModule);
-    } catch (e) {
-        ST.error = 'someip module unavailable: ' + (e && e.message || e);
+    const someipPaths = args.someipModule ? [args.someipModule] : [
+        '/usr/lib/someip.node', '/usr/lib/node_modules/someip.node', '/opt/oap/lib/someip.node', 'someip'
+    ];
+    let someipErrors = [];
+    for (let i = 0; i < someipPaths.length; i++) {
+        try {
+            someip = require(someipPaths[i]);
+            if (someip) break;
+        } catch (e) {
+            someipErrors.push(someipPaths[i] + ': ' + (e && e.message || e));
+        }
+    }
+    if (!someip) {
+        ST.error = 'someip module unavailable: ' + someipErrors.join(' | ').slice(0, 300);
         log(ST.error);
     }
     let configsOk = false;
@@ -339,6 +350,13 @@ function main() {
         try { writeJsonAtomic(args.out, ST); } catch (e) { log('bc write failed: ' + e.message); }
     };
 
+    function noteWatchError(message) {
+        log(message);
+        const list = Array.isArray(ST.watchErrors) ? ST.watchErrors : (ST.watchErrors = []);
+        list.push(String(message).slice(0, 200));
+        if (list.length > 10) list.shift();
+    }
+
     function loadConfig(iface) {
         const file = path.join(args.configDir, iface.replace(/\./g, '_') + '.json');
         return JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -349,18 +367,18 @@ function main() {
     function watch(iface, instance, handlers) {
         if (!someip || !configsOk) return Promise.resolve(null);
         let cfg;
-        try { cfg = loadConfig(iface); } catch (e) { log('no config ' + iface + ': ' + e.message); return Promise.resolve(null); }
+        try { cfg = loadConfig(iface); } catch (e) { noteWatchError('no config ' + iface + ': ' + e.message); return Promise.resolve(null); }
         return nativeTick(() => someip.buildProxy(cfg, String(instance)).then((px) => px.init().then(() => px)))
             .then((px) => nativeTick(() => {
                 try { px.subscribeToAvailability((a) => { ST.someip = ST.someip || !!a; }); } catch (e) {}
                 const fields = Object.keys(handlers);
                 fields.forEach((f) => {
                     try {
-                        px.subscribe({ name: f, onReceive: (v) => { try { handlers[f](v); } catch (e) { log(iface + '.' + f + ': ' + e.message); } } });
-                    } catch (e) { log('subscribe ' + iface + '.' + f + ': ' + e.message); }
+                        px.subscribe({ name: f, onReceive: (v) => { try { handlers[f](v); } catch (e) { noteWatchError(iface + '.' + f + ': ' + e.message); } } });
+                    } catch (e) { noteWatchError('subscribe ' + iface + '.' + f + ': ' + e.message); }
                     try {
                         if (cfg.fields && cfg.fields[f] && cfg.fields[f].getter) {
-                            px.getValue(f, 3000).then((v) => { try { handlers[f](v); } catch (e) {} }).catch(() => {});
+                            px.getValue(f, 3000).then((v) => { try { handlers[f](v); } catch (e) { noteWatchError(iface + '.' + f + ': ' + e.message); } }).catch(() => {});
                         }
                     } catch (e) {}
                 });
@@ -381,7 +399,7 @@ function main() {
                 }
                 return px;
             })
-            .catch((e) => { log('watch ' + iface + ': ' + (e && e.message || e)); return null; });
+            .catch((e) => { noteWatchError('watch ' + iface + ': ' + (e && e.message || e)); return null; });
     }
 
     const watches = [];

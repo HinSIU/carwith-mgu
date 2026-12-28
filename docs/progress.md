@@ -2,7 +2,7 @@
 
 更新时间：2026-12-28
 
-当前发布版本：`v0.8.0`
+当前发布版本：`v0.8.1`
 
 完整路线、里程碑与验收原则见 [project-plan.md](project-plan.md)。v0.6.0 后产品主线只保留两块：**仪表盘展示（中央屏 + BC 多功能卡）** 和 **HUD 展示（导航相关数据，内容/布局待定）**。
 
@@ -18,12 +18,14 @@
 | WP5 应用与 MGU Store 打包 | 进行中 | 接收器工具/OAP 应用打包、GitHub Actions Release 与 catalog、U盘离线安装、诊断收集（含 weather/vehicle/ui） | 应用实车验证后按反馈修正；应用连接控制/导航调试等支撑界面按需完善 |
 | WP5 应用界面与手机调试 | v0.7.0/v0.8.0 已实现，待实车验证 | 四页中文原生 RHMI 界面（CarWith 连接 / Wi-Fi 设置 / 忘记已保存网络 / 手机调试）；手动连接/取消/断开并暂停自动连接；Wi-Fi 开关/5GHz/扫描/系统密码键盘/忘记网络；只读调试 HTTP API（默认关闭、仅绑定手机热点 IP、默认 8787、端口可改 1024–65535、占用提示）；`v0.8.0` 增加调试 Web 页面（实时数据/日志/下载调试数据包）与应用内二维码（Nayuki qrcodegen）；新增 `carwith-ui.service`、nft 入站规则与 `transportd` 手动控制 socket | 实车验证 `mgu-uplink` 控制转发、应用 UID 访问 `/run/carwith-ui.sock`、系统 Speller、热点 IP/调试 Web/二维码/数据包连通性、二维码显示；按实车结果修正 |
 
+| WP5 实车问题修复（v0.8.1） | 已实现，待实车复测 | 媒体底图缓存/进度小图层、去掉封面光环与音乐图标、歌词最新句高亮、深色底轨+明亮填充；应用启动容错；安装不再自动重启仅提示重启；天气以 UID 61010 抓取；SOME/IP 直接 schema 后备与多模块路径；`docs/v0.8.1-fixes.md` | 实车确认卡顿/应用打开、天气、车辆数据/BC 按键、歌词/进度条与安装重启提示 |
+
 ## 主线 A：仪表盘展示
 
 | 工作包 | 状态 | 已完成 | 待完成 |
 |---|---|---|---|
 | A1 中央屏（媒体展示 + 顶部日期/天气） | v0.6.0 首次实现，待实车验证 | `map` target 沉浸式媒体展示：封面模糊背景 + 两侧大括号渐变、侧置封面、标题/歌手/专辑、两行歌词、底部进度条；均衡条/封面光环/旋转虚线环/进度圆点小图层动效；`panel` 顶部日期/天气（Open-Meteo，30 分钟缓存，缺失 `--`）；媒体不活跃隐藏并释放中央区域 | 实车验证封面/歌词/字体/布局与天气联网；确认 `map` 恢复原厂地图；根据实车结果修正 |
-| A2 BC 多功能卡 | v0.6.0 首次实现、v0.8.0 BC 按键切页，待实车验证 | `panel` 右侧 392×338 透明无边框两页：第 1 页四轮胎压/胎温 + 12V/机油/变速箱油温；第 2 页瞬时油耗/平均油耗 + 功率/扭矩，带扫光/端点脉冲/竖条脉冲/背景呼吸；`v0.8.0` 取消自动切页，`vehicle_bridge.js` 读取 `de.bmw.body.Light` 的 `operationColumnStalks` bit `0x40`（`KombiIF.statusKombiSelection` 后备）短按切页，`cluster_media.js` 按 `bcClicks` 增量切换；`carwith-vehicle.service` 通过 SOME/IP 读取车辆数据，失败显示 `--` | 实车验证 Light/KombiIF 字段与按键时序、SOME/IP 权限/单位；补齐 12V 电压与瞬时油耗来源；验证 `panel 0x203` 隐藏原厂 `0x200` 与回退；按实车观感调整布局/内容 |
+| A2 BC 多功能卡 | v0.6.0 首次实现、v0.8.0 BC 按键切页、v0.8.1 数据修复，待实车验证 | `panel` 右侧 392×338 透明无边框两页：第 1 页四轮胎压/胎温 + 12V/机油/变速箱油温；第 2 页瞬时油耗/平均油耗 + 功率/扭矩，带扫光/端点脉冲/竖条脉冲/背景呼吸；`v0.8.0` 取消自动切页，`vehicle_bridge.js` 读取 `de.bmw.body.Light` 的 `operationColumnStalks` bit `0x40`（`KombiIF.statusKombiSelection` 后备）短按切页，`cluster_media.js` 按 `bcClicks` 增量切换；`carwith-vehicle.service` 通过 SOME/IP 读取车辆数据，失败显示 `--` | 实车验证 Light/KombiIF 字段与按键时序、SOME/IP 权限/单位；补齐 12V 电压与瞬时油耗来源；验证 `panel 0x203` 隐藏原厂 `0x200` 与回退；按实车观感调整布局/内容 |
 | A3 仪表盘共享数据 | 进行中 | `carwith-vehicle.service`、`weather_fetch.py`、36px 字体图集、独立诊断文件、SOME/IP 配置生成器与离线测试 | 实车验证后修正字段/单位/降级策略 |
 
 设计图与说明：[idrive7-cluster-design.md](idrive7-cluster-design.md)、[idrive7-cluster-media.png](idrive7-cluster-media.png)、[idrive7-cluster-media-bc2.png](idrive7-cluster-media-bc2.png)、[idrive7-bc-pages.png](idrive7-bc-pages.png)；v0.6.0 实现与风险：[v0.6.0-cluster-overlay.md](v0.6.0-cluster-overlay.md)。
@@ -44,7 +46,7 @@
 python tools/run-checks.py
 ```
 
-当前包含 80 个 Python 测试、7 个 Node 测试、JSON 校验与 JS 语法检查（以 `python tools/run-checks.py` 实际输出为准）。
+当前包含 81 个 Python 测试、7 个 Node 测试、JSON 校验与 JS 语法检查（以 `python tools/run-checks.py` 实际输出为准）。
 
 ## 当前限制与待确认
 

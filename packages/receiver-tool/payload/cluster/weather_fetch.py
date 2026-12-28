@@ -114,10 +114,22 @@ def main(argv=None):
     parser.add_argument("--config", default=DEFAULT_CONFIG)
     parser.add_argument("--out", default=DEFAULT_OUT)
     parser.add_argument("--timeout", type=float, default=10.0)
+    parser.add_argument("--stdout", action="store_true",
+                        help="print the full snapshot JSON to stdout instead of writing --out "
+                             "(used by carwith-cluster while fetching under the uplink-allowed UID)")
     args = parser.parse_args(argv)
     cfg = read_config(args.config)
+
+    def emit(snapshot, summary=None):
+        if args.stdout:
+            print(json.dumps(snapshot, ensure_ascii=False))
+        else:
+            write_json_atomic(args.out, snapshot)
+            if summary is not None:
+                print(json.dumps(summary, ensure_ascii=False))
+
     if not cfg["enabled"]:
-        write_json_atomic(args.out, {
+        emit({
             "version": 1,
             "enabled": False,
             "updatedAt": int(time.time() * 1000),
@@ -131,7 +143,7 @@ def main(argv=None):
     except Exception as exc:  # network / DNS / TLS / bad response
         print("weather fetch failed: " + str(exc), file=sys.stderr)
         return 1
-    write_json_atomic(args.out, {
+    emit({
         "version": 1,
         "enabled": True,
         "updatedAt": int(time.time() * 1000),
@@ -141,8 +153,7 @@ def main(argv=None):
         "code": info["code"],
         "text": info["text"],
         "icon": info["icon"],
-    })
-    print(json.dumps({"text": info["text"], "icon": info["icon"], "code": info["code"]}, ensure_ascii=False))
+    }, {"text": info["text"], "icon": info["icon"], "code": info["code"]})
     return 0
 
 

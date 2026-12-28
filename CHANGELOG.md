@@ -2,6 +2,19 @@
 
 本项目每次发布新版本都必须更新本文件和 GitHub Release 说明，写清改动内容、适用范围和已知限制。
 
+## 0.8.1 · 实车问题修复：性能、安装流程、天气/车辆数据、歌词与媒体视觉
+
+- **性能与卡顿**：中央媒体底图只在封面/歌曲/歌词变化时重绘，背景（含中心压暗）按封面缓存；进度填充/时间/圆点移入 502×44 小图层，播放进度不再触发 1088×480 整帧重绘；移除封面光环图层；BC 第 1 页仅在数据或按键切页时重绘；大幅减少上传与 JS 像素循环。
+- **应用无法打开/防崩溃**：应用启动只加载入口状态资源，子页首次打开再调用 `updateResources`；RHMI 初始化异常时记录日志并仍调用 `initialized()`，避免 OAP 管理器因异常反复重启应用。
+- **安装流程**：`install.js activate` 不再自动重启 `carlife.service`，只写入 drop-in 并返回 `reboot` 提示；`component.json` 的 `restart` 设为空，Receiver 新服务与显示适配层在用户手动重启车机后生效，不再打断 Store 后续的 Bridge 更新。
+- **依赖说明**：`cluster-render@0.11.4` 仍来自 `robertnisipeanu/idrive-apps` 的 Release asset（U盘 `mgu-repo/idrive-apps/`，`mgu-copy.json` 指向该来源），不是本仓库自行打包；README 增加说明。Receiver 与 Bridge 因 MGU 权限模型（OAP 应用不能安装 root 服务/显示适配层）无法真正合并为一个 OAP 应用，继续由 Bridge 的 `requires` 自动安装 Receiver，但安装不再自动重启。
+- **天气数据 `--`**：`carwith-cluster` 以 UID `61010`（已加入 `mgu-uplink` 允许列表）执行 `weather_fetch.py --stdout` 抓取天气，再由 root 服务原子写入 `/run/carwith/weather.json`；修复天气进程以 root 运行被 `mgu-uplink` 出站限制丢弃的问题。
+- **BC 数据/按键 `--` 与无法切页**：`someip_gen.js` 增加直接读取 `/etc/oap/someip/someip-interfaces.json` 的 schema 转换后备（固件 AppManagement 生成器不可用时仍能生成 TPMS/CDS/CDS2/Vehicle2/FES/KombiIF/Light 等接口配置并写 `generator.json` 标记 `direct-schema`）；`vehicle_bridge.js` 自动尝试多个 `someip.node` 路径并记录 `watchErrors`；保留 `Light` bit `0x40` 与 `KombiIF` 后备 BC 按键解码。
+- **歌词延迟一行**：CarLife 在每句开始时推送歌词，界面改为高亮最新一行（正在唱），第二行显示上一句（淡色），不再把上一句当当前句。
+- **媒体封面与进度条**：去掉封面光环与封面右下角音乐图标徽标；进度条改为深色底轨 + 明亮渐变填充，填充/圆点/时间随进度更新。
+- 新增/更新测试：天气 stdout 快照、直接 schema 生成、缓存底图与深色底轨/明亮填充、歌词顺序、BC 按键切页、无自动切页、安装不再重启；U盘离线包 `carwith-mgu-usb-0.8.1.zip`。
+- 已知限制：上述修复仍需实车验证，尤其是 UID 61010 天气抓取、`someip.node` schema 后备、Light/KombiIF BC 按键、二维码/Web 页面与安装提示流程。
+
 ## 0.8.0 · 调试 Web 页面/二维码与 BC 按键切页
 
 - 手机调试接口新增简洁中文 Web 页面（`http://<车机热点IP>:<端口>/`）：手机或同热点电脑打开后可查看实时连接状态、每 2 秒刷新的调试数据 JSON、最近日志，并可一键下载调试数据包（`.tgz`，包含状态快照、`transport`/`nav`/`media`/`weather`/`vehicle` 文件、媒体封面和最近日志）。

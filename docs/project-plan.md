@@ -1,13 +1,14 @@
-# CarWith MGU Bridge — 项目计划（v0.8.0 后）
+# CarWith MGU Bridge — 项目计划（v0.8.1 后）
 
 - 更新日期：2026-12-28
-- 当前基线：`v0.8.0`
+- 当前基线：`v0.8.1`
 - 目标车型：2023 BMW G32 630GT，MGU / iDrive 7，带 HUD
 - 固件基线：`P18_23w44.2-1-3`
 - 手机基线：小米 CarWith `4.0.25-20261125`，CarLife+ `8.8.5`
 - 文档状态：生效中；取代 [phase1-implementation-plan.md](phase1-implementation-plan.md) 中第二阶段及以后的设想
 - 仪表盘设计确认稿：[idrive7-cluster-design.md](idrive7-cluster-design.md)；实现与风险说明：[v0.6.0-cluster-overlay.md](v0.6.0-cluster-overlay.md)
 - 应用界面设计与实现：[app-ui-design.md](app-ui-design.md)、[v0.7.0-app-ui.md](v0.7.0-app-ui.md)、[v0.8.0-bc-web.md](v0.8.0-bc-web.md)
+- 实车问题修复说明：[v0.8.1-fixes.md](v0.8.1-fixes.md)
 
 ---
 
@@ -23,7 +24,7 @@
 - 所有自绘展示保留关闭/回滚能力；数据缺失时优雅降级，不因单类数据失败拖垮连接、仪表或其它服务；
 - 实车验证优先于继续堆叠未验证功能；涉及 `cluster-render`/HUD 目标冲突时，以原厂安全显示和可回退为前提。
 
-## 2. v0.8.0 已交付基线
+## 2. v0.8.1 已交付基线
 
 | 模块 | 当前状态 |
 |---|---|

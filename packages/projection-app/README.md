@@ -1,6 +1,6 @@
 # Projection App
 
-OAP 应用 ID：`carwith_projection`，当前版本：`0.8.0`。
+OAP 应用 ID：`carwith_projection`，当前版本：`0.8.1`。
 
 当前实现：
 
@@ -13,6 +13,7 @@ OAP 应用 ID：`carwith_projection`，当前版本：`0.8.0`。
 - `src/ui_model.js`：纯视图状态模型（中文文案、按钮状态、列表行、端口/密码校验），可在 Node 离线测试。
 - `src/speller.js`：调用 ID7 系统输入键盘（Wi-Fi 密码、调试端口）。
 - `src/qr_png.js` + `src/qrcodegen.js`：调试接口开启时离线生成访问地址二维码 PNG，通过 RHMI ResourceBundle 显示到 `debugQr` 图片控件；关闭/断开时清理临时文件与资源句柄。qrcodegen 为 Project Nayuki（MIT），许可头保留在文件内。
+- `v0.8.1` 启动容错：只加载入口状态资源，子页首次打开再 `updateResources`；RHMI 初始化失败仍调用 `initialized()`，避免 OAP 管理器重启循环。
 - 不直接访问 root 文件：Wi-Fi 控制、手动连接与调试接口由 `carwith-receiver` 的 `carwith-ui.service` 转发/管理。
 - 不包含 `node_modules/oap-sdk`，由车机 MGU Store 从原厂 donor 生成；
 - 应用本身不接管投屏；中控画面由原厂 CarLife 显示桥接呈现；

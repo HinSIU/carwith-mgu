@@ -5,7 +5,7 @@
  *
  * Layers:
  *  - map target: immersive central media display (1088x480) + small animated
- *    overlays (cover halo, equalizer, progress knob).
+ *    overlays (equalizer, progress fill/knob/time).
  *  - panel target: top date/weather text row (480x78) and the multi-function
  *    right BC widget (392x338, page 1 TPMS / page 2 fuel-power-torque).
  *
@@ -554,7 +554,8 @@ function drawGradientBar(cv, x, y, w, h, radius, colorFn) {
     for (let dx = 0; dx < w; dx += seg) {
         const ww = Math.min(seg, w - dx);
         const col = colorFn((dx + ww / 2) / Math.max(1, w));
-        cv.fillRoundRect(x + dx, y, ww + (dx + ww >= w ? 0 : 0.6), h, radius, col);
+        const color = [col[0], col[1], col[2], col.length > 3 ? col[3] : 255];
+        cv.fillRoundRect(x + dx, y, ww + (dx + ww >= w ? 0 : 0.6), h, radius, color);
     }
 }
 
@@ -641,19 +642,24 @@ function renderBackground(cover) {
             cv.data[i + 3] = 255;
         }
     }
+    // soft center scrim (cached together with the cover background)
+    for (let sy = 0; sy < HEIGHT; sy++) {
+        for (let sx = 0; sx < WIDTH; sx++) {
+            const dx = (sx - 544) / 330, dy = (sy - 240) / 250;
+            const d = Math.sqrt(dx * dx + dy * dy);
+            const a = Math.max(0, 1 - d) * 0.34;
+            if (a > 0.005) cv.blend(sx, sy, 4, 8, 14, a);
+        }
+    }
     return cv;
 }
 
-function renderMediaBase(media, cover, font) {
-    const cv = renderBackground(cover);
-    // soft center scrim
-    for (let y = 0; y < HEIGHT; y++) {
-        for (let x = 0; x < WIDTH; x++) {
-            const dx = (x - 544) / 330, dy = (y - 240) / 250;
-            const d = Math.sqrt(dx * dx + dy * dy);
-            const a = Math.max(0, 1 - d) * 0.34;
-            if (a > 0.005) cv.blend(x, y, 4, 8, 14, a);
-        }
+function renderMediaBase(media, cover, font, background) {
+    const cv = new Canvas(WIDTH, HEIGHT);
+    if (background && background.length === WIDTH * HEIGHT * 4) {
+        Buffer.from(background).copy(cv.data);
+    } else {
+        renderBackground(cover).data.copy(cv.data);
     }
     // cover shadow / frame / art
     cv.fillRoundRect(310, 76, 196, 196, 28, [0, 0, 0, 120]);
@@ -666,10 +672,6 @@ function renderMediaBase(media, cover, font) {
         cv.fillRoundRect(316, 82, 184, 184, 20, [20, 32, 48, 255]);
         drawPlainText(cv, font, '\u266a', 316, 186, 184, 72, [130, 160, 190, 230], 'center', false);
     }
-    cv.fillCircle(480, 246, 16, [10, 16, 26, 225]);
-    cv.strokeCircle(480, 246, 16, 1.5, [69, 214, 255, 170]);
-    drawPlainText(cv, font, '\u266a', 480 - 20, 253, 40, 16, [143, 228, 255, 255], 'center', false);
-
     // title / artist / album
     const title = String(media.title || media.artist || '');
     drawOutlinedText(cv, font, title, 524, 128, 290, 42, [255, 255, 255, 255], 'left', true);
@@ -677,10 +679,11 @@ function renderMediaBase(media, cover, font) {
     if (media.album) drawOutlinedText(cv, font, media.album, 524, 190, 290, 17, [148, 168, 191, 255], 'left', false);
     cv.fillRect(524, 210, 286, 1, [255, 255, 255, 26]);
 
-    // lyrics: line 1 = current, line 2 = next
+    // Lyrics are pushed by CarLife as each line starts: the newest line is the
+    // one being sung now, the line before it is shown dimmed.
     const lyrics = Array.isArray(media.lyrics) ? media.lyrics : [];
-    const current = lyrics.length ? String(lyrics[0] || '') : '';
-    const next = lyrics.length > 1 ? String(lyrics[1] || '') : '';
+    const current = lyrics.length ? String(lyrics[lyrics.length - 1] || '') : '';
+    const previous = lyrics.length > 1 ? String(lyrics[lyrics.length - 2] || '') : '';
     if (current) {
         // soft glow duplicate + dark outline
         cv.drawText(font, current, 316, textTop(340, 34), 500, 34, [69, 214, 255, 90], 'left', true);
@@ -692,43 +695,19 @@ function renderMediaBase(media, cover, font) {
             const a = Math.round(150 * (1 - t));
             cv.fillRect(316 + dx, 354, 4, 2, [69, 214, 255, a]);
         }
-        if (next) drawOutlinedText(cv, font, next, 316, 380, 500, 26, [166, 183, 202, 235], 'left', false);
+        if (previous) drawOutlinedText(cv, font, previous, 316, 380, 500, 26, [166, 183, 202, 235], 'left', false);
     } else {
         drawOutlinedText(cv, font, '\u6682\u65e0\u6b4c\u8bcd', 316, 368, 500, 26, [140, 156, 174, 220], 'left', false);
     }
 
-    // progress bar
-    const duration = Number(media.durationMs) || 0;
-    const position = Number(media.positionMs) || 0;
-    const frac = duration > 0 ? clamp(position / duration, 0, 1) : 0;
-    cv.fillRoundRect(316, 436, 494, 6, 3, [255, 255, 255, 32]);
-    const fillW = Math.max(6, Math.round(494 * frac));
-    if (frac > 0.002) {
-        drawGradientBar(cv, 316, 436, fillW, 6, 3, function (t) { return mixRgb([69, 214, 255], [166, 236, 255], t); });
-    }
-    drawPlainText(cv, font, fmtTime(position), 316, 458, 120, 14, [159, 178, 200, 255], 'left', false);
-    drawPlainText(cv, font, '-' + fmtTime(Math.max(0, duration - position)), 690, 458, 120, 14, [159, 178, 200, 255], 'right', false);
+    // Progress track is dark; the bright fill, time labels and knob live in the
+    // small renderKnob overlay so progress updates never re-render this frame.
+    cv.fillRoundRect(316, 436, 494, 6, 3, [0, 0, 0, 170]);
+    cv.strokeRoundRect(316, 436, 494, 6, 3, 1, [255, 255, 255, 36]);
 
     // floating notes (static)
     drawPlainText(cv, font, '\u266a', 760, 94, 40, 17, [143, 228, 255, 128], 'left', false);
     drawPlainText(cv, font, '\u266b', 790, 330, 40, 15, [255, 179, 107, 115], 'left', false);
-    return cv.data;
-}
-
-function renderHalo(phase) {
-    const cv = new Canvas(224, 224);
-    const cx = 112, cy = 112;
-    const p1 = 0.5 + 0.5 * Math.sin(phase * 1.8);
-    const p2 = 0.5 + 0.5 * Math.sin(phase * 1.8 + Math.PI);
-    cv.strokeCircle(cx, cy, 102, 2, [69, 214, 255, Math.round(70 + 50 * p1)]);
-    cv.strokeCircle(cx, cy, 110, 2, [255, 154, 74, Math.round(45 + 35 * p2)]);
-    // rotating dashed ring r=106, 12 dashes
-    const rot = phase * 0.55;
-    for (let i = 0; i < 12; i++) {
-        const a0 = rot + i * Math.PI / 6;
-        const a1 = a0 + 0.16;
-        cv.drawLine(cx + 106 * Math.cos(a0), cy + 106 * Math.sin(a0), cx + 106 * Math.cos(a1), cy + 106 * Math.sin(a1), 1.5, [143, 228, 255, 120]);
-    }
     return cv.data;
 }
 
@@ -748,9 +727,23 @@ function renderEq(phase) {
     return cv.data;
 }
 
-function renderKnob(phase, frac) {
+function renderKnob(phase, frac, positionMs, durationMs, font) {
     const cv = new Canvas(502, 44);
-    const cx = 4 + 494 * clamp(frac, 0, 1);
+    const f = clamp(frac, 0, 1);
+    // Bright progress fill above the dark track drawn in the base layer.
+    if (f > 0.0005) {
+        const fillW = Math.max(4, 494 * f);
+        drawGradientBar(cv, 4, 18, fillW, 6, 3, function (t) {
+            return mixRgb([69, 214, 255], [166, 236, 255], t);
+        });
+    }
+    if (font) {
+        const position = Number(positionMs) || 0;
+        const duration = Number(durationMs) || 0;
+        drawPlainText(cv, font, fmtTime(position), 4, 40, 120, 14, [159, 178, 200, 255], 'left', false);
+        drawPlainText(cv, font, '-' + fmtTime(Math.max(0, duration - position)), 378, 40, 120, 14, [159, 178, 200, 255], 'right', false);
+    }
+    const cx = 4 + 494 * f;
     const cy = 21;
     const p = 0.5 + 0.5 * Math.sin(phase * 3.2);
     cv.fillCircle(cx, cy, 10 + p * 2, [69, 214, 255, Math.round(45 + 30 * p)]);
@@ -1042,8 +1035,8 @@ function dumpFrames(args, font) {
     const base = renderMediaBase(media, cover, font);
     writeRaw(path.join(dir, 'media-base.rgba'), base);
     writeRaw(path.join(dir, 'eq.rgba'), renderEq(1.2));
-    writeRaw(path.join(dir, 'halo.rgba'), renderHalo(1.2));
-    writeRaw(path.join(dir, 'knob.rgba'), renderKnob(1.2, media.durationMs > 0 ? clamp((media.positionMs || 0) / media.durationMs, 0, 1) : 0));
+    writeRaw(path.join(dir, 'knob.rgba'), renderKnob(1.2, media.durationMs > 0 ? clamp((media.positionMs || 0) / media.durationMs, 0, 1) : 0,
+        media.positionMs || 0, media.durationMs || 0, font));
     fontForTop = font;
     writeRaw(path.join(dir, 'top.rgba'), renderTopCard(weather, new Date(), font));
     writeRaw(path.join(dir, 'bc1.rgba'), renderBC1(vehicle, font));
@@ -1058,12 +1051,13 @@ function main() {
     if (args.dumpDir) { dumpFrames(args, font); return; }
 
     const state = {
-        media: null, cover: null, coverSha: '', mediaKey: '', mediaVisible: false, positionFrac: 0,
+        media: null, cover: null, coverSha: '', bgData: null, bgSha: '', mediaKey: '', mediaVisible: false,
+        positionFrac: 0, positionMs: 0, durationMs: 0,
         weather: null, weatherKey: '', dateKey: '',
         vehicle: null, vehicleKey: '', bcPage: 1, bcClicks: 0, bcInit: false, bcVisualKey: '',
         lastWeatherFetch: 0,
     };
-    let layer = { base: 0, eq: 0, halo: 0, knob: 0, top: 0, bc: 0 };
+    let layer = { base: 0, eq: 0, knob: 0, top: 0, bc: 0 };
     let crReady = false;
     const cr = new ClusterRender('carwith_media', args.socket);
 
@@ -1078,7 +1072,6 @@ function main() {
     function createLayers() {
         layer.base = cr.image({ target: args.target, klass: 'content', z: 0, x: 0, y: 0, w: WIDTH, h: HEIGHT, iw: WIDTH, ih: HEIGHT, visible: false, contend: true });
         layer.eq = cr.image({ target: args.target, klass: 'overlay', z: 2, x: 520, y: 252, w: 288, h: 40, iw: 288, ih: 40, visible: false, contend: false });
-        layer.halo = cr.image({ target: args.target, klass: 'overlay', z: 1, x: 296, y: 62, w: 224, h: 224, iw: 224, ih: 224, visible: false, contend: false });
         layer.knob = cr.image({ target: args.target, klass: 'overlay', z: 3, x: 312, y: 418, w: 502, h: 44, iw: 502, ih: 44, visible: false, contend: false });
         if (!args.noPanel) {
             layer.top = cr.image({ target: 'panel', klass: 'overlay', z: 20, x: 720, y: 22, w: 480, h: 78, iw: 480, ih: 78, visible: true, contend: false });
@@ -1086,20 +1079,27 @@ function main() {
         }
     }
 
+    function mediaBaseFrame(media) {
+        const sha = state.coverSha || '';
+        if (!state.bgData || state.bgSha !== sha) {
+            state.bgData = renderBackground(state.cover).data;
+            state.bgSha = sha;
+        }
+        return renderMediaBase(media, state.cover, font, state.bgData);
+    }
+
     function sendAll() {
         if (!crReady) return;
         if (state.mediaVisible && state.media) {
-            const base = renderMediaBase(state.media, state.cover, font);
-            sendLayer(layer.base, base);
+            const phase = Date.now() / 1000;
+            sendLayer(layer.base, mediaBaseFrame(state.media));
             setVisible(layer.base, true);
-            sendLayer(layer.eq, renderEq(Date.now() / 1000));
+            sendLayer(layer.eq, renderEq(phase));
             setVisible(layer.eq, true);
-            sendLayer(layer.halo, renderHalo(Date.now() / 1000));
-            setVisible(layer.halo, true);
-            sendLayer(layer.knob, renderKnob(Date.now() / 1000, state.positionFrac));
+            sendLayer(layer.knob, renderKnob(phase, state.positionFrac, state.positionMs, state.durationMs, font));
             setVisible(layer.knob, true);
         } else {
-            [layer.base, layer.eq, layer.halo, layer.knob].forEach(function (r) { setVisible(r, false); });
+            [layer.base, layer.eq, layer.knob].forEach(function (r) { setVisible(r, false); });
         }
         if (layer.top) {
             sendLayer(layer.top, renderTopCard(state.weather, new Date(), font));
@@ -1131,9 +1131,39 @@ function main() {
         state.lastWeatherFetch = now;
         try {
             const py = fs.existsSync(args.python) ? args.python : 'python3';
-            const child = cp.execFile(py, [path.join(__dirname, 'weather_fetch.py'), '--config', args.weatherConfig, '--out', args.weather], { timeout: 15000 }, function (err) {
-                if (err) log('weather fetch failed: ' + (err.message || err));
-            });
+            const opts = { timeout: 20000, maxBuffer: 64 * 1024 };
+            // mgu-uplink only routes allowed UIDs (the component declares 61010).
+            // Fetch under 61010, return the snapshot on stdout, and let this root
+            // service write /run/carwith/weather.json atomically.
+            if (process.platform !== 'win32' && typeof process.getuid === 'function' && process.getuid() === 0) {
+                opts.uid = 61010;
+            }
+            const child = cp.execFile(py, [path.join(__dirname, 'weather_fetch.py'), '--config', args.weatherConfig, '--stdout'],
+                opts, function (err, stdout, stderr) {
+                    if (err) {
+                        const detail = stderr ? ' ' + String(stderr).trim().slice(0, 200) : '';
+                        log('weather fetch failed: ' + (err.message || err) + detail);
+                        return;
+                    }
+                    let snapshot;
+                    try { snapshot = JSON.parse(String(stdout || '').trim()); } catch (e) {
+                        log('weather parse failed: ' + (e && e.message || e));
+                        return;
+                    }
+                    if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
+                        log('weather parse failed: invalid snapshot');
+                        return;
+                    }
+                    const tmp = args.weather + '.' + process.pid + '.tmp';
+                    try {
+                        mkdirp(path.dirname(args.weather));
+                        fs.writeFileSync(tmp, JSON.stringify(snapshot) + '\n');
+                        fs.renameSync(tmp, args.weather);
+                    } catch (e) {
+                        log('weather write failed: ' + (e && e.message || e));
+                        try { fs.unlinkSync(tmp); } catch (_) {}
+                    }
+                });
             if (child && child.on) child.on('error', function (err) { log('weather exec failed: ' + err.message); });
         } catch (e) { log('weather spawn failed: ' + e.message); }
     }
@@ -1148,26 +1178,30 @@ function main() {
         const sha = coverInfo.present ? String(coverInfo.sha256 || '') : '';
         if (sha !== state.coverSha || force) {
             state.coverSha = sha;
+            state.bgData = null;
+            state.bgSha = '';
             state.cover = null;
             if (sha) {
                 try { state.cover = decodeCover(fs.readFileSync(args.cover)); if (!state.cover) log('cover decode returned no image'); } catch (e) { state.cover = null; }
             }
         }
         const lyrics = media && Array.isArray(media.lyrics) ? media.lyrics : [];
+        // Progress/time updates are drawn only in the small renderKnob overlay;
+        // the expensive 1088x480 base frame changes only with track/cover/lyrics.
         const visualKey = [
             media && media.active ? 1 : 0, media && media.title || '', media && media.artist || '', media && media.album || '',
             lyrics.join('\n'), sha,
-            Math.round((Number(media && media.durationMs) || 0) / 1000),
-            Math.floor((Number(media && media.positionMs) || 0) / 5000),
         ].join('|');
         const active = !!(media && media.active && (media.title || media.artist));
         const wasVisible = state.mediaVisible;
         state.media = media;
         state.mediaVisible = active;
-        state.positionFrac = media && Number(media.durationMs) > 0 ? clamp((Number(media.positionMs) || 0) / Number(media.durationMs), 0, 1) : 0;
+        state.positionMs = Number(media && media.positionMs) || 0;
+        state.durationMs = Number(media && media.durationMs) || 0;
+        state.positionFrac = state.durationMs > 0 ? clamp(state.positionMs / state.durationMs, 0, 1) : 0;
         if (!active) {
             if (wasVisible) {
-                [layer.base, layer.eq, layer.halo, layer.knob].forEach(function (r) { setVisible(r, false); });
+                [layer.base, layer.eq, layer.knob].forEach(function (r) { setVisible(r, false); });
                 log('media hidden');
             }
             state.mediaKey = key;
@@ -1177,13 +1211,11 @@ function main() {
             state.mediaVisualKey = visualKey;
             if (crReady) {
                 const phase = Date.now() / 1000;
-                sendLayer(layer.base, renderMediaBase(state.media, state.cover, font));
+                sendLayer(layer.base, mediaBaseFrame(state.media));
                 setVisible(layer.base, true);
                 sendLayer(layer.eq, renderEq(phase));
                 setVisible(layer.eq, true);
-                sendLayer(layer.halo, renderHalo(phase));
-                setVisible(layer.halo, true);
-                sendLayer(layer.knob, renderKnob(phase, state.positionFrac));
+                sendLayer(layer.knob, renderKnob(phase, state.positionFrac, state.positionMs, state.durationMs, font));
                 setVisible(layer.knob, true);
             }
             log('media shown title=' + (media.title || ''));
@@ -1262,11 +1294,7 @@ function main() {
             try {
                 sendLayer(layer.eq, renderEq(phase));
                 if (layer.eq) setVisible(layer.eq, true);
-                if (animTick % 2 === 0) {
-                    sendLayer(layer.halo, renderHalo(phase));
-                    if (layer.halo) setVisible(layer.halo, true);
-                }
-                sendLayer(layer.knob, renderKnob(phase, state.positionFrac));
+                sendLayer(layer.knob, renderKnob(phase, state.positionFrac, state.positionMs, state.durationMs, font));
                 if (layer.knob) setVisible(layer.knob, true);
             } catch (e) { log('animation: ' + (e && e.message || e)); }
         }
@@ -1294,7 +1322,7 @@ module.exports = {
     Canvas: Canvas,
     loadFont: loadFont,
     renderMediaBase: renderMediaBase,
-    renderHalo: renderHalo,
+    renderBackground: renderBackground,
     renderEq: renderEq,
     renderKnob: renderKnob,
     renderTopCard: renderTopCard,

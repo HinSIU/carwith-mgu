@@ -123,6 +123,53 @@ try {
     fs.rmSync ? fs.rmSync(tmpGen, { recursive: true, force: true }) : null;
 }
 
+// --- SOME/IP generator fallback: build proxy configs directly from the catalog ---
+const tmpDirect = fs.mkdtempSync(path.join(os.tmpdir(), 'carwith-someip-direct-'));
+try {
+    const iface = 'de.bmw.infotainment.vehicle.TPMS';
+    const directDb = {
+        datatypes: {
+            TyreSet: { type: 'struct', members: [{ name: 'actualValuePressureTyreFLH', dataRef: 'UInt16' }] },
+            UInt16: { type: 'uint16' },
+        },
+        interfaces: {
+            [iface]: {
+                name: iface, serviceId: 4660, version: 1,
+                fields: {
+                    statusTyrePressure: { dataRef: 'TyreSet', getter: { id: 1 }, notifier: { id: 2, eventgroups: [1] } },
+                    statusTyreTemperature: { dataRef: 'UInt16', getter: { id: 3 }, notifier: { id: 4, eventgroups: [1] } },
+                },
+                methods: {}, events: {},
+            },
+        },
+        instanceIDs: { [iface]: { '1': '1' } },
+    };
+    const directManifest = { signals: { [iface]: { statusTyrePressure: 'rs', statusTyreTemperature: 'rs' } } };
+    const directDbPath = path.join(tmpDirect, 'someip-interfaces.json');
+    const directManifestPath = path.join(tmpDirect, 'manifest.json');
+    fs.writeFileSync(directDbPath, JSON.stringify(directDb));
+    fs.writeFileSync(directManifestPath, JSON.stringify(directManifest));
+    process.env.OAP_APPMGMT = path.join(tmpDirect, 'missing-AppManagement.js');
+    const someipGenPath = path.join(someipDir, 'someip_gen.js');
+    delete require.cache[require.resolve(someipGenPath)];
+    const someipGen = require(someipGenPath);
+    const directOut = path.join(tmpDirect, 'configs');
+    assert.strictEqual(someipGen.main([directDbPath, directManifestPath, '61010', directOut]), 0);
+    const cfg = JSON.parse(fs.readFileSync(path.join(directOut, 'de_bmw_infotainment_vehicle_TPMS.json'), 'utf8'));
+    assert.strictEqual(cfg.name, iface);
+    assert.strictEqual(cfg.serviceId, 4660);
+    assert.strictEqual(cfg.fields.statusTyrePressure.getter.id, 1);
+    assert.strictEqual(cfg.fields.statusTyrePressure.schema.t, 'Struct');
+    assert.strictEqual(cfg.fields.statusTyrePressure.schema.e[0].n, 'actualValuePressureTyreFLH');
+    assert.strictEqual(cfg.fields.statusTyreTemperature.getter.id, 3);
+    assert.deepStrictEqual(cfg.eventGroups.fields['2'], [1]);
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(directOut, 'generator.json'), 'utf8')).mode, 'direct-schema');
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(directOut, 'acl.json'), 'utf8')), { offers: [], requests: [] });
+} finally {
+    delete process.env.OAP_APPMGMT;
+    fs.rmSync ? fs.rmSync(tmpDirect, { recursive: true, force: true }) : null;
+}
+
 // --- left-stalk BC button: bit 0x40, short press on release; long press ignored ---
 function resetBc() {
     bridge.state.bcClicks = 0;
