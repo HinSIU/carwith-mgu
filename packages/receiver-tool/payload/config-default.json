@@ -2,7 +2,7 @@
   "version": 1,
   "mode": "phone_hotspot",
   "direct": {
-    "enabled": true,
+    "enabled": false,
     "controlInterface": "auto",
     "groupPrefix": "p2p",
     "phone": "",

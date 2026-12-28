@@ -206,11 +206,24 @@ class MediaTracker:
             if info is None:
                 return events
             if self._is_lyric_line(info):
-                if self._push_lyric(info["title"]):
+                # CarLife sends lyric lines as extra 0x10035 records carrying
+                # the full media info; the current song's cover art can arrive
+                # updated on these records after the initial track record
+                # (which may still contain the previous song's cover). Apply
+                # the cover here too so artwork switches with the song instead
+                # of lagging one track behind.
+                changed = self._push_lyric(info["title"])
+                cover = self._apply_cover(info)
+                if cover is not None:
+                    changed = True
+                if changed:
                     self.state["timestamp"] = now_ms
                     self.state["active"] = True
                     self.state["raw"] = {"service": 0x10035, "kind": "lyric"}
-                    events.append({"event": "media", "state": self.snapshot()})
+                    event = {"event": "media", "state": self.snapshot()}
+                    if cover is not None:
+                        event["coverBytes"] = cover
+                    events.append(event)
                 return events
             key = (info["title"], info["artist"], info["album"], info["songId"])
             track_changed = key != self._track_key

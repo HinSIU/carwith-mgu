@@ -1,7 +1,7 @@
-# CarWith MGU Bridge — 项目计划（v0.10.0 后）
+# CarWith MGU Bridge — 项目计划（v0.10.1 后）
 
 - 更新日期：2026-12-28
-- 当前基线：`v0.10.0`
+- 当前基线：`v0.10.1`
 - 目标车型：2023 BMW G32 630GT，MGU / iDrive 7，带 HUD
 - 固件基线：`P18_23w44.2-1-3`
 - 手机基线：小米 CarWith `4.0.25-20261125`，CarLife+ `8.8.5`
@@ -17,6 +17,7 @@
 - 方案 C 实现/顶部字体说明：[v0.9.3-fixes.md](v0.9.3-fixes.md)（图标设计已被 v0.9.4 文字方案取代）
 - 顶部文字指南针说明：[v0.9.4-fixes.md](v0.9.4-fixes.md)（历史预览：[top-bar-compass.png](top-bar-compass.png)）
 - 实车问题修复/顶部 xView/媒体与 BC 优化/应用显示开关：[v0.10.0-fixes.md](v0.10.0-fixes.md)
+- 切歌封面/背景滞后一首歌修复：[v0.10.1-fixes.md](v0.10.1-fixes.md)
 
 ---
 

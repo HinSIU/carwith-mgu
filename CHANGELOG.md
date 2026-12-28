@@ -2,6 +2,14 @@
 
 本项目每次发布新版本都必须更新本文件和 GitHub Release 说明，写清改动内容、适用范围和已知限制。
 
+## 0.10.1 · 修复切歌时封面/背景滞后一首歌
+
+- **根因**：调试包 `carwith-debug-20261228-141136.tgz` 显示 CarLife 切歌时 `0x10035` 元数据记录可能仍带上一首封面，新封面随后通过额外的 `0x10035` 歌词行记录携带；`MediaTracker.observe()` 原先对歌词行记录只更新歌词并直接返回，忽略其中的封面字段，导致封面一直滞后到下一首歌才更新。
+- **修复**：`transport/media_state.py` 的 `0x10035` 歌词行分支同时调用 `_apply_cover(info)`，封面 sha 变化时立即更新状态并附带 `coverBytes` 下发；歌词行无新封面/重复歌词不重复下发也不清空封面；歌词不变但封面变化仍触发 media 事件。新增 `test_media_state.py` 回归测试。
+- **升级迁移旧配置/关闭间接手机热点唤醒**：`install.js activate` 在更新时把旧 `/var/opt/carwith/config.json` 的 `mode: auto/direct` 迁移为 `phone_hotspot`，并设置 `direct.enabled=false`、`hotspot.requireDirect=false`，保留其它自定义字段且幂等；默认配置 `config-default.json`/`netd/config.py` 同步改为 `direct.enabled=false`。避免旧版直连定时唤醒原厂蓝牙/出厂 CarLife+ 导致手机 CarWith 自动开热点。
+- **文档/测试**：新增 `docs/v0.10.1-fixes.md`；`python tools/run-checks.py` 通过（83 Python + 8 Node）；版本号更新为 `0.10.1`。
+- **U盘离线包**：`carwith-mgu-usb-0.10.1.zip`（4,083,804 字节，SHA256 `55ec55d9bb78322dc7dc51b7fd3d6fb3ada684721e2f2a2f51997e5c91772d8c`），包含 `carwith-receiver@0.10.1.tgz`、`carwith_projection@0.10.1.tgz`、`cluster-render@0.11.4.tgz`。
+
 ## 0.10.0 · 实车连接/音频修复、顶部 xView 图标、中央媒体与 BC 优化、应用显示开关
 
 - **连接问题**：

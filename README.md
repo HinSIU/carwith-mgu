@@ -2,10 +2,10 @@
 
 独立实现的 BMW MGU / iDrive 7 CarWith 无线接收、仪表盘重绘与手机调试项目。项目采用 **GPL-3.0-only**，不修改原 `mgu-carlife-plus` 源码树，不修改原厂固件或原厂二进制文件。
 
-- 当前最新版本：**v0.10.0**
-- Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.10.0>
+- 当前最新版本：**v0.10.1**
+- Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.10.1>
 - MGU Store 目录：<https://github.com/HinSIU/carwith-mgu/releases/tag/catalog>
-- 离线 U 盘包：`dist/carwith-mgu-usb-0.10.0.zip`（4,083,100 字节，SHA256 `fa77e26c4a22594324757daea2d578d747e7918a8ecbddcf5f2d51d3a29dc741`）
+- 离线 U 盘包：`dist/carwith-mgu-usb-0.10.1.zip`（4,083,804 字节，SHA256 `55ec55d9bb78322dc7dc51b7fd3d6fb3ada684721e2f2a2f51997e5c91772d8c`）
 
 ---
 
@@ -141,6 +141,7 @@ CarWith Receiver（root 工具组件，systemd 常驻服务）
   - BC 按键依赖转向柱 `de.bmw.body.Light` 的 bit `0x40`，以 `KombiIF.statusKombiSelection` 为后备。
 - **歌词仅单行且不联网**：CarLife 协议只推送当前句，`v0.9.1` 起不再拉取在线 LRC，也不再显示第二行/上一句/下一句，只高亮显示最新推送的一句；无歌词时显示“暂无歌词”。
 - **天气显示已删除**：`v0.9.1` 起顶部不再显示天气，不再联网抓取天气，也不再依赖手机热点访问 Open-Meteo；`v0.9.2` 起日期后改为显示海拔。
+- **升级自动迁移旧配置**：`install.js activate` 会把旧版 `/var/opt/carwith/config.json` 的 `mode: auto/direct` 迁为 `phone_hotspot`，并将 `direct.enabled`、`hotspot.requireDirect` 设为 `false`（保留其他自定义配置，幂等），升级重启后 `carwith-transport` 不再运行蓝牙直连定时唤醒；新安装默认也关闭直连。
 - **自动蓝牙音频切换仍需实车复测**：`v0.10.0` 修复桥接 `route=4/announced` 导致 `nativeMusic` 粘滞停止重试的问题，并将重试窗口延长到 30 分钟、支持 CarWith 手机名后备匹配、日志记录目标不满足原因；若仍无声请提供新调试包查看 `carwith-mediasource` 日志。
 - **热点偶发搜不到/连不上**：`carwith-ui` 后台在 Wi-Fi 开启且有已保存网络时每 8 秒重扫、看到已保存网络后每 12 秒重连；用户手动关闭 Wi-Fi 时不会自动打开。仍待实车确认开机时序稳定。
 - **显示区域开关**：应用“显示设置”页可独立关闭中央媒体区/顶部 xView/BC 功能卡，设置保存在 `/var/opt/carwith/config.json` 并镜像到 `/run/carwith/display.json`；关闭后隐藏对应 `cluster-render` 图层。中央媒体关闭释放 `map` target，三项全关释放 `panel` target；若仅关 BC 而顶部仍开，原厂 `0x200` BC 卡片是否恢复取决于 `cluster-render` 的 `panel` target 占用策略，待实车确认。
@@ -171,11 +172,12 @@ CarWith Receiver（root 工具组件，systemd 常驻服务）
 
 ## 5. 版本与文档入口
 
-当前最新版本：**v0.10.0**
+当前最新版本：**v0.10.1**
 
 | 文档 | 内容 |
 |---|---|
 | [CHANGELOG.md](CHANGELOG.md) | 版本变更记录（每次发布同步更新） |
+| [docs/v0.10.1-fixes.md](docs/v0.10.1-fixes.md) | v0.10.1 修复切歌时封面/背景滞后一首歌、升级迁移旧配置关闭旧直连/手机热点唤醒 |
 | [docs/v0.10.0-fixes.md](docs/v0.10.0-fixes.md) | v0.10.0 连接/音频修复、顶部 xView 图标、中央媒体/BC 优化、应用显示开关与 17 项问题说明 |
 | [docs/top-bar-xview-design.png](docs/top-bar-xview-design.png) | v0.10.0 顶部 xView 实际渲染设计图（海拔图标 + 10m + 南184° + 指南针图标） |
 | [docs/media-v0.10-design.png](docs/media-v0.10-design.png) | v0.10.0 中央媒体实际渲染设计图（两行居中歌词/光效进度条/无边框阴影封面） |
@@ -247,7 +249,7 @@ nft list table inet mgu_uplink | grep 65534 || echo "65534 cleaned"
 
 适用于车机无网络或希望离线安装/更新：
 
-1. 在电脑上获取/解压带版本号的离线包（当前 `dist/carwith-mgu-usb-0.10.0.zip`），使 U 盘根目录包含：
+1. 在电脑上获取/解压带版本号的离线包（当前 `dist/carwith-mgu-usb-0.10.1.zip`），使 U 盘根目录包含：
    ```text
    <U盘>/mgu-repo/carwith-mgu/
    <U盘>/mgu-repo/idrive-apps/   # cluster-render 依赖
@@ -422,22 +424,22 @@ carwith-mgu/
 python tools/run-checks.py
 ```
 
-执行 Python compileall、Python unittest（82 个测试，含 UI 服务、显示开关持久化、热点恢复重扫重连、调试 API/Web/数据包、双链 nft、应用 XML 组件类型、应用日志收集等）、Node 测试（8 个：自动蓝牙媒体源选择/路由状态不阻塞/名称后备、仪表盘顶部 xView 图标/两行歌词/光效进度条/播放状态、cluster 服务三页切换与独立显示开关、车辆数据桥/TASU/涡轮压力换算/GPS 高度与航向解码、P18 单位解码换算、应用 UI 模型/运行时）、JSON 校验和 JS 语法检查。
+执行 Python compileall、Python unittest（83 个测试，含 UI 服务、显示开关持久化、热点恢复重扫重连、调试 API/Web/数据包、双链 nft、应用 XML 组件类型、应用日志收集等）、Node 测试（8 个：自动蓝牙媒体源选择/路由状态不阻塞/名称后备、仪表盘顶部 xView 图标/两行歌词/光效进度条/播放状态、cluster 服务三页切换与独立显示开关、车辆数据桥/TASU/涡轮压力换算/GPS 高度与航向解码、P18 单位解码换算、应用 UI 模型/运行时）、JSON 校验和 JS 语法检查。
 
 ### 构建与发布
 
 ```sh
-python tools/build-release.py --out dist --tag v0.10.0 --repo HinSIU/carwith-mgu
+python tools/build-release.py --out dist --tag v0.10.1 --repo HinSIU/carwith-mgu
 ```
 
 产物：
 
 ```text
 dist/
-├── carwith-receiver@0.10.0.tgz
-├── carwith_projection@0.10.0.tgz
+├── carwith-receiver@0.10.1.tgz
+├── carwith_projection@0.10.1.tgz
 ├── catalog.json
-├── carwith-mgu-usb-0.10.0.zip       # 解压到 U盘根目录即可离线安装/更新
+├── carwith-mgu-usb-0.10.1.zip       # 解压到 U盘根目录即可离线安装/更新
 ├── usb/mgu-repo/carwith-mgu/        # 直接复制到 U盘根目录的 mgu-repo
 ├── usb/mgu-repo/idrive-apps/        # cluster-render@0.11.4.tgz
 └── receiver-fixture/

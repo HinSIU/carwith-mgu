@@ -204,6 +204,50 @@ function checkDisplayState() {
     }
 }
 
+function parseConfig(data) {
+    let value;
+    try {
+        value = JSON.parse(data.toString('utf8'));
+    } catch (_) {
+        throw Error('Existing config is not valid JSON: ' + configPath);
+    }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        throw Error('Existing config is not a JSON object: ' + configPath);
+    }
+    return value;
+}
+
+function migratedConfig(current) {
+    const value = parseConfig(current);
+    let changed = false;
+    // Legacy installs kept the v0.4-era auto/direct mode, which repeatedly
+    // wakes the factory Bluetooth adapter and can trigger the phone CarWith
+    // app to enable its hotspot/Wi-Fi Direct automatically. Current baseline
+    // is phone_hotspot with WLAN Direct paused.
+    if (value.mode === 'auto' || value.mode === 'direct') {
+        value.mode = 'phone_hotspot';
+        changed = true;
+    }
+    if (!value.direct || typeof value.direct !== 'object' || Array.isArray(value.direct)) {
+        value.direct = {};
+        changed = true;
+    }
+    if (value.direct.enabled !== false) {
+        value.direct.enabled = false;
+        changed = true;
+    }
+    if (!value.hotspot || typeof value.hotspot !== 'object' || Array.isArray(value.hotspot)) {
+        value.hotspot = {};
+        changed = true;
+    }
+    if (value.hotspot.requireDirect !== false) {
+        value.hotspot.requireDirect = false;
+        changed = true;
+    }
+    if (!changed) return null;
+    return { value: value, text: JSON.stringify(value, null, 2) + '\n' };
+}
+
 function activate() {
     const defaults = preflight();
     phase = 'activate';
@@ -212,6 +256,11 @@ function activate() {
         write(target(configPath), Buffer.from(JSON.stringify(defaults, null, 2) + '\n'), 0o600);
     } else if (!fs.lstatSync(target(configPath)).isFile()) {
         throw Error('Unexpected config target: ' + configPath);
+    } else {
+        const migrated = migratedConfig(current);
+        if (migrated) {
+            write(target(configPath), Buffer.from(migrated.text), 0o600);
+        }
     }
     phase = 'display';
     activateDisplay();

@@ -129,6 +129,31 @@ class MediaTrackerTests(unittest.TestCase):
         self.assertEqual(events[0]["coverBytes"], new_cover)
         self.assertEqual(events[0]["state"]["title"], "七里香")
 
+    def test_lyric_record_updates_new_cover_from_previous_song_lag(self):
+        tracker = MediaTracker()
+        song1_cover = b"\xff\xd8\xff\xe0song1"
+        song2_cover = b"\xff\xd8\xff\xe0song2"
+        tracker.observe(0x10035, media_payload("晴天", "周杰伦", "叶惠美", cover=song1_cover), 1000)
+        # CarLife's new-track metadata record can still carry the previous
+        # song's cover; the new cover arrives on a lyric-line 0x10035 record.
+        events = tracker.observe(0x10035, media_payload("七里香", "周杰伦", "七里香",
+                                                        cover=song1_cover, song_id="track2",
+                                                        duration=300), 2000)
+        self.assertEqual(events[0]["state"]["title"], "七里香")
+        self.assertEqual(events[0]["coverBytes"], song1_cover)
+        events = tracker.observe(0x10035, media_payload("窗外的麻雀", "七里香-周杰伦", "七里香",
+                                                        cover=song2_cover, song_id="", duration=0), 2200)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["state"]["title"], "七里香")
+        self.assertEqual(events[0]["state"]["lyrics"], ["窗外的麻雀"])
+        self.assertEqual(events[0]["coverBytes"], song2_cover)
+        self.assertEqual(events[0]["state"]["cover"]["present"], True)
+        # A duplicate lyric record with no new cover does not drop or re-emit it.
+        events = tracker.observe(0x10035, media_payload("窗外的麻雀", "七里香-周杰伦", "七里香",
+                                                        song_id="", duration=0), 2400)
+        self.assertEqual(events, [])
+        self.assertEqual(tracker.snapshot()["cover"]["present"], True)
+
     def test_transportd_writes_media_state_and_cover(self):
         with tempfile.TemporaryDirectory() as tmp:
             daemon = TransportDaemon(

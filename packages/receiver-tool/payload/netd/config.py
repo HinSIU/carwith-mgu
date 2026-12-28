@@ -16,7 +16,7 @@ DEFAULT_CONFIG = {
     "version": 1,
     "mode": "phone_hotspot",
     "direct": {
-        "enabled": True,
+        "enabled": False,
         "controlInterface": "auto",
         "groupPrefix": "p2p",
         "phone": "",
