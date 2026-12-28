@@ -2,6 +2,20 @@
 
 本项目每次发布新版本都必须更新本文件和 GitHub Release 说明，写清改动内容、适用范围和已知限制。
 
+## 0.9.0 · 多功能 BC 三页重构：车辆状态 / 油耗里程 / 性能数据 + 单位跟随车机设置
+
+- **三页 BC 卡片**：方向盘左侧 BC 按键短按按 `BC1 → BC2 → BC3 → BC1` 循环切换（3 个页点），仍然取消自动切页；三页全部静态、无动态光效，仅数据/页面变化时重绘。
+- **BC1 车辆状态**：使用 cockpit（idrive7-cockpit-plus）的 `car_schematic.js` 预烘焙俯视车辆图形，胎压/胎温文本块与对应前/后轴轮胎条垂直对齐；底部四列为 `蓄电池`（`12.4V / 77%`，电压与电量同字号同为白色，斜杠分隔）、`水温`、`机油`、`变速箱`（仅温度值，无“正常”小字）。新增 `CDS.statusEngineTemperature.temperatureEngineDrive` 水温实时输出；12V 电压来自 TASU/UDS，电量来自 `CDS.statusBattery2`，变速箱油温来自 EGS UDS/BasicDataSet。
+- **BC2 油耗里程**：改为 2×2 布局——`总里程`（`KombiIF.statusRangeTankStatus.mileageKilometre`）、`行程里程`（`KombiIF.statusBordcomputerTravelData.wayPassed`）、`瞬时油耗`（DME 燃油流量 + 车速，UDS/TASU）、`行程平均油耗`（`KombiIF.statusBordcomputerAverage`），带进度条；删除小字副标题。
+- **BC3 性能数据**：圆形 G-force 仪表（使用 `CDS2.statusLongitudinalAccelerationMassCenter` / `statusLateralAccelerationMassCenter` 换算为 g，带轨迹点和当前点）；左侧/右侧显示 `纵向 G`、`横向 G` 数值（无单位）；仪表下方胶囊显示 `Max G 0.62`（根据车机实时 G 计算的最近 60 秒滚动最大值 `maxG`，窗口 `gWindowMs=60000`）；底部三列为 `功率`、`扭矩`、`涡轮压力`（`FES.statusSwitchDriveDynamicSport2.displayBoostPressure`）。负功率/扭矩仍钳制为 0，`torqueRawNm` 保留带符号原值。
+- **单位跟随车机设置**：新增 `payload/cluster/units.js`，解码 `Vehicle.statusNewCurrentUnitsStatusExt`、`EnvironmentalInformation.UnitBN2020`、`KombiIF.statusBordcomputerAverage` 的单位字段并写入 `vehicle.json.units`；`cluster_media.js` 按单位换算并格式化全部数值：温度 `°C/°F`、压力 `bar/psi/kPa`（胎压与涡轮压力）、里程 `km/mi`、油耗 `L/100km / MPG (US) / MPG UK / km/L`、功率 `kW/PS/hp`、扭矩 `N·m/lb-ft`；未提供时默认公制，单位信号变化后自动重绘。G 值不带单位，蓄电池固定 `V`/`%`。
+- **车辆数据扩展**：`vehicle.json` 新增 `odoKm`、`tripKm`、`coolantTempC`（已有字段持续输出）、`gLong`、`gLat`、`maxG`、`gWindowMs`、`boostBar`、`units`（解析后的显示单位）与 `unitsRaw`；SOME/IP manifest 新增 KombiIF 里程/行程字段与 CDS2 纵/横向加速度字段。
+- **依赖/来源**：`payload/cluster/car_schematic.js` 原样复用 idrive7-cockpit-plus 的俯视车辆图（GPL-3.0-only），`units.js` 单位换算实现参考其 `units.js`；已更新 `THIRD_PARTY_NOTICES.md`。
+- **设计与文档**：新增 `docs/bc-three-cards-design.png` 三页设计示意图与 `docs/v0.9.0-bc3cards.md` 实现说明；README 同步更新。
+- **测试**：新增 `tests/node/units.test.js`（单位解码/换算），更新 `cluster-media.test.js`（BC1/BC2/BC3 静态、Max G、负值钳制、单位切换）、`cluster-service.test.js`（三页切换）、`vehicle-bridge.test.js`（G-force 解码、60 秒 Max G 窗口、单位解析）；`python tools/run-checks.py` 通过（86 Python + 8 Node）。
+- **U盘离线包**：`carwith-mgu-usb-0.9.0.zip`。
+- **已知限制**：G-force 与 Max G 依赖 `CDS2` 加速度字段在该车型/固件可用，Max G 窗口默认最近 60 秒；车机若未提供某些单位字段（如功率/扭矩）则保持 `kW`/`N·m`；仍需实车验证 BC1/2/3 数据完整性与单位切换显示。
+
 ## 0.8.3 · 实车日志修复：应用生命周期、调试入站防火墙、UDS 车辆数据、静态 BC2、背景与下一句歌词
 
 - **CarWith Bridge 界面打不开（根因）**：`app.js` 之前自己定义了 `initializeApp()`，但 oap-sdk 24.10 不会调用它；正确的生命周期是在构造时监听 `this.on('initialized', ...)`，在回调里建立 RHMI、调用入口 `entry.init()`、`mapEntryState(entryUuid, mainState)`、`entry.setAvailability('ENABLED')`，再在 `registerActive()` 后调用 `this.initialized()`，最后打开入口 state（对 HMI 的 `INVALID_UUID` 以 800ms 间隔重试 6 次）。入口页在 `entryPointExecute` 提前到达时仍用 `_pendingOpen` 延迟打开；隐藏所有页面后上报 inactive；入口 `bookmarkable` 改为 true、入口名改为 `CARWITH_PROJECTION_ENTRY`、`oapAppSettings` 提高内存阈值到 128MB/cpuLimit 30、package.json 声明 `oap-sdk 24.10.2`。

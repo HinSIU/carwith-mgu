@@ -58,13 +58,13 @@ CarWith Receiver（root 工具组件，systemd 常驻服务）
 - **WLAN Direct / P2P 直连暂停**：当前只保证手机热点模式（`phone_hotspot`）的验证和使用；WLAN Direct 相关代码保留但未继续调试，可能存在未修复问题。
 - **CarWith Bridge 应用界面仍需实车复测**：`v0.8.3` 根据 MGU 日志把应用生命周期改为 oap-sdk 24.10 的 `initialized` 事件 + 入口点映射/`setAvailability('ENABLED')`，修复了此前“注册了 UID 但进程从未启动”的问题；能否在车机上稳定显示四页界面、二维码和 Speller 仍待实车确认。
 - **应用界面功能范围有限**：仅提供四页中文界面（CarWith 连接 / Wi-Fi 设置 / 忘记已保存网络 / 手机调试），没有导航调试页、媒体控制页或更多设置页；界面只做原生列表/按钮，无自绘/动画/图片资源，布局受车机 HMI 模板约束。
-- **BC 车辆数据依赖车型/固件信号**：SOME/IP 字段是否存在、单位和事件时序因车型/固件而异；12V 电压、DME 燃油流量（瞬时油耗）、EGS 变速箱油温依赖 `InternalTasu` 只读 UDS 在该车的 DME/EGS 是否应答，不应答时仍显示 `--`；瞬时油耗只在行驶（≥5 km/h）且燃油流量可用时显示 L/100km，静止时显示 `--`；功率/扭矩为带符号曲轴扭矩钳制非负后的数值，仅供参考；BC 按键依赖转向柱 `de.bmw.body.Light` 的 bit `0x40`，以 `KombiIF.statusKombiSelection` 为后备。
+- **BC 车辆数据依赖车型/固件信号**：SOME/IP 字段是否存在、单位和事件时序因车型/固件而异；12V 电压、DME 燃油流量（瞬时油耗）、EGS 变速箱油温依赖 `InternalTasu` 只读 UDS 在该车的 DME/EGS 是否应答，不应答时仍显示 `--`；瞬时油耗只在行驶（≥5 km/h）且燃油流量可用时显示，静止时显示 `--`；总里程/行程里程依赖 `KombiIF.statusRangeTankStatus.mileageKilometre` 与 `statusBordcomputerTravelData.wayPassed`；G-force 与 Max G 依赖 `CDS2` 纵/横向加速度字段，Max G 默认为最近 60 秒滚动最大值；某车机未提供功率/扭矩单位字段时保持 `kW`/`N·m`；功率/扭矩为带符号曲轴扭矩钳制非负后的数值，仅供参考；BC 按键依赖转向柱 `de.bmw.body.Light` 的 bit `0x40`，以 `KombiIF.statusKombiSelection` 为后备。
 - **歌词协议本身没有下一句**：CarLife 只推送当前句；“第二行下一句”依赖切歌时以 UID 61010 通过手机热点访问网易云音乐公开接口拉取 LRC 并匹配。无网络、接口不可用、歌曲匹配失败或歌名/歌手缺失时，第二行留空（不会退回显示上一句）；歌词准确性取决于在线 LRC 与 CarLife 推送文本的匹配结果。
 - **天气与歌词需要手机热点联网**：天气来自 Open-Meteo（默认上海坐标，可在 `/var/opt/carwith/weather.json` 配置），失败 60 秒后重试，仍失败显示 `--`；热点未连接或网络不可达时天气/下一句歌词不可用。
 - **调试 API 默认自动开启且只读但不带 Token**：`v0.8.2` 起随 `carwith-ui.service` 启动并在手机热点上线后自动监听（默认端口 `8787`，可在应用内修改 `1024–65535`）；同一热点内的设备可直接访问状态/日志/调试数据包。只想在需要时开启时，请在应用“手机调试”页关闭，或在服务启动参数添加 `--no-auto-debug`；调试接口会临时修改 `inet mgu_uplink input` 与主机 `ip filter input` 的 nftables 规则，关闭/断网/停止服务时清理。
 - **Receiver 与 Bridge 不能合并为单一 OAP 应用**：受 MGU 权限模型限制（OAP 应用不能安装 root systemd 服务、写 `/etc/systemd` drop-in 或使用 raw socket/nftables），必须保留两个组件；由 Store 依赖自动安装，用户只需点击 Bridge。
 - **依赖与安装环境限制**：需要 MGU Store / `mgu-deploy >= 0.8.2`、`mgu-python 1.0.2`、`cluster-render 0.11.4`（来自上游 `robertnisipeanu/idrive-apps`，U盘包已内置原样 TGZ）；在线安装需要访问 GitHub Release，国内网络可能超时/失败；离线安装需 U 盘被车机识别。
-- **实车验证基线有限**：当前仅以小米 CarWith `4.0.25-20261125` / CarLife+ `8.8.5` 和 G32 630GT / MGU P18 固件为基线；其他手机型号、CarWith/CarLife 版本、iDrive 7 车型或 iDrive 8 车机未验证，协议或字段可能不同；`v0.8.3` 的多个修复仍待实车复测（详见 [docs/v0.8.3-fixes.md](docs/v0.8.3-fixes.md)）。
+- **实车验证基线有限**：当前仅以小米 CarWith `4.0.25-20261125` / CarLife+ `8.8.5` 和 G32 630GT / MGU P18 固件为基线；其他手机型号、CarWith/CarLife 版本、iDrive 7 车型或 iDrive 8 车机未验证，协议或字段可能不同；`v0.8.3` 与 `v0.9.0`（BC 三页、G-force、单位跟随）的多个修复/功能仍待实车复测（详见 [docs/v0.8.3-fixes.md](docs/v0.8.3-fixes.md)、[docs/v0.9.0-bc3cards.md](docs/v0.9.0-bc3cards.md)）。
 - **性能与稳定性依赖车机运行环境**：已做底图缓存、小图层更新、静态 BC2、移除封面光环等优化，但车机负载、其他 OAP 应用、存储/内存和网络状况都会影响流畅度；媒体/歌词/导航数据缺失或延迟时可能显示 `--` 或保留上一状态。
 - **诊断包包含敏感信息**：调试数据包/自动诊断包包含导航路名、媒体信息、封面、车辆数据、网络状态和最近日志；分享给他人前请自行检查并脱敏。
 
@@ -84,21 +84,22 @@ CarWith Receiver（root 工具组件，systemd 常驻服务）
 
 ## 版本与文档入口
 
-当前最新版本：`v0.8.3`
+当前最新版本：`v0.9.0`
 
-- Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.8.3>
+- Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.9.0>
 - MGU Store 目录：<https://github.com/HinSIU/carwith-mgu/releases/tag/catalog>
 - 回滚与显示适配层风险说明：[docs/v0.3.0-display-adapter.md](docs/v0.3.0-display-adapter.md)
 - WLAN Direct 风险与回滚说明：[docs/v0.4.0-wlan-direct.md](docs/v0.4.0-wlan-direct.md)
 - 断连自动清理说明：[docs/v0.4.1-disconnect-fix.md](docs/v0.4.1-disconnect-fix.md)
 - 仪表盘媒体卡片与需求方向（v0.5.0）：[docs/v0.5.0-cluster-media.md](docs/v0.5.0-cluster-media.md)
 - 仪表盘媒体展示/日期天气/多功能 BC 实现与风险（v0.6.0）：[docs/v0.6.0-cluster-overlay.md](docs/v0.6.0-cluster-overlay.md)
-- **项目计划与路线图（v0.8.3 后）：[docs/project-plan.md](docs/project-plan.md)**
+- **项目计划与路线图（v0.9.0 后）：[docs/project-plan.md](docs/project-plan.md)**
 - 应用界面与手机调试 API（v0.7.0）：[docs/v0.7.0-app-ui.md](docs/v0.7.0-app-ui.md)、[docs/app-ui-design.md](docs/app-ui-design.md)
 - 调试 Web 页面/二维码与 BC 按键切页（v0.8.0）：[docs/v0.8.0-bc-web.md](docs/v0.8.0-bc-web.md)
 - v0.8.1 实车问题修复说明（性能/安装/天气/车辆数据/歌词/媒体视觉）：[docs/v0.8.1-fixes.md](docs/v0.8.1-fixes.md)
 - v0.8.2 应用可打开与调试数据获取加固：[docs/v0.8.2-ensure.md](docs/v0.8.2-ensure.md)
 - v0.8.3 实车日志修复说明（应用生命周期/双链防火墙/UDS 数据/静态 BC2/背景/下一句歌词）：[docs/v0.8.3-fixes.md](docs/v0.8.3-fixes.md)
+- **v0.9.0 多功能 BC 三页设计与实现（车辆状态 / 油耗里程 / 性能数据 + 单位跟随车机）：[docs/v0.9.0-bc3cards.md](docs/v0.9.0-bc3cards.md)**，设计示意图：[docs/bc-three-cards-design.png](docs/bc-three-cards-design.png)
 - 设计确认稿：[docs/idrive7-cluster-design.md](docs/idrive7-cluster-design.md)
 - 第一阶段实施方案（历史）：[docs/phase1-implementation-plan.md](docs/phase1-implementation-plan.md)
 - 项目进度：[docs/progress.md](docs/progress.md)
@@ -124,8 +125,8 @@ CarWith Receiver（root 工具组件，systemd 常驻服务）
 具体包括：
 
 1. **独立 MGU Store 组件**
-   - 接收器工具：`carwith-receiver@0.8.3`
-   - OAP 应用：`carwith_projection@0.8.3`
+   - 接收器工具：`carwith-receiver@0.9.0`
+   - OAP 应用：`carwith_projection@0.9.0`
    - 专用传输 UID：`61010`
    - 自动生成 `/var/opt/mgu-uplink/uids.d/carwith-receiver`，不依赖手工放行 `nobody`/`65534`
    - `CarWith Bridge` 声明 `requires.carwith-receiver`；只点击 `CarWith Bridge` 安装/更新时，MGU Store/updater 会自动安装或更新 `CarWith Receiver` 及其 `mgu-python`/`mgu-deploy`/`cluster-render` 依赖
@@ -144,12 +145,16 @@ CarWith Receiver（root 工具组件，systemd 常驻服务）
    - 需求方向：不把 CarLife 视频流直接投到仪表盘/HUD，改为在 MGU 端采集数据并重绘
    - 中央媒体展示（`map` target，1088×480）：封面放大模糊背景（`v0.8.3` 扩大为几乎铺满媒体区域并柔和羽化）；封面侧置、标题/歌手/专辑在右；第一行歌词当前高亮、第二行下一句淡色（`v0.8.3` 通过在线 LRC 预取下一句）；底部进度条（深色底轨 + 明亮填充/圆点/时间小图层）；动态均衡条独立小图层；无封面光环/音乐图标；媒体不活跃时隐藏并释放原厂中央区域
    - 顶部日期/天气（`panel` target，480×78 @ 720,22）：无底图、无边框、无竖线，单行天气图标 + 日期 + 天气；天气由 `weather_fetch.py` 以 UID 61010 通过 Open-Meteo 获取（默认上海坐标，可用 `/var/opt/carwith/weather.json` 配置，30 分钟刷新，失败 60 秒后重试，仍失败显示 `--`）
-   - 右侧多功能 BC（`panel` target，392×338 @ 1268,186，全透明/无边框/无标题行）：第 1 页四轮胎压/胎温 + 12V/机油/变速箱油温；第 2 页瞬时油耗/平均油耗（相邻）+ 功率/扭矩；`v0.8.0` 起取消自动切页，通过方向盘左侧 BC 按键短按在 1/2 页间切换；`v0.8.3` 第 2 页改为静态无动态光效，功率/扭矩钳制非负
-   - 新增 `carwith-vehicle.service`：通过 `/usr/lib/someip.node` 读取原厂 SOME/IP 车辆信号（TPMS、CDS、CDS2、FES、KombiIF、BasicDataSet 等），写入 `/run/carwith/vehicle.json`；首次启动使用车机自带生成器生成接口配置；不可用时数据项显示 `--`；`v0.8.3` 新增只读 TASU/UDS（`tasu_diag.js`）读取 SOME/IP 未提供的 12V 电压（DME `F442`）、DME 燃油流量（瞬时油耗，`5656`/OBD `5E`）与 EGS 变速箱油温（`6000`/`DA12`）
+   - 右侧多功能 BC（`panel` target，392×338 @ 1268,186，全透明/无边框/无标题行）：`v0.9.0` 起为三个静态功能卡片，方向盘左侧 BC 按键短按按 `BC1 → BC2 → BC3 → BC1` 循环切换（3 个页点），取消自动切页、无动态光效：
+     - **BC1 车辆状态**：cockpit 预烘焙俯视车辆图 + 四轮胎压/胎温（对齐前后轴轮胎条）；底部四列 `蓄电池`（电压/电量同字号白色，如 `12.4V / 77%`）、`水温`、`机油`、`变速箱`（只显示温度值）；
+     - **BC2 油耗里程**：2×2 布局 `总里程`、`行程里程`、`瞬时油耗`、`行程平均油耗`（带进度条，无副标题小字）；
+     - **BC3 性能数据**：圆形 G-force 仪表 + `纵向 G`/`横向 G` 数值（无单位）+ `Max G` 最近 60 秒滚动最大值，底部 `功率`/`扭矩`/`涡轮压力`；
+     - 全部显示单位随车机单位设置自动换算（`units.js`：`°C/°F`、`bar/psi/kPa`、`km/mi`、`L/100km / MPG / MPG UK / km/L`、`kW/PS/hp`、`N·m/lb-ft`），详见 [docs/v0.9.0-bc3cards.md](docs/v0.9.0-bc3cards.md)
+   - 新增 `carwith-vehicle.service`：通过 `/usr/lib/someip.node` 读取原厂 SOME/IP 车辆信号（TPMS、CDS、CDS2、FES、KombiIF、BasicDataSet 等），写入 `/run/carwith/vehicle.json`；首次启动使用车机自带生成器生成接口配置；不可用时数据项显示 `--`；`v0.8.3` 新增只读 TASU/UDS（`tasu_diag.js`）读取 SOME/IP 未提供的 12V 电压（DME `F442`）、DME 燃油流量（瞬时油耗，`5656`/OBD `5E`）与 EGS 变速箱油温（`6000`/`DA12`）；`v0.9.0` 增加水温、总里程、行程里程、纵/横向 G、`maxG`、`boostBar`、`units`/`unitsRaw` 输出
    - 注意：`panel 0x203` 显示时原厂 `0x200` BC 卡片会被隐藏（用于替换）；`carwith-vehicle`、天气和 BC 页面均需实车验证，详见 `docs/v0.6.0-cluster-overlay.md`
    - `v0.8.1`：去掉封面光环与封面音乐图标；歌词改为最新推送句高亮、上一句淡色；进度条改为深色底轨 + 明亮渐变填充（填充/圆点/时间在小图层更新）；底图缓存不再随播放进度重绘
 
-5. **MGU 应用界面：Wi-Fi 设置、手动连接与手机调试 API/Web 页面（v0.7.0/v0.8.0/v0.8.3，待实车验证）**
+5. **MGU 应用界面：Wi-Fi 设置、手动连接与手机调试 API/Web 页面（v0.7.0/v0.8.0/v0.9.0，待实车验证）**
    - 原生 ID7 RHMI 四页中文界面：`CarWith 连接`（主页）、`Wi-Fi 设置`、`忘记已保存网络`、`手机调试`；只用原生列表/按钮/状态，无自绘、无动画、无图片资源；仅页面可见时每 1 秒刷新状态，页面隐藏停止轮询
    - 主页可手动连接/取消/断开 CarWith；手动断开后暂停自动连接，重新点击“连接 CarWith”或重启后恢复默认自动连接
    - Wi-Fi 设置支持 Wi-Fi 开关、允许 5 GHz、扫描网络、连接已保存/开放网络、系统密码键盘输入加密网络密码、忘记已保存网络；密码不保存、不写日志
@@ -298,7 +303,7 @@ nft list table inet mgu_uplink | grep 65534 || echo "65534 cleaned"
 
 1. 构建/发布时自动生成 U盘目录（本地构建命令只生成文件，不安装到任何设备）：
    ```sh
-   python tools/build-release.py --out dist --tag v0.8.3 --repo HinSIU/carwith-mgu
+   python tools/build-release.py --out dist --tag v0.9.0 --repo HinSIU/carwith-mgu
    ```
    生成：
    ```text
@@ -308,7 +313,7 @@ nft list table inet mgu_uplink | grep 65534 || echo "65534 cleaned"
    ├── carwith_projection@<version>.tgz
    └── carwith-receiver@<version>.tgz
    ```
-   同时生成带版本号的压缩包 `dist/carwith-mgu-usb-<version>.zip`（当前为 `dist/carwith-mgu-usb-0.8.3.zip`）；U盘目录和压缩包始终包含 `mgu-repo/idrive-apps/`（`cluster-render@0.11.4.tgz` 来自 `robertnisipeanu/idrive-apps`，构建时优先使用校验过的本地/仓库内原样副本，离线安装时自动满足仪表盘展示依赖）。
+   同时生成带版本号的压缩包 `dist/carwith-mgu-usb-<version>.zip`（当前为 `dist/carwith-mgu-usb-0.9.0.zip`）；U盘目录和压缩包始终包含 `mgu-repo/idrive-apps/`（`cluster-render@0.11.4.tgz` 来自 `robertnisipeanu/idrive-apps`，构建时优先使用校验过的本地/仓库内原样副本，离线安装时自动满足仪表盘展示依赖）。
    - `mgu-copy.json` 自动写入 `{"copyOf":"github:HinSIU/carwith-mgu"}`，与在线来源保持一致，因此之前通过在线来源安装的组件可以直接从 U盘更新；
    - `catalog.json` 中的 `artifact.url` 使用同目录相对文件名，产物大小和 sha256 与发布包一致；
    - U盘内目录名保持 `mgu-repo/carwith-mgu/` 不带版本号，避免升级后新旧目录并存；版本号只体现在发布压缩包文件名和内部 `catalog.json` 的组件版本中。
@@ -537,24 +542,24 @@ python tools/run-checks.py
 
 - Python compileall
 - Python unittest（当前 86 个测试，含 UI 服务、调试 API/Web 页面/数据包、双链 nft 规则、手动连接状态机、应用界面构造、天气 stdout 模式、调试自动开启与端口占用恢复、在线歌词 LRC 解析）
-- Node 测试（当前 7 个：媒体源选择、仪表盘渲染、cluster 服务、车辆数据桥/服务、应用 UI 模型与运行时模拟）
+- Node 测试（当前 8 个：媒体源选择、仪表盘渲染、cluster 服务三页切换、车辆数据桥/服务、单位解码换算、应用 UI 模型与运行时模拟）
 - JSON 校验
 - JS 语法检查
 
 生成发布包：
 
 ```sh
-python tools/build-release.py --out dist --tag v0.8.3 --repo HinSIU/carwith-mgu
+python tools/build-release.py --out dist --tag v0.9.0 --repo HinSIU/carwith-mgu
 ```
 
 产物：
 
 ```text
 dist/
-├── carwith-receiver@0.8.3.tgz
-├── carwith_projection@0.8.3.tgz
+├── carwith-receiver@0.9.0.tgz
+├── carwith_projection@0.9.0.tgz
 ├── catalog.json
-├── carwith-mgu-usb-0.8.3.zip        # 解压到 U盘根目录即可离线安装/更新
+├── carwith-mgu-usb-0.9.0.zip        # 解压到 U盘根目录即可离线安装/更新
 ├── usb/mgu-repo/carwith-mgu/        # 直接复制到 U盘根目录的 mgu-repo
 └── receiver-fixture/
 ```
@@ -562,8 +567,8 @@ dist/
 推送 `v*.*.*` tag 时，GitHub Actions 会自动运行检查、构建并发布版本 Release 以及 `catalog` Release（Release 同时附带带版本号的 `carwith-mgu-usb-<version>.zip`）：
 
 ```sh
-git tag v0.8.3
-git push origin v0.8.3
+git tag v0.9.0
+git push origin v0.9.0
 ```
 
 > 每次发布新版本都必须同步更新 `CHANGELOG.md` 和 Release 说明，明确记录改动内容。
@@ -598,7 +603,7 @@ HUD 后续主要展示 **导航相关数据**，不直接投放 CarLife 视频�
 
 - 保持手机热点连接、中控投屏、音频路由、诊断包、U盘离线安装/更新的稳定；
 - WLAN Direct 继续暂停，不作为当前主线；
-- `carwith_projection` 应用界面（Wi-Fi 设置、手动连接/断开、手机调试 API/Web 页面/二维码）已在 `v0.7.0/v0.8.0` 实现；BC 卡片已取消自动切页并接入 BC 按键；`v0.8.1` 修复性能、安装流程、天气/车辆数据、歌词与媒体视觉问题；`v0.8.2` 修复入口打开时序并默认自动开启调试 Web、落盘调试状态；`v0.8.3` 修复 oap-sdk 生命周期、`:8787` 双链放行、UDS 12V/变速箱油温/瞬时油耗、功率扭矩钳制、BC2 静态化、虚化背景与下一句歌词，仍需实车复测；后续按实车结果修正，不改变两条展示主线。
+- `carwith_projection` 应用界面（Wi-Fi 设置、手动连接/断开、手机调试 API/Web 页面/二维码）已在 `v0.7.0/v0.8.0` 实现；BC 卡片已取消自动切页并接入 BC 按键；`v0.8.1` 修复性能、安装流程、天气/车辆数据、歌词与媒体视觉问题；`v0.8.2` 修复入口打开时序并默认自动开启调试 Web、落盘调试状态；`v0.8.3` 修复 oap-sdk 生命周期、`:8787` 双链放行、UDS 12V/变速箱油温/瞬时油耗、功率扭矩钳制、BC2 静态化、虚化背景与下一句歌词；`v0.9.0` 重构为 BC1 车辆状态 / BC2 油耗里程 / BC3 性能数据三页，增加 G-force/Max G、cockpit 俯视车辆图与单位跟随车机设置，仍需实车复测；后续按实车结果修正，不改变两条展示主线。
 
 ## 许可与来源声明
 

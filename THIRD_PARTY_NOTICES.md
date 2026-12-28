@@ -46,6 +46,11 @@ the source tree of `mgu-carlife-plus`, `idrive-apps` or `idrive7-cockpit-plus`.
   `sendTasuResponse`, DID/OBD recipes for 12V voltage, DME fuel rate and EGS
   transmission oil temperature) is adapted from that project's
   `kit/runtime/diag.js`, `readonly-diag.js` and `dids.js` under GPL-3.0-only.
+  The top-down vehicle sprite `payload/cluster/car_schematic.js` is reused
+  unmodified from that project's `apps/id7_cockpit_plus/car_schematic.js`
+  (GPL-3.0-only). The head-unit unit decoding/conversion logic in
+  `payload/cluster/units.js` and the BC three-card layout follow that project's
+  `units.js` and right-wing TPMS/trip widget under GPL-3.0-only.
 - **cauliflowermossgrape/idrive7-apps** (MIT License, Copyright (c) 2026
   cauliflowermossgrape; Copyright (c) 2026 小白151 / GitHub: JackieZ123430):
   `payload/cluster/someip_gen.js` is adapted from `kit/tools/oapgen/gen.js` for

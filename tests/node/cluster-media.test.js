@@ -80,35 +80,57 @@ for (const icon of ['sunny', 'partly', 'cloudy', 'rain', 'snow', 'fog', 'thunder
     assert.ok(countAlpha(frame, 20) > 500, 'weather icon should render: ' + icon);
 }
 
+const metricUnits = { tempUnit: 'C', pressUnit: 'bar', distUnit: 'km', fuelUnit: 'l_100km', powerUnit: 'kw', torqueUnit: 'nm' };
 const vehicle = {
     tpms: {
         FL: { pressureBar: 2.4, tempC: 32 }, FR: { pressureBar: 2.4, tempC: 33 },
         RL: { pressureBar: 2.5, tempC: 31 }, RR: { pressureBar: 2.5, tempC: 32 },
     },
-    v12: 12.4, soc12: 64, oilTempC: 92, gearboxOilC: 78,
-    instFuelL100: 7.8, avgFuelL100: 8.6, powerKw: 135, torqueNm: 320,
+    v12: 12.4, soc12: 64, coolantTempC: 88, oilTempC: 92, gearboxOilC: 78,
+    odoKm: 58326, tripKm: 126, instFuelL100: 7.8, avgFuelL100: 8.6,
+    powerKw: 135, torqueNm: 320, boostBar: 0.58,
+    gLong: 0.15, gLat: 0.39, maxG: 0.62, units: metricUnits,
 };
 const bc1 = media.renderBC1(vehicle, font);
 const bc2 = media.renderBC2(vehicle, font);
+const bc3 = media.renderBC3(vehicle, font);
 assert.strictEqual(bc1.length, 392 * 338 * 4);
 assert.strictEqual(bc2.length, 392 * 338 * 4);
-assert.ok(countAlpha(bc1) > 1000, 'TPMS page should contain car and values');
-assert.ok(countAlpha(bc2) > 1000, 'fuel/power page should contain values');
+assert.strictEqual(bc3.length, 392 * 338 * 4);
+assert.ok(countAlpha(bc1) > 1000, 'BC1 vehicle status card should contain car and values');
+assert.ok(countAlpha(bc2) > 1000, 'BC2 fuel/mileage card should contain values');
+assert.ok(countAlpha(bc3) > 1000, 'BC3 performance card should contain G meter and values');
 
 // Missing vehicle data must degrade to "--" without throwing.
 const bc1Empty = media.renderBC1({}, font);
 const bc2Empty = media.renderBC2({}, font);
-assert.ok(countAlpha(bc1Empty) > 500, 'TPMS page should render placeholders');
-assert.ok(countAlpha(bc2Empty) > 500, 'fuel/power page should render placeholders');
-assert.ok(changedPixels(bc1, bc1Empty) > 100, 'missing TPMS values should change the frame');
+const bc3Empty = media.renderBC3({}, font);
+assert.ok(countAlpha(bc1Empty) > 500, 'BC1 should render placeholders');
+assert.ok(countAlpha(bc2Empty) > 500, 'BC2 should render placeholders');
+assert.ok(countAlpha(bc3Empty) > 500, 'BC3 should render placeholders');
+assert.ok(changedPixels(bc1, bc1Empty) > 100, 'missing BC1 values should change the frame');
+assert.ok(changedPixels(bc2, bc2Empty) > 100, 'missing BC2 values should change the frame');
+assert.ok(changedPixels(bc3, bc3Empty) > 100, 'missing BC3 values should change the frame');
 
-// BC page 2 is fully static: no pulse, breathe, sheen or other animated light.
-assert.strictEqual(changedPixels(bc2, media.renderBC2(vehicle, font)), 0, 'BC page 2 must be static');
-// Negative power/torque are clamped to 0 on the card (signed drag values are diagnostics only).
-const bc2Neg = media.renderBC2(Object.assign({}, vehicle, { powerKw: -20, torqueNm: -50 }), font);
-const bc2Zero = media.renderBC2(Object.assign({}, vehicle, { powerKw: 0, torqueNm: 0 }), font);
-assert.strictEqual(changedPixels(bc2Neg, bc2Zero), 0, 'negative power/torque must render as zero');
-assert.ok(changedPixels(bc2, bc2Neg) > 100, 'clamped values differ from positive values');
+// All three BC cards are fully static: no pulse, breathe, sheen or other animated light.
+assert.strictEqual(changedPixels(bc1, media.renderBC1(vehicle, font)), 0, 'BC1 must be static');
+assert.strictEqual(changedPixels(bc2, media.renderBC2(vehicle, font)), 0, 'BC2 must be static');
+assert.strictEqual(changedPixels(bc3, media.renderBC3(vehicle, font)), 0, 'BC3 must be static');
+// Negative power/torque are clamped to 0 on BC3 (signed drag values are diagnostics only).
+const bc3Neg = media.renderBC3(Object.assign({}, vehicle, { powerKw: -20, torqueNm: -50 }), font);
+const bc3Zero = media.renderBC3(Object.assign({}, vehicle, { powerKw: 0, torqueNm: 0 }), font);
+assert.strictEqual(changedPixels(bc3Neg, bc3Zero), 0, 'negative power/torque must render as zero');
+assert.ok(changedPixels(bc3, bc3Neg) > 100, 'clamped values differ from positive values');
+// Max G record changes the BC3 frame.
+const bc3Max = media.renderBC3(Object.assign({}, vehicle, { maxG: 0.91 }), font);
+assert.ok(changedPixels(bc3, bc3Max) > 100, 'Max G value should render');
+// Unit settings change every BC frame (F/psi/mi/MPG/PS/lb-ft).
+const usVehicle = Object.assign({}, vehicle, {
+    units: { tempUnit: 'F', pressUnit: 'psi', distUnit: 'mi', fuelUnit: 'mpg_us', powerUnit: 'ps', torqueUnit: 'lbft' },
+});
+assert.ok(changedPixels(bc1, media.renderBC1(usVehicle, font)) > 100, 'BC1 follows unit settings');
+assert.ok(changedPixels(bc2, media.renderBC2(usVehicle, font)) > 100, 'BC2 follows unit settings');
+assert.ok(changedPixels(bc3, media.renderBC3(usVehicle, font)) > 100, 'BC3 follows unit settings');
 
 // Next-line lyric lookahead from the online LRC.
 const lrc = { lines: [

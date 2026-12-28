@@ -7,7 +7,8 @@
  *  - map target: immersive central media display (1088x480) + small animated
  *    overlays (equalizer, progress fill/knob/time).
  *  - panel target: top date/weather text row (480x78) and the multi-function
- *    right BC widget (392x338, page 1 TPMS / page 2 fuel-power-torque).
+ *    right BC widget (392x338, three static cards: BC1 vehicle status / BC2
+ *    fuel & mileage / BC3 performance (G-force, power, torque, boost)).
  *
  * Node 8.16.2 / ES2017 only; no native dependencies.
  */
@@ -18,6 +19,8 @@ const path = require('path');
 const zlib = require('zlib');
 const { ClusterRender } = require('./cluster_render_client.js');
 const jpegDecode = require('./jpeg_decoder.js');
+const unitsMod = require('./units.js');
+const carSchematic = require('./car_schematic.js');
 
 const WIDTH = 1088;
 const HEIGHT = 480;
@@ -911,7 +914,33 @@ function finiteOrNull(v) {
     return typeof v === 'number' && isFinite(v) ? v : null;
 }
 
-/* ---------- multi-function BC widget ---------- */
+/* ---------- multi-function BC widget (3 cards) ---------- */
+
+const BC_WHITE = [242, 246, 251, 255];
+const BC_LABEL = [142, 176, 212, 255];
+const BC_UNIT = [138, 163, 190, 255];
+const BC_CYAN = [69, 214, 255, 255];
+const BC_LIGHT_CYAN = [166, 236, 255, 255];
+const BC_ORANGE = [255, 180, 92, 255];
+const BC_BLUE = [132, 169, 206, 255];
+const BC_VIOLET = [124, 140, 255, 255];
+const BC_TEMP = [132, 169, 206, 255];
+
+let carSpriteCache = null;
+function getCarSprite() {
+    if (carSpriteCache) return carSpriteCache;
+    try {
+        const s = carSchematic.getCarTopSchematic();
+        carSpriteCache = { data: s.d, w: s.w, h: s.h, frontAxleY: s.frontAxleY, rearAxleY: s.rearAxleY };
+    } catch (e) {
+        carSpriteCache = null;
+    }
+    return carSpriteCache;
+}
+
+function vehicleUnits(vehicle) {
+    return unitsMod.normalizeUnits(vehicle && vehicle.units);
+}
 
 function tpmsValue(vehicle, corner, key) {
     if (!vehicle || !vehicle.tpms || !vehicle.tpms[corner]) return null;
@@ -919,136 +948,273 @@ function tpmsValue(vehicle, corner, key) {
     return typeof v === 'number' && isFinite(v) ? v : null;
 }
 
+function drawCenteredText(cv, font, text, cx, baseline, maxWidth, size, color, bold, outlined) {
+    const x = cx - maxWidth / 2;
+    if (outlined) drawOutlinedText(cv, font, text, x, baseline, maxWidth, size, color, 'center', bold);
+    else drawPlainText(cv, font, text, x, baseline, maxWidth, size, color, 'center', bold);
+}
+
+function drawRightOutlined(cv, font, text, rightX, baseline, size, color, bold) {
+    const w = textWidth(font, text, size) + 8;
+    drawOutlinedText(cv, font, text, rightX - w, baseline, w, size, color, 'right', bold);
+}
+
+function drawLeftOutlined(cv, font, text, x, baseline, size, color, bold) {
+    const w = textWidth(font, text, size) + 8;
+    drawOutlinedText(cv, font, text, x, baseline, w, size, color, 'left', bold);
+}
+
+function drawValueUnitLeft(cv, font, x, baseline, number, unit, numSize, unitSize, numColor, unitColor, boldNum) {
+    const nw = textWidth(font, number, numSize);
+    drawLeftOutlined(cv, font, number, x, baseline, numSize, numColor, boldNum !== false);
+    if (unit) drawPlainText(cv, font, unit, x + nw + 5, baseline, textWidth(font, unit, unitSize) + 6, unitSize, unitColor, 'left', false);
+}
+
+function drawValueUnitCentered(cv, font, cx, baseline, number, unit, numSize, unitSize, numColor, unitColor, boldNum, outlineNum) {
+    const nw = textWidth(font, number, numSize);
+    const uw = unit ? textWidth(font, unit, unitSize) : 0;
+    const gap = unit ? 4 : 0;
+    const total = nw + gap + uw;
+    let x = cx - total / 2;
+    if (outlineNum === false) drawPlainText(cv, font, number, x, baseline, nw + 8, numSize, numColor, 'left', !!boldNum);
+    else drawOutlinedText(cv, font, number, x, baseline, nw + 8, numSize, numColor, 'left', boldNum !== false);
+    x += nw + gap;
+    if (unit) drawPlainText(cv, font, unit, x, baseline, uw + 8, unitSize, unitColor, 'left', false);
+}
+
+function drawPageDots(cv, activeIndex) {
+    const xs = [182, 196, 210];
+    for (let i = 0; i < xs.length; i++) {
+        cv.fillCircle(xs[i], 320, 3.2, i === activeIndex ? BC_CYAN : [255, 255, 255, 64]);
+    }
+}
+
+function drawBcProgress(cv, x, y, w, fraction, color) {
+    cv.fillRoundRect(x, y, w, 5, 2.5, [255, 255, 255, 31]);
+    const f = clamp(Number(fraction) || 0, 0, 1);
+    const fw = w * f;
+    if (fw > 0.8) cv.fillRoundRect(x, y, fw, 5, 2.5, color);
+    const px = x + fw, py = y + 2.5;
+    cv.fillCircle(px, py, 6, [color[0], color[1], color[2], 70]);
+    cv.fillCircle(px, py, 2.8, [255, 255, 255, 235]);
+}
+
+/* BC1: vehicle status - TPMS around the cockpit car sprite + 12V / temps. */
 function renderBC1(vehicle, font) {
     const cv = new Canvas(392, 338);
-    // soft blue glow behind car
-    drawRadialGlow(cv, 196, 104, 100, 105, [42, 110, 168], 0.18);
-    // car schematic
-    cv.fillRoundRect(160, 20, 72, 168, 24, [12, 20, 31, 255]);
-    cv.strokeRoundRect(160, 20, 72, 168, 24, 1.8, [143, 166, 191, 150]);
-    cv.fillRoundRect(171, 44, 50, 30, 10, [34, 52, 74, 235]);
-    cv.fillRoundRect(173, 76, 46, 44, 9, [16, 26, 39, 255]);
-    cv.strokeRoundRect(173, 76, 46, 44, 9, 1, [95, 122, 150, 90]);
-    cv.fillRoundRect(174, 120, 46, 42, 10, [26, 42, 61, 235]);
-    cv.fillRoundRect(154, 58, 7, 12, 2.5, [27, 39, 54, 255]);
-    cv.fillRoundRect(231, 58, 7, 12, 2.5, [27, 39, 54, 255]);
-    cv.fillRect(160, 58, 72, 1, [95, 122, 150, 64]);
-    cv.fillRect(160, 150, 72, 1, [95, 122, 150, 64]);
-    // tire bars
-    const bars = [[132, 43], [250, 43], [132, 143], [250, 143]];
-    for (let i = 0; i < bars.length; i++) {
-        cv.fillRoundRect(bars[i][0], bars[i][1], 10, 30, 3.5, [27, 36, 48, 255]);
-        cv.strokeRoundRect(bars[i][0], bars[i][1], 10, 30, 3.5, 1.3, [196, 210, 226, 210]);
+    drawRadialGlow(cv, 196, 102, 118, 108, [42, 110, 168], 0.18);
+
+    const carX = 153, carY = 14, carW = 86, carH = 173;
+    const sprite = getCarSprite();
+    if (sprite) {
+        cv.drawRgba(sprite.data, sprite.w, sprite.h, carX, carY, carW, carH, 0);
     }
-    cv.drawLine(142, 58, 160, 58, 1.3, [143, 166, 191, 128]);
-    cv.drawLine(232, 58, 250, 58, 1.3, [143, 166, 191, 128]);
-    cv.drawLine(142, 158, 160, 158, 1.3, [143, 166, 191, 128]);
-    cv.drawLine(232, 158, 250, 158, 1.3, [143, 166, 191, 128]);
-    // tire text
-    const white = [242, 246, 251, 255], unit = [138, 163, 190, 255], temp = [132, 169, 206, 255];
-    const corners = ['FL', 'FR', 'RL', 'RR'];
-    for (let i = 0; i < corners.length; i++) {
+    const scale = carH / 216;
+    const frontCy = carY + 47 * scale;
+    const rearCy = carY + 167 * scale;
+    const barW = 9, barH = 28;
+    const leftX = carX + 4;
+    const rightX = carX + carW - 4 - barW;
+    const bars = [[leftX, frontCy], [rightX, frontCy], [leftX, rearCy], [rightX, rearCy]];
+    for (let i = 0; i < bars.length; i++) {
+        const bx = bars[i][0], bcy = bars[i][1];
+        const by = bcy - barH / 2;
+        cv.fillRoundRect(bx - 2, by - 2, barW + 4, barH + 4, 5.5, [196, 210, 226, 34]);
+        cv.fillRoundRect(bx, by, barW, barH, 4, [30, 39, 52, 250]);
+        cv.strokeRoundRect(bx, by, barW, barH, 4, 1.4, [205, 220, 236, 225]);
+        cv.fillRoundRect(bx + 3, by + 6, 3, barH - 12, 1.5, [116, 150, 184, 130]);
+    }
+    const axleYs = [frontCy, rearCy];
+    for (let i = 0; i < axleYs.length; i++) {
+        const cy = axleYs[i];
+        cv.drawLine(leftX - 16, cy, leftX - 4, cy, 1.5, [142, 160, 182, 115]);
+        cv.drawLine(rightX + barW + 4, cy, rightX + barW + 16, cy, 1.5, [142, 160, 182, 115]);
+    }
+
+    const units = vehicleUnits(vehicle);
+    const labels = ['FL', 'FR', 'RL', 'RR'];
+    for (let i = 0; i < labels.length; i++) {
         const left = (i % 2) === 0;
-        const front = i < 2;
-        const p = tpmsValue(vehicle, corners[i], 'pressureBar');
-        const t = tpmsValue(vehicle, corners[i], 'tempC');
-        const baseP = front ? 66 : 166;
-        const baseT = front ? 88 : 188;
+        const axleCy = i < 2 ? frontCy : rearCy;
+        const corner = labels[i];
+        const pf = unitsMod.formatPressure(tpmsValue(vehicle, corner, 'pressureBar'), units, 1);
+        const tf = unitsMod.formatTemp(tpmsValue(vehicle, corner, 'tempC'), units);
+        const pBase = axleCy - 6 + 31 * 0.41;
+        const tBase = axleCy + 18 + 15 * 0.41;
+        const tx = left ? 132 : 260;
         if (left) {
-            drawOutlinedText(cv, font, fmtPressure(p), 16, baseP, 80, 32, white, 'right', false);
-            drawOutlinedText(cv, font, 'bar', 62, baseP - 3, 60, 11, unit, 'right', false);
-            drawOutlinedText(cv, font, fmtTempC(t), 52, baseT, 70, 15, temp, 'right', false);
+            drawRightOutlined(cv, font, pf.unit, tx, pBase, 11, BC_UNIT, false);
+            const uw = textWidth(font, pf.unit, 11);
+            drawRightOutlined(cv, font, pf.number, tx - uw - 5, pBase, 31, BC_WHITE, true);
+            drawRightOutlined(cv, font, tf.text, tx, tBase, 15, BC_TEMP, false);
         } else {
-            drawOutlinedText(cv, font, fmtPressure(p), 274, baseP, 80, 32, white, 'left', false);
-            drawOutlinedText(cv, font, 'bar', 334, baseP - 3, 40, 11, unit, 'left', false);
-            drawOutlinedText(cv, font, fmtTempC(t), 274, baseT, 70, 15, temp, 'left', false);
+            const nw = textWidth(font, pf.number, 31);
+            drawLeftOutlined(cv, font, pf.number, tx, pBase, 31, BC_WHITE, true);
+            drawPlainText(cv, font, pf.unit, tx + nw + 5, pBase, 40, 11, BC_UNIT, 'left', false);
+            drawPlainText(cv, font, tf.text, tx, tBase, 80, 15, BC_TEMP, 'left', false);
         }
     }
-    // bottom vitals
-    cv.fillRect(22, 206, 348, 1, [255, 255, 255, 26]);
-    cv.fillRect(108, 216, 1, 76, [255, 255, 255, 26]);
-    cv.fillRect(244, 216, 1, 76, [255, 255, 255, 26]);
-    const lbl = [142, 176, 212, 255];
-    drawOutlinedText(cv, font, '12V', 38, 228, 60, 13, lbl, 'center', false);
-    drawOutlinedText(cv, font, '\u673a\u6cb9', 166, 228, 60, 13, lbl, 'center', false);
-    drawOutlinedText(cv, font, '\u53d8\u901f\u7bb1', 294, 228, 60, 13, lbl, 'center', false);
-    const v12 = vehicle && typeof vehicle.v12 === 'number' && isFinite(vehicle.v12) ? vehicle.v12.toFixed(1) + 'V' : '--V';
-    const soc = vehicle && typeof vehicle.soc12 === 'number' && isFinite(vehicle.soc12) ? Math.round(vehicle.soc12) + '%' : '';
-    const oil = vehicle && typeof vehicle.oilTempC === 'number' && isFinite(vehicle.oilTempC) ? Math.round(vehicle.oilTempC) + '\u00b0C' : '--';
-    const gbx = vehicle && typeof vehicle.gearboxOilC === 'number' && isFinite(vehicle.gearboxOilC) ? Math.round(vehicle.gearboxOilC) + '\u00b0C' : '--';
-    drawOutlinedText(cv, font, v12, 23, 262, 90, 26, white, 'center', false);
-    drawOutlinedText(cv, font, oil, 151, 262, 90, 28, white, 'center', false);
-    drawOutlinedText(cv, font, gbx, 279, 262, 90, 28, white, 'center', false);
-    const sub = [136, 172, 201, 255];
-    drawOutlinedText(cv, font, soc, 38, 282, 60, 12, sub, 'center', false);
-    if (oil !== '--') drawOutlinedText(cv, font, '\u6b63\u5e38', 166, 282, 60, 12, sub, 'center', false);
-    if (gbx !== '--') drawOutlinedText(cv, font, '\u6b63\u5e38', 294, 282, 60, 12, sub, 'center', false);
-    // page dots
-    cv.fillCircle(190, 320, 3.2, [69, 214, 255, 255]);
-    cv.fillCircle(202, 320, 3.2, [255, 255, 255, 64]);
+
+    // bottom vitals: battery voltage/percent on one line, three temperatures
+    cv.fillRect(14, 203, 364, 1, [255, 255, 255, 30]);
+    const dividers = [124, 209, 295];
+    for (let i = 0; i < dividers.length; i++) cv.fillRect(dividers[i], 210, 1, 82, [255, 255, 255, 28]);
+    const cols = [
+        [69, '\u84c4\u7535\u6c60'],
+        [167, '\u6c34\u6e29'],
+        [252, '\u673a\u6cb9'],
+        [337, '\u53d8\u901f\u7bb1'],
+    ];
+    for (let i = 0; i < cols.length; i++) {
+        drawPlainText(cv, font, cols[i][1], cols[i][0] - 45, 226, 90, 13.5, BC_LABEL, 'center', false);
+    }
+    const v12 = finiteOrNull(vehicle && vehicle.v12);
+    const soc = finiteOrNull(vehicle && vehicle.soc12);
+    const vTxt = v12 !== null ? v12.toFixed(1) + 'V' : '--';
+    const pTxt = soc !== null ? Math.round(soc) + '%' : '--';
+    const parts = [vTxt, '/', pTxt];
+    const gaps = 2.5;
+    let size = 20;
+    while (size > 12) {
+        const totalW = textWidth(font, parts[0], size) + textWidth(font, parts[1], size) + textWidth(font, parts[2], size) + gaps * 2;
+        if (totalW <= 104) break;
+        size -= 0.5;
+    }
+    const ws = [textWidth(font, parts[0], size), textWidth(font, parts[1], size), textWidth(font, parts[2], size)];
+    let x = 69 - (ws[0] + ws[1] + ws[2] + gaps * 2) / 2;
+    const colors = [BC_WHITE, BC_UNIT, BC_WHITE];
+    for (let i = 0; i < parts.length; i++) {
+        drawLeftOutlined(cv, font, parts[i], x, 270.5, size, colors[i], i !== 1);
+        x += ws[i] + gaps;
+    }
+    const temps = [
+        [167, vehicle && vehicle.coolantTempC],
+        [252, vehicle && vehicle.oilTempC],
+        [337, vehicle && vehicle.gearboxOilC],
+    ];
+    for (let i = 0; i < temps.length; i++) {
+        const tf = unitsMod.formatTemp(temps[i][1], units);
+        drawValueUnitCentered(cv, font, temps[i][0], 272, tf.number, tf.unit, 28, 12.5, BC_WHITE, BC_UNIT, true, true);
+    }
+    drawPageDots(cv, 0);
     return cv.data;
 }
 
+/* BC2: fuel & mileage - odometer / trip / instant fuel / trip average fuel. */
 function renderBC2(vehicle, font) {
     const cv = new Canvas(392, 338);
-    // Static soft glows only: page 2 has no animated light effects, it is
-    // redrawn only when the vehicle data or the BC page changes.
-    drawRadialGlow(cv, 104, 104, 100, 100, [255, 154, 74], 0.16);
-    drawRadialGlow(cv, 288, 124, 100, 100, [69, 166, 255], 0.16);
-    cv.fillRect(196, 18, 1, 228, [255, 255, 255, 26]);
+    drawRadialGlow(cv, 86, 84, 108, 100, [255, 154, 74], 0.09);
+    drawRadialGlow(cv, 312, 244, 108, 100, [69, 166, 255], 0.10);
+    const units = vehicleUnits(vehicle);
 
-    const white = [242, 246, 251, 255], unit = [138, 163, 190, 255], lbl = [142, 176, 212, 255];
-    const nonneg = function (v) { return v !== null && v < 0 ? 0 : v; };
-    const rawInst = nonneg(finiteOrNull(vehicle && vehicle.instFuelL100));
-    const rawAvg = nonneg(finiteOrNull(vehicle && vehicle.avgFuelL100));
-    const rawPower = nonneg(finiteOrNull(vehicle && vehicle.powerKw));
-    const rawTorque = nonneg(finiteOrNull(vehicle && vehicle.torqueNm));
-    const inst = rawInst !== null ? rawInst.toFixed(1) : '--';
-    const avg = rawAvg !== null ? rawAvg.toFixed(1) : '--';
-    const power = rawPower !== null ? String(Math.round(rawPower)) : '--';
-    const torque = rawTorque !== null ? String(Math.round(rawTorque)) : '--';
+    // top row: total mileage / trip mileage
+    cv.fillRoundRect(22, 25, 3, 14, 1.5, [69, 214, 255, 235]);
+    drawPlainText(cv, font, '\u603b\u91cc\u7a0b', 36, 36, 140, 14, BC_LABEL, 'left', false);
+    const odo = unitsMod.formatDistance(vehicle && vehicle.odoKm, units);
+    drawValueUnitLeft(cv, font, 22, 108, odo.number, odo.unit, 42, 14, BC_WHITE, BC_UNIT, true);
+    cv.fillRect(198, 22, 1, 118, [255, 255, 255, 26]);
 
-    const labelBar = function (x, y, color) {
-        cv.fillRoundRect(x, y, 3, 13, 1.5, [color[0], color[1], color[2], 235]);
-    };
-    const progress = function (x, y, raw, max, color) {
-        cv.fillRoundRect(x, y, 160, 5, 2.5, [255, 255, 255, 31]);
-        if (raw === null) return;
-        const fw = 160 * clamp(raw / max, 0, 1);
-        if (fw > 0.5) cv.fillRoundRect(x, y, fw, 5, 2.5, color);
-        const px = x + fw, py = y + 2.5;
-        cv.fillCircle(px, py, 5.5, [color[0], color[1], color[2], 70]);
-        cv.fillCircle(px, py, 2.8, [255, 255, 255, 235]);
-    };
+    cv.fillRoundRect(212, 25, 3, 14, 1.5, [132, 169, 206, 235]);
+    drawPlainText(cv, font, '\u884c\u7a0b\u91cc\u7a0b', 226, 36, 140, 14, BC_LABEL, 'left', false);
+    const trip = unitsMod.formatDistance(vehicle && vehicle.tripKm, units);
+    drawValueUnitLeft(cv, font, 212, 108, trip.number, trip.unit, 42, 14, BC_WHITE, BC_UNIT, true);
+    cv.fillRect(22, 154, 350, 1, [255, 255, 255, 26]);
 
-    // left top: instant fuel
-    labelBar(46, 26, [255, 180, 92]);
-    drawOutlinedText(cv, font, '\u77ac\u65f6\u6cb9\u8017', 56, 39, 140, 14, lbl, 'left', false);
-    drawOutlinedText(cv, font, inst, 24, 90, 70, 42, white, 'right', false);
-    drawOutlinedText(cv, font, 'L/100km', 102, 87, 100, 14, unit, 'left', false);
-    progress(24, 108, rawInst, 20, [255, 180, 92, 255]);
-    // left bottom: average fuel
-    labelBar(46, 148, [132, 169, 206]);
-    drawOutlinedText(cv, font, '\u5e73\u5747\u6cb9\u8017', 56, 161, 140, 14, lbl, 'left', false);
-    drawOutlinedText(cv, font, avg, 24, 212, 70, 38, white, 'right', false);
-    drawOutlinedText(cv, font, 'L/100km', 102, 209, 100, 14, unit, 'left', false);
-    progress(24, 230, rawAvg, 20, [132, 169, 206, 255]);
-    // right top: power
-    labelBar(230, 26, [69, 214, 255]);
-    drawOutlinedText(cv, font, '\u529f\u7387', 240, 39, 140, 14, lbl, 'left', false);
-    drawOutlinedText(cv, font, power, 200, 90, 80, 42, white, 'right', false);
-    drawOutlinedText(cv, font, 'kW', 288, 87, 60, 14, unit, 'left', false);
-    progress(208, 108, rawPower, 200, [69, 214, 255, 255]);
-    // right bottom: torque
-    labelBar(230, 148, [124, 140, 255]);
-    drawOutlinedText(cv, font, '\u626d\u77e9', 240, 161, 140, 14, lbl, 'left', false);
-    drawOutlinedText(cv, font, torque, 200, 212, 80, 38, white, 'right', false);
-    drawOutlinedText(cv, font, 'N\u00b7m', 288, 209, 60, 14, unit, 'left', false);
-    progress(208, 230, rawTorque, 450, [124, 140, 255, 255]);
+    // bottom row: instant fuel / trip average fuel
+    cv.fillRoundRect(22, 172, 3, 14, 1.5, [255, 180, 92, 235]);
+    drawPlainText(cv, font, '\u77ac\u65f6\u6cb9\u8017', 36, 183, 140, 14, BC_LABEL, 'left', false);
+    const inst = unitsMod.formatFuel(vehicle && vehicle.instFuelL100, units);
+    drawValueUnitLeft(cv, font, 22, 246, inst.number, inst.unit, 42, 13, BC_WHITE, BC_UNIT, true);
+    drawBcProgress(cv, 22, 268, 162, inst.fraction, BC_ORANGE);
+    cv.fillRect(198, 170, 1, 122, [255, 255, 255, 26]);
 
-    // page dots: page 2 active
-    cv.fillCircle(190, 320, 3.2, [255, 255, 255, 64]);
-    cv.fillCircle(202, 320, 3.2, [69, 214, 255, 255]);
+    cv.fillRoundRect(212, 172, 3, 14, 1.5, [166, 236, 255, 235]);
+    drawPlainText(cv, font, '\u884c\u7a0b\u5e73\u5747\u6cb9\u8017', 226, 183, 150, 14, BC_LABEL, 'left', false);
+    const avg = unitsMod.formatFuel(vehicle && vehicle.avgFuelL100, units);
+    drawValueUnitLeft(cv, font, 212, 246, avg.number, avg.unit, 42, 13, BC_WHITE, BC_UNIT, true);
+    drawBcProgress(cv, 212, 268, 162, avg.fraction, BC_LIGHT_CYAN);
+    drawPageDots(cv, 1);
+    return cv.data;
+}
+
+/* BC3: performance - G-force meter + Max G record + power / torque / boost. */
+function renderBC3(vehicle, font) {
+    const cv = new Canvas(392, 338);
+    drawRadialGlow(cv, 96, 98, 100, 100, [255, 154, 74], 0.09);
+    drawRadialGlow(cv, 300, 100, 100, 100, [69, 166, 255], 0.10);
+    const units = vehicleUnits(vehicle);
+
+    const cx = 196, cy = 86, R = 60;
+    cv.fillCircle(cx, cy, R, [8, 14, 24, 190]);
+    cv.strokeCircle(cx, cy, R, 1.6, [143, 166, 191, 130]);
+    cv.strokeCircle(cx, cy, R * 0.66, 1, [255, 255, 255, 42]);
+    cv.strokeCircle(cx, cy, R * 0.33, 1, [255, 255, 255, 32]);
+    cv.drawLine(cx - R, cy, cx + R, cy, 1, [255, 255, 255, 26]);
+    cv.drawLine(cx, cy - R, cx, cy + R, 1, [255, 255, 255, 26]);
+    for (let k = 0; k < 24; k++) {
+        const ang = k * Math.PI / 12;
+        const r1 = R - 2;
+        const r2 = R - (k % 6 === 0 ? 7 : 4);
+        cv.drawLine(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1,
+            cx + Math.cos(ang) * r2, cy + Math.sin(ang) * r2,
+            k % 6 === 0 ? 1.4 : 1, k % 6 === 0 ? [196, 214, 232, 110] : [196, 214, 232, 60]);
+    }
+    const gLong = finiteOrNull(vehicle && vehicle.gLong);
+    const gLat = finiteOrNull(vehicle && vehicle.gLat);
+    if (gLong !== null || gLat !== null) {
+        let vx = gLat || 0;
+        let vy = -(gLong || 0);
+        const mag = Math.sqrt(vx * vx + vy * vy);
+        if (mag > 1) { vx /= mag; vy /= mag; }
+        const gx = cx + vx * R;
+        const gy = cy + vy * R;
+        const fracs = [0.28, 0.52, 0.76];
+        for (let i = 0; i < fracs.length; i++) {
+            cv.fillCircle(cx + (gx - cx) * fracs[i], cy + (gy - cy) * fracs[i], 3.4, [69, 214, 255, 40 + i * 30]);
+        }
+        cv.fillCircle(gx, gy, 12, [69, 214, 255, 58]);
+        cv.fillCircle(gx, gy, 7, [69, 214, 255, 120]);
+        cv.fillCircle(gx, gy, 4.6, [255, 255, 255, 255]);
+        cv.strokeCircle(gx, gy, 4.6, 2, [69, 214, 255, 255]);
+    }
+    cv.fillCircle(cx, cy, 2, [255, 255, 255, 130]);
+
+    // longitudinal / lateral G values (no unit)
+    drawPlainText(cv, font, '\u7eb5\u5411 G', 76 - 45, 73, 90, 13, BC_LABEL, 'center', false);
+    drawCenteredText(cv, font, unitsMod.formatG(gLong, true), 76, 100, 100, 24, BC_ORANGE, true, true);
+    drawPlainText(cv, font, '\u6a2a\u5411 G', 316 - 45, 73, 90, 13, BC_LABEL, 'center', false);
+    drawCenteredText(cv, font, unitsMod.formatG(gLat, true), 316, 100, 100, 24, BC_CYAN, true, true);
+
+    // Max G pill
+    const maxLabel = 'Max G';
+    const maxValue = unitsMod.formatMaxG(vehicle && vehicle.maxG);
+    const lw = textWidth(font, maxLabel, 12);
+    const vw = textWidth(font, maxValue, 16);
+    const totalRw = lw + 6 + vw;
+    const pillW = totalRw + 24;
+    const pillX = cx - pillW / 2;
+    cv.fillRoundRect(pillX, 151, pillW, 23, 11.5, [8, 14, 24, 150]);
+    cv.strokeRoundRect(pillX, 151, pillW, 23, 11.5, 1, [255, 255, 255, 30]);
+    drawPlainText(cv, font, maxLabel, pillX + 12, 167.5, lw + 8, 12, BC_LABEL, 'left', false);
+    drawPlainText(cv, font, maxValue, pillX + 12 + lw + 6, 168, vw + 8, 16, BC_WHITE, 'left', true);
+
+    cv.fillRect(22, 184, 348, 1, [255, 255, 255, 26]);
+    const dividers = [136, 256];
+    for (let i = 0; i < dividers.length; i++) cv.fillRect(dividers[i], 190, 1, 108, [255, 255, 255, 28]);
+    const cols = [
+        { cx: 78, label: '\u529f\u7387', fmt: unitsMod.formatPower(vehicle && vehicle.powerKw, units), color: BC_CYAN, frac: null },
+        { cx: 196, label: '\u626d\u77e9', fmt: unitsMod.formatTorque(vehicle && vehicle.torqueNm, units), color: BC_VIOLET, frac: null },
+        { cx: 314, label: '\u6da1\u8f6e\u538b\u529b', fmt: unitsMod.formatPressure(vehicle && vehicle.boostBar, units, 2), color: BC_ORANGE, frac: null },
+    ];
+    const boostBar = finiteOrNull(vehicle && vehicle.boostBar);
+    cols[2].frac = boostBar !== null ? clamp(boostBar / 1.6, 0, 1) : 0;
+    for (let i = 0; i < cols.length; i++) {
+        const c = cols[i];
+        drawPlainText(cv, font, c.label, c.cx - 50, 201, 100, 13, BC_LABEL, 'center', false);
+        drawValueUnitCentered(cv, font, c.cx, 252, c.fmt.number, c.fmt.unit, 31, 12, BC_WHITE, BC_UNIT, true, true);
+        drawBcProgress(cv, c.cx - 36, 274, 72, c.frac !== null ? c.frac : c.fmt.fraction, c.color);
+    }
+    drawPageDots(cv, 2);
     return cv.data;
 }
 
@@ -1096,6 +1262,7 @@ function dumpFrames(args, font) {
     writeRaw(path.join(dir, 'top.rgba'), renderTopCard(weather, new Date(), font));
     writeRaw(path.join(dir, 'bc1.rgba'), renderBC1(vehicle, font));
     writeRaw(path.join(dir, 'bc2.rgba'), renderBC2(vehicle, font));
+    writeRaw(path.join(dir, 'bc3.rgba'), renderBC3(vehicle, font));
     console.log('dumped frames to ' + dir);
 }
 
@@ -1162,7 +1329,8 @@ function main() {
             setVisible(layer.top, true);
         }
         if (layer.bc) {
-            sendLayer(layer.bc, state.bcPage === 2 ? renderBC2(state.vehicle, font) : renderBC1(state.vehicle, font));
+            const page = state.bcPage;
+            sendLayer(layer.bc, page === 3 ? renderBC3(state.vehicle, font) : (page === 2 ? renderBC2(state.vehicle, font) : renderBC1(state.vehicle, font)));
             setVisible(layer.bc, true);
         }
     }
@@ -1375,8 +1543,10 @@ function main() {
 
     function bcDataKey(v) {
         return JSON.stringify([
-            v.tpms || null, v.v12, v.soc12, v.oilTempC, v.gearboxOilC,
-            v.instFuelL100, v.avgFuelL100, v.powerKw, v.torqueNm,
+            v.tpms || null, v.v12, v.soc12, v.coolantTempC, v.oilTempC, v.gearboxOilC,
+            v.odoKm, v.tripKm, v.instFuelL100, v.avgFuelL100,
+            v.powerKw, v.torqueNm, v.boostBar, v.gLong, v.gLat, v.maxG,
+            v.units || null,
         ]);
     }
 
@@ -1391,7 +1561,7 @@ function main() {
         if (state.bcInit) {
             if (clicks > state.bcClicks) {
                 const delta = clicks - state.bcClicks;
-                page = ((page - 1 + delta) % 2) + 1;
+                page = ((page - 1 + delta) % 3) + 1;
                 log('BC button click x' + delta + ' -> page ' + page);
             }
         } else {
@@ -1404,7 +1574,7 @@ function main() {
         if (!force && page === oldPage && visualKey === state.bcVisualKey) return;
         state.bcVisualKey = visualKey;
         if (crReady && layer.bc) {
-            sendLayer(layer.bc, page === 2 ? renderBC2(vehicle, font) : renderBC1(vehicle, font));
+            sendLayer(layer.bc, page === 3 ? renderBC3(vehicle, font) : (page === 2 ? renderBC2(vehicle, font) : renderBC1(vehicle, font)));
             setVisible(layer.bc, true);
         }
     }
@@ -1456,6 +1626,7 @@ module.exports = {
     renderTopCard: renderTopCard,
     renderBC1: renderBC1,
     renderBC2: renderBC2,
+    renderBC3: renderBC3,
     nextLyricFrom: nextLyricFrom,
     decodeCover: decodeCover,
     fitText: fitText,

@@ -2,7 +2,7 @@
 
 更新时间：2026-12-28
 
-当前发布版本：`v0.8.3`
+当前发布版本：`v0.9.0`
 
 完整路线、里程碑与验收原则见 [project-plan.md](project-plan.md)。v0.6.0 后产品主线只保留两块：**仪表盘展示（中央屏 + BC 多功能卡）** 和 **HUD 展示（导航相关数据，内容/布局待定）**。
 
@@ -21,13 +21,14 @@
 | WP5 实车问题修复（v0.8.1） | 已实现，待实车复测 | 媒体底图缓存/进度小图层、去掉封面光环与音乐图标、歌词最新句高亮、深色底轨+明亮填充；应用启动容错；安装不再自动重启仅提示重启；天气以 UID 61010 抓取；SOME/IP 直接 schema 后备与多模块路径；`docs/v0.8.1-fixes.md` | 实车确认卡顿/应用打开、天气、车辆数据/BC 按键、歌词/进度条与安装重启提示 |
 | WP5 应用可打开与调试数据（v0.8.2） | 已实现，待实车复测 | 修复 `entryPointExecute` 提前到达导致不打开；调试 Web/API 随服务自动开启（`--no-auto-debug` 可关闭）并落盘 `/run/carwith/debug-api.json`；调试包加入 `debug-api.json`/`someip-generator.json`；`docs/v0.8.2-ensure.md` | 实车确认应用打开、热点内电脑访问 `:8787` 与调试包下载 |
 | WP5 实车日志问题修复（v0.8.3） | 已实现，待实车复测 | 应用改为 oap-sdk `initialized` 生命周期 + 入口映射/`setAvailability('ENABLED')`；调试入站同时维护 `inet mgu_uplink input` 与 `ip filter input`；TASU/UDS 只读 12V 电压、DME 燃油流量、EGS 变速箱油温；功率/扭矩钳制非负；BC2 静态无光效；虚化背景扩大；在线 LRC 下一句歌词预览；天气失败 60 秒重试；`docs/v0.8.3-fixes.md` | 实车确认应用图标可打开、`:8787` 可访问、`vehicle.json` 的 UDS 数值与无 `udsError`、行驶瞬时油耗、下一句歌词 |
+| 主线 A2 BC 三页重构（v0.9.0） | 已实现，待实车复测 | BC1 车辆状态（cockpit 俯视车辆图 + 胎压胎温 + 蓄电池 `12.4V / 77%` + 水温/机油/变速箱温度）；BC2 油耗里程（总里程/行程里程/瞬时油耗/行程平均油耗）；BC3 性能数据（G-force 仪表 + 纵向/横向 G 数值 + Max G 60 秒滚动最大值 + 功率/扭矩/涡轮压力）；BC 键三页循环；`units.js` 解码车机单位并换算所有显示值；`docs/v0.9.0-bc3cards.md`、`docs/bc-three-cards-design.png` | 实车确认三页切换、数据对齐、G-force/Max G、单位切换（英制/公制）与全部字段可用性 |
 
 ## 主线 A：仪表盘展示
 
 | 工作包 | 状态 | 已完成 | 待完成 |
 |---|---|---|---|
 | A1 中央屏（媒体展示 + 顶部日期/天气） | v0.6.0 首次实现，待实车验证 | `map` target 沉浸式媒体展示：封面模糊背景 + 两侧大括号渐变、侧置封面、标题/歌手/专辑、两行歌词、底部进度条；均衡条/封面光环/旋转虚线环/进度圆点小图层动效；`panel` 顶部日期/天气（Open-Meteo，30 分钟缓存，缺失 `--`）；媒体不活跃隐藏并释放中央区域 | 实车验证封面/歌词/字体/布局与天气联网；确认 `map` 恢复原厂地图；根据实车结果修正 |
-| A2 BC 多功能卡 | v0.6.0 首次实现、v0.8.0 BC 按键切页、v0.8.1 数据修复，待实车验证 | `panel` 右侧 392×338 透明无边框两页：第 1 页四轮胎压/胎温 + 12V/机油/变速箱油温；第 2 页瞬时油耗/平均油耗 + 功率/扭矩，带扫光/端点脉冲/竖条脉冲/背景呼吸；`v0.8.0` 取消自动切页，`vehicle_bridge.js` 读取 `de.bmw.body.Light` 的 `operationColumnStalks` bit `0x40`（`KombiIF.statusKombiSelection` 后备）短按切页，`cluster_media.js` 按 `bcClicks` 增量切换；`carwith-vehicle.service` 通过 SOME/IP 读取车辆数据，失败显示 `--` | 实车验证 Light/KombiIF 字段与按键时序、SOME/IP 权限/单位；补齐 12V 电压与瞬时油耗来源；验证 `panel 0x203` 隐藏原厂 `0x200` 与回退；按实车观感调整布局/内容 |
+| A2 BC 多功能卡 | v0.6.0 首次实现、v0.8.0 BC 按键切页、v0.8.1 数据修复、v0.9.0 三页重构，待实车验证 | `panel` 右侧 392×338 透明无边框两页：第 1 页四轮胎压/胎温 + 12V/机油/变速箱油温；第 2 页瞬时油耗/平均油耗 + 功率/扭矩，带扫光/端点脉冲/竖条脉冲/背景呼吸；`v0.8.0` 取消自动切页，`vehicle_bridge.js` 读取 `de.bmw.body.Light` 的 `operationColumnStalks` bit `0x40`（`KombiIF.statusKombiSelection` 后备）短按切页，`cluster_media.js` 按 `bcClicks` 增量切换；`carwith-vehicle.service` 通过 SOME/IP 读取车辆数据，失败显示 `--` | 实车验证 Light/KombiIF 字段与按键时序、SOME/IP 权限/单位；补齐 12V 电压与瞬时油耗来源；验证 `panel 0x203` 隐藏原厂 `0x200` 与回退；按实车观感调整布局/内容 |
 | A3 仪表盘共享数据 | 进行中 | `carwith-vehicle.service`、`weather_fetch.py`、36px 字体图集、独立诊断文件、SOME/IP 配置生成器与离线测试 | 实车验证后修正字段/单位/降级策略 |
 
 设计图与说明：[idrive7-cluster-design.md](idrive7-cluster-design.md)、[idrive7-cluster-media.png](idrive7-cluster-media.png)、[idrive7-cluster-media-bc2.png](idrive7-cluster-media-bc2.png)、[idrive7-bc-pages.png](idrive7-bc-pages.png)；v0.6.0 实现与风险：[v0.6.0-cluster-overlay.md](v0.6.0-cluster-overlay.md)。
@@ -48,7 +49,7 @@
 python tools/run-checks.py
 ```
 
-当前包含 86 个 Python 测试、7 个 Node 测试、JSON 校验与 JS 语法检查（以 `python tools/run-checks.py` 实际输出为准）。
+当前包含 86 个 Python 测试、8 个 Node 测试、JSON 校验与 JS 语法检查（以 `python tools/run-checks.py` 实际输出为准）。
 
 ## 当前限制与待确认
 

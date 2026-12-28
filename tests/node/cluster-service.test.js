@@ -59,8 +59,11 @@ async function main() {
                 FL: { pressureBar: 2.4, tempC: 32 }, FR: { pressureBar: 2.4, tempC: 33 },
                 RL: { pressureBar: 2.5, tempC: 31 }, RR: { pressureBar: 2.5, tempC: 32 },
             },
-            v12: 12.4, soc12: 64, oilTempC: 92, gearboxOilC: 78,
-            instFuelL100: 7.8, avgFuelL100: 8.6, powerKw: 135, torqueNm: 320,
+            v12: 12.4, soc12: 64, coolantTempC: 88, oilTempC: 92, gearboxOilC: 78,
+            odoKm: 58326, tripKm: 126, instFuelL100: 7.8, avgFuelL100: 8.6,
+            powerKw: 135, torqueNm: 320, boostBar: 0.58,
+            gLong: 0.15, gLat: 0.39, maxG: 0.62,
+            units: { tempUnit: 'C', pressUnit: 'bar', distUnit: 'km', fuelUnit: 'l_100km', powerUnit: 'kw', torqueUnit: 'nm' },
             bcClicks: clicks, lastBcAt: Date.now(), lastBcSource: 'stalk_isc', updatedAt: Date.now(),
         }));
     }
@@ -171,20 +174,20 @@ async function main() {
         writeVehicle(1);
         await waitFor(() => frameCounts.get(bc.ref) >= bcFrameBefore + 1, 4000, 'BC page 2 after click');
         const afterPage2 = frameCounts.get(bc.ref);
-        await sleep(900);
-        assert.strictEqual(frameCounts.get(bc.ref), afterPage2, 'BC page 2 must stay static (no animated light effects)');
-        // A second click returns to static page 1 (no auto cycle, no animation).
-        writeVehicle(2);
-        await waitFor(() => frameCounts.get(bc.ref) >= afterPage2 + 1, 3000, 'BC page 1 after second click');
-        const afterBack = frameCounts.get(bc.ref);
-        await sleep(800);
-        assert.strictEqual(frameCounts.get(bc.ref), afterBack, 'BC page 1 must stay static after switching back');
-        // A third click switches to page 2 again (single redraw).
-        writeVehicle(3);
-        await waitFor(() => frameCounts.get(bc.ref) >= afterBack + 1, 4000, 'BC page 2 after third click');
-        const afterThird = frameCounts.get(bc.ref);
         await sleep(700);
-        assert.strictEqual(frameCounts.get(bc.ref), afterThird, 'BC page 2 stays static after third click');
+        assert.strictEqual(frameCounts.get(bc.ref), afterPage2, 'BC page 2 must stay static (no animated light effects)');
+        // A second click switches to static page 3 (performance / G-force).
+        writeVehicle(2);
+        await waitFor(() => frameCounts.get(bc.ref) >= afterPage2 + 1, 3000, 'BC page 3 after second click');
+        const afterPage3 = frameCounts.get(bc.ref);
+        await sleep(700);
+        assert.strictEqual(frameCounts.get(bc.ref), afterPage3, 'BC page 3 must stay static');
+        // A third click returns to static page 1 (3-page cycle, no auto cycle).
+        writeVehicle(3);
+        await waitFor(() => frameCounts.get(bc.ref) >= afterPage3 + 1, 3000, 'BC page 1 after third click');
+        const afterBack = frameCounts.get(bc.ref);
+        await sleep(700);
+        assert.strictEqual(frameCounts.get(bc.ref), afterBack, 'BC page 1 must stay static after cycling back');
 
         // Updating weather refreshes the top panel layer.
         fs.writeFileSync(weatherPath, JSON.stringify({ enabled: true, text: '晴', icon: 'sunny' }));

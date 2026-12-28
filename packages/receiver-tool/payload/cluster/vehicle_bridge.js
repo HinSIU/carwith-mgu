@@ -14,6 +14,7 @@
 const cp = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const unitsMod = require('./units.js');
 
 function parseArgs(argv) {
     const out = {
@@ -70,7 +71,8 @@ function state() {
         error: '',
         tpms: { FL: {}, FR: {}, RL: {}, RR: {} },
         rawTpms: { p: {}, t: {}, target: {}, psiSeen: false },
-        units: {},
+        unitsRaw: {},
+        units: unitsMod.decodeUnits(null, null, null),
         v12: null,
         soc12: null,
         oilTempC: null,
@@ -81,9 +83,16 @@ function state() {
         torqueNm: null,
         torqueRawNm: null,
         powerKw: null,
+        boostBar: null,
         avgFuelL100: null,
         instFuelL100: null,
         fuelLh: null,
+        odoKm: null,
+        tripKm: null,
+        gLong: null,
+        gLat: null,
+        maxG: null,
+        gWindowMs: 60000,
         udsFuel: false,
         uds: false,
         udsError: '',
@@ -227,6 +236,41 @@ function recomputeFuel(force) {
     } else {
         ST.instFuelL100 = null;
     }
+}
+
+function recomputeUnits() {
+    const raw = ST.unitsRaw || {};
+    ST.units = unitsMod.decodeUnits(raw.ext || null, raw.bn || null, raw.bc || null);
+}
+
+/* Rolling window maximum of total G (sqrt(long^2 + lat^2)); default 60 s. */
+const gSamples = [];
+function pruneGSamples(now) {
+    const cutoff = now - (ST.gWindowMs || 60000);
+    while (gSamples.length && gSamples[0].t < cutoff) gSamples.shift();
+}
+function updateMaxG(now) {
+    const lon = num(ST.gLong);
+    const lat = num(ST.gLat);
+    if (lon === null && lat === null) {
+        ST.maxG = null;
+        return;
+    }
+    const g = Math.sqrt((lon || 0) * (lon || 0) + (lat || 0) * (lat || 0));
+    gSamples.push({ t: now, g: g });
+    pruneGSamples(now);
+    let max = 0;
+    for (let i = 0; i < gSamples.length; i++) if (gSamples[i].g > max) max = gSamples[i].g;
+    ST.maxG = Math.round(max * 1000) / 1000;
+}
+
+function decodeAccelerationG(v) {
+    if (!v || num(v) === null) return null;
+    const raw = v;
+    if (raw >= 65535) return null;
+    const accel = raw * 0.002 - 65;
+    const g = accel / 9.80665;
+    return isFinite(g) ? g : null;
 }
 
 function pressureToBar(raw) {
@@ -460,6 +504,16 @@ function main() {
                 if (v && num(v.injectionVolumeFuelEngine) !== null) ST.injVolumeRaw = v.injectionVolumeFuelEngine;
                 if (v && ST.oilTempC === null && num(v.oilTemperature) !== null && v.oilTemperature !== 255) ST.oilTempC = v.oilTemperature - 48;
             },
+            statusLongitudinalAccelerationMassCenter: (v) => {
+                const raw = v && v.longitudinalAccelerationCentreOfGravity;
+                const g = decodeAccelerationG(raw);
+                if (g !== null) { ST.gLong = Math.round(g * 1000) / 1000; updateMaxG(Date.now()); }
+            },
+            statusLateralAccelerationMassCenter: (v) => {
+                const raw = v && v.lateralAccelerationCentreOfGravity;
+                const g = decodeAccelerationG(raw);
+                if (g !== null) { ST.gLat = Math.round(g * 1000) / 1000; updateMaxG(Date.now()); }
+            },
         }));
         watches.push(watch('de.bmw.infotainment.vehicle.Vehicle2', '1', {
             statusCarSpeed2: (v) => {
@@ -478,12 +532,28 @@ function main() {
         watches.push(watch('de.bmw.infotainment.KombiIF', '1', {
             statusBordcomputerAverage: (v) => {
                 if (!v || typeof v !== 'object') return;
+                ST.unitsRaw = ST.unitsRaw || {};
+                const prev = ST.unitsRaw.bc || {};
+                ST.unitsRaw.bc = {
+                    unitOfMeasurementConsumptionFuel: prev.unitOfMeasurementConsumptionFuel,
+                    statusUnitOfMeasurementConsumptionBC: v.statusUnitOfMeasurementConsumptionBC,
+                    statusUnitOfMeasurementSpeedBC: v.statusUnitOfMeasurementSpeedBC,
+                };
+                recomputeUnits();
                 const c1 = v.consumptionAverage1BC1;
                 const c2 = v.consumptionAverage2BC2;
                 const raw = (num(c1) !== null && c1 > 0 && c1 < 4090) ? c1 : ((num(c2) !== null && c2 > 0 && c2 < 4090) ? c2 : null);
                 if (raw === null) return;
                 const l100 = bcToL100(raw * 0.1, v.statusUnitOfMeasurementConsumptionBC);
                 if (num(l100) !== null && l100 > 0 && l100 <= 99.9) ST.avgFuelL100 = Math.round(l100 * 10) / 10;
+            },
+            statusBordcomputerTravelData: (v) => {
+                if (!v || typeof v !== 'object') return;
+                if (num(v.wayPassed) !== null && v.wayPassed < 65530) ST.tripKm = Math.round(v.wayPassed);
+            },
+            statusRangeTankStatus: (v) => {
+                if (!v || typeof v !== 'object') return;
+                if (num(v.mileageKilometre) !== null && v.mileageKilometre < 16777215) ST.odoKm = Math.round(v.mileageKilometre);
             },
             statusKombiSelection: (v) => feedKombiSelection(v, Date.now()),
         }));
@@ -502,10 +572,21 @@ function main() {
             },
         }));
         watches.push(watch('de.bmw.infotainment.vehicle.Vehicle', '1', {
-            statusNewCurrentUnitsStatusExt: (v) => { ST.units.ext = v || null; },
+            statusNewCurrentUnitsStatusExt: (v) => {
+                ST.unitsRaw = ST.unitsRaw || {};
+                const prev = ST.unitsRaw.ext || {};
+                // Keep any consumption/power fields that may be in the ext object;
+                // the reference app decodes temperature, pressure, distance and fuel.
+                ST.unitsRaw.ext = Object.assign({}, prev, v && typeof v === 'object' ? v : {});
+                recomputeUnits();
+            },
         }));
         watches.push(watch('de.bmw.infrastructure.EnvironmentalInformation', '1', {
-            UnitBN2020: (v) => { ST.units.bn = v || null; },
+            UnitBN2020: (v) => {
+                ST.unitsRaw = ST.unitsRaw || {};
+                ST.unitsRaw.bn = v && typeof v === 'object' ? v : null;
+                recomputeUnits();
+            },
         }));
     }
 
@@ -573,6 +654,11 @@ function main() {
         readExtra(path.join(args.runtimeDir, 'vehicle-extra.json'));
         recomputePower();
         recomputeFuel();
+        if (num(ST.gLong) !== null || num(ST.gLat) !== null) {
+            updateMaxG(Date.now());
+        } else {
+            pruneGSamples(Date.now());
+        }
         ST.updatedAt = Date.now();
         ST.error = ST.error || '';
         try { writeJsonAtomic(args.out, ST); } catch (e) { log('write failed: ' + e.message); }
@@ -601,6 +687,11 @@ module.exports = {
     applyTorque: applyTorque,
     recomputePower: recomputePower,
     recomputeFuel: recomputeFuel,
+    recomputeUnits: recomputeUnits,
+    decodeAccelerationG: decodeAccelerationG,
+    updateMaxG: updateMaxG,
+    pruneGSamples: pruneGSamples,
+    gSamples: gSamples,
     readExtra: readExtra,
     feedStalk: feedStalk,
     feedKombiSelection: feedKombiSelection,

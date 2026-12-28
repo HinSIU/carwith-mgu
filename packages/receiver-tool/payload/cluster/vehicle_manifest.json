@@ -15,7 +15,9 @@
       "statusBattery2": "rs"
     },
     "de.bmw.infotainment.vehicle.CDS2": {
-      "statusInjectionVolume": "rs"
+      "statusInjectionVolume": "rs",
+      "statusLongitudinalAccelerationMassCenter": "rs",
+      "statusLateralAccelerationMassCenter": "rs"
     },
     "de.bmw.infotainment.vehicle.Vehicle2": {
       "statusCarSpeed2": "rs"
@@ -26,6 +28,8 @@
     },
     "de.bmw.infotainment.KombiIF": {
       "statusBordcomputerAverage": "rs",
+      "statusBordcomputerTravelData": "rs",
+      "statusRangeTankStatus": "rs",
       "statusKombiSelection": "rs"
     },
     "de.bmw.body.Light": {

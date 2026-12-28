@@ -92,6 +92,38 @@ bridge.recomputeFuel(true);
 assert.strictEqual(bridge.state.instFuelL100, 0);
 bridge.state.udsFuel = false;
 
+// --- G-force decode and rolling Max G window ---
+almost(bridge.decodeAccelerationG(33235), (33235 * 0.002 - 65) / 9.80665, 1e-6);
+assert.strictEqual(bridge.decodeAccelerationG(65535), null);
+bridge.gSamples.length = 0;
+bridge.state.gLong = 0.15;
+bridge.state.gLat = 0.39;
+bridge.updateMaxG(1000);
+almost(bridge.state.maxG, Math.sqrt(0.15 * 0.15 + 0.39 * 0.39), 1e-3);
+bridge.state.gLong = 0.05;
+bridge.state.gLat = 0.10;
+bridge.updateMaxG(2000);
+almost(bridge.state.maxG, Math.sqrt(0.15 * 0.15 + 0.39 * 0.39), 1e-3, 'max keeps the earlier peak');
+bridge.updateMaxG(62000); // > 60 s later: old peak falls out of the window
+almost(bridge.state.maxG, Math.sqrt(0.05 * 0.05 + 0.10 * 0.10), 1e-3);
+bridge.state.gLong = null;
+bridge.state.gLat = null;
+bridge.state.maxG = null;
+
+// --- head-unit unit settings decoded into display units ---
+bridge.state.unitsRaw = {
+    ext: { unitOfMeasurementTemperature: 2, unitOfMeasurementAirPressure: 3, unitOfMeasurementDistance: 2, unitOfMeasurementConsumptionFuel: 3 },
+};
+bridge.recomputeUnits();
+assert.strictEqual(bridge.state.units.tempUnit, 'F');
+assert.strictEqual(bridge.state.units.pressUnit, 'psi');
+assert.strictEqual(bridge.state.units.distUnit, 'mi');
+assert.strictEqual(bridge.state.units.fuelUnit, 'mpg_us');
+bridge.state.unitsRaw = {};
+bridge.recomputeUnits();
+assert.strictEqual(bridge.state.units.tempUnit, 'C');
+assert.strictEqual(bridge.state.units.fuelUnit, 'l_100km');
+
 // --- read-only UDS/TASU parsing (12V voltage, fuel rate, gearbox oil) ---
 const tasu = require(path.join(__dirname, '..', '..', 'packages', 'receiver-tool', 'payload', 'cluster', 'tasu_diag.js'));
 function tasuFrame(ecu, uds) {
