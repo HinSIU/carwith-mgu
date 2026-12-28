@@ -78,6 +78,9 @@ function state() {
         altitudeM: null,
         altitudeSource: '',
         altitudeAt: 0,
+        headingDeg: null,
+        headingSource: '',
+        headingAt: 0,
         oilTempC: null,
         coolantTempC: null,
         gearboxOilC: null,
@@ -309,6 +312,33 @@ function applyAltitude(m, source) {
     ST.altitudeM = Math.round(m);
     ST.altitudeSource = source;
     ST.altitudeAt = at;
+}
+
+// GPSPositionExtendedCAN.statusHeadingGPSCAN is one byte in 360/256 degree
+// steps counting left; compass degrees (north 0, clockwise) = 360 - raw*1.40625.
+// 255 means no heading. Positioning.currentLocation.heading is a fallback.
+function decodeGpsHeading(raw) {
+    const n = num(raw);
+    if (n === null || n < 0 || n >= 255) return null;
+    return ((Math.round(360 - n * 1.40625) % 360) + 360) % 360;
+}
+
+function decodePositioningHeading(v) {
+    if (!isObj(v) || v.coordinatesValid === false) return null;
+    const h = isObj(v.heading) ? v.heading.heading : v.heading;
+    const n = num(h);
+    if (n === null || !isFinite(n)) return null;
+    return ((Math.round(n) % 360) + 360) % 360;
+}
+
+function applyHeading(deg, source) {
+    const n = num(deg);
+    if (n === null || !isFinite(n)) return;
+    const at = Date.now();
+    if (source !== 'gps' && ST.headingSource === 'gps' && ST.headingAt && at - ST.headingAt < 10000) return;
+    ST.headingDeg = ((Math.round(n) % 360) + 360) % 360;
+    ST.headingSource = source;
+    ST.headingAt = at;
 }
 
 function pressureToBar(raw) {
@@ -630,14 +660,20 @@ function main() {
         // navigation's matched position height as fallback.
         watches.push(watch('de.bmw.infotainment.GPSData', '1', {
             GPSPositionExtendedCAN: (v) => {
-                const m = decodeGpsHeight(v && v.statusHeightGPSCAN);
+                if (!v) return;
+                const m = decodeGpsHeight(v.statusHeightGPSCAN);
                 if (m !== null) applyAltitude(m, 'gps');
+                const h = decodeGpsHeading(v.statusHeadingGPSCAN);
+                if (h !== null) applyHeading(h, 'gps');
             },
         }));
         watches.push(watch('de.bmw.infotainment.navigation.positioning.Positioning', 'Main_Instance', {
             currentLocation: (v) => {
+                if (!v) return;
                 const m = decodePositioningHeight(v);
                 if (m !== null) applyAltitude(m, 'nav');
+                const h = decodePositioningHeading(v);
+                if (h !== null) applyHeading(h, 'nav');
             },
         }));
     }
@@ -744,6 +780,9 @@ module.exports = {
     decodeGpsHeight: decodeGpsHeight,
     decodePositioningHeight: decodePositioningHeight,
     applyAltitude: applyAltitude,
+    decodeGpsHeading: decodeGpsHeading,
+    decodePositioningHeading: decodePositioningHeading,
+    applyHeading: applyHeading,
     updateMaxG: updateMaxG,
     pruneGSamples: pruneGSamples,
     gSamples: gSamples,

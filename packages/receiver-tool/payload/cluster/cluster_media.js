@@ -777,25 +777,37 @@ function altitudeLabel(altitudeM) {
         : '\u6d77\u62d4 --';
 }
 
-function renderTopCard(now, font, altitudeM) {
-    // Date followed by the xView/GPS altitude; weather is no longer shown.
+const COMPASS_DIRS = ['\u5317', '\u4e1c\u5317', '\u4e1c', '\u4e1c\u5357',
+    '\u5357', '\u897f\u5357', '\u897f', '\u897f\u5317'];
+
+function compassLabel(headingDeg) {
+    if (typeof headingDeg !== 'number' || !isFinite(headingDeg)) return '\u65b9\u5411 --';
+    const deg = ((headingDeg % 360) + 360) % 360;
+    const dir = COMPASS_DIRS[Math.round(deg / 45) % 8];
+    return dir + ' ' + Math.round(deg) + '\u00b0';
+}
+
+function renderTopCard(now, font, altitudeM, headingDeg) {
+    // Date, then altitude, then text compass (direction + degrees), separated
+    // only by spaces (no dot separators); weather is no longer shown.
     const cv = new Canvas(480, 78);
     const f = font || fontForTop;
-    const date = dateLabel(now);
-    const alt = altitudeLabel(altitudeM);
-    const sep = '  \u00b7  ';
-    // Altitude uses the same font, size and color as the date; only the
-    // separator dot is slightly dimmed.
-    const size = 30;
-    const wDate = textWidth(f, date, size);
-    const wSep = textWidth(f, sep, size);
-    const wAlt = textWidth(f, alt, size);
-    let x = Math.max(10, Math.round((480 - (wDate + wSep + wAlt)) / 2));
-    drawOutlinedText(cv, f, date, x, 49, Math.ceil(wDate) + 4, size, [242, 246, 251, 255], 'left', false);
-    x += wDate;
-    drawOutlinedText(cv, f, sep, x, 49, Math.ceil(wSep) + 4, size, [134, 156, 184, 225], 'left', false);
-    x += wSep;
-    drawOutlinedText(cv, f, alt, x, 49, Math.ceil(wAlt) + 4, size, [242, 246, 251, 255], 'left', false);
+    const parts = [dateLabel(now), altitudeLabel(altitudeM), compassLabel(headingDeg)];
+    // 26px keeps all three segments (date + altitude + compass text) on one
+    // centered line inside 480px with comfortable margins.
+    const size = 26;
+    const gap = '  ';
+    const wGap = textWidth(f, gap, size);
+    const widths = parts.map(function (part) { return textWidth(f, part, size); });
+    let total = wGap * (parts.length - 1);
+    widths.forEach(function (w) { total += w; });
+    let x = Math.max(10, Math.round((480 - total) / 2));
+    for (let i = 0; i < parts.length; i++) {
+        if (i > 0) x += wGap;
+        drawOutlinedText(cv, f, parts[i], x, 49, Math.ceil(widths[i]) + 4, size,
+            [242, 246, 251, 255], 'left', false);
+        x += widths[i];
+    }
     return cv.data;
 }
 let fontForTop = null;
@@ -1166,7 +1178,7 @@ function dumpFrames(args, font) {
         media.positionMs || 0, media.durationMs || 0, font));
     fontForTop = font;
     writeRaw(path.join(dir, 'top.rgba'), renderTopCard(new Date(), font,
-        finiteOrNull(vehicle.altitudeM)));
+        finiteOrNull(vehicle.altitudeM), finiteOrNull(vehicle.headingDeg)));
     writeRaw(path.join(dir, 'bc1.rgba'), renderBC1(vehicle, font));
     writeRaw(path.join(dir, 'bc2.rgba'), renderBC2(vehicle, font));
     writeRaw(path.join(dir, 'bc3.rgba'), renderBC3(vehicle, font));
@@ -1182,7 +1194,8 @@ function main() {
     const state = {
         media: null, cover: null, coverSha: '', bgData: null, bgSha: '', mediaKey: '', mediaVisible: false,
         positionFrac: 0, positionMs: 0, durationMs: 0,
-        dateKey: '', topVehicleKey: '', topAltitudeM: null, topAltDrawn: undefined,
+        dateKey: '', topVehicleKey: '', topAltitudeM: null, topHeadingDeg: null,
+        topDrawnAltitude: undefined, topDrawnHeading: undefined,
         vehicle: null, vehicleKey: '', bcPage: 1, bcClicks: 0, bcInit: false, bcVisualKey: '',
     };
     let layer = { base: 0, eq: 0, knob: 0, top: 0, bc: 0 };
@@ -1230,7 +1243,7 @@ function main() {
             [layer.base, layer.eq, layer.knob].forEach(function (r) { setVisible(r, false); });
         }
         if (layer.top) {
-            sendLayer(layer.top, renderTopCard(new Date(), font, state.topAltitudeM));
+            sendLayer(layer.top, renderTopCard(new Date(), font, state.topAltitudeM, state.topHeadingDeg));
             setVisible(layer.top, true);
         }
         if (layer.bc) {
@@ -1315,18 +1328,25 @@ function main() {
         const vkey = fileKey(args.vehicle);
         if (force || vkey !== state.topVehicleKey) {
             state.topVehicleKey = vkey;
-            let alt = null;
+            let alt = null, heading = null;
             if (vkey) {
                 const vehicle = readJson(args.vehicle);
-                if (vehicle && finiteOrNull(vehicle.altitudeM) !== null) alt = Math.round(vehicle.altitudeM);
+                if (vehicle) {
+                    if (finiteOrNull(vehicle.altitudeM) !== null) alt = Math.round(vehicle.altitudeM);
+                    if (finiteOrNull(vehicle.headingDeg) !== null) heading = Math.round(vehicle.headingDeg);
+                }
             }
             state.topAltitudeM = alt;
+            state.topHeadingDeg = heading;
         }
-        if (!force && date === state.dateKey && state.topAltitudeM === state.topAltDrawn) return;
+        if (!force && date === state.dateKey &&
+            state.topAltitudeM === state.topDrawnAltitude &&
+            state.topHeadingDeg === state.topDrawnHeading) return;
         state.dateKey = date;
-        state.topAltDrawn = state.topAltitudeM;
+        state.topDrawnAltitude = state.topAltitudeM;
+        state.topDrawnHeading = state.topHeadingDeg;
         if (crReady && layer.top) {
-            sendLayer(layer.top, renderTopCard(now, font, state.topAltitudeM));
+            sendLayer(layer.top, renderTopCard(now, font, state.topAltitudeM, state.topHeadingDeg));
             setVisible(layer.top, true);
         }
     }
@@ -1412,6 +1432,7 @@ module.exports = {
     renderEq: renderEq,
     renderKnob: renderKnob,
     renderTopCard: renderTopCard,
+    compassLabel: compassLabel,
     renderBC1: renderBC1,
     renderBC2: renderBC2,
     renderBC3: renderBC3,

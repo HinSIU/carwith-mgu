@@ -51,13 +51,14 @@ async function main() {
         lyrics: ['看到了太阳的方向', '乘着风一直往前'],
         durationMs: 240000, positionMs: 96000,
     }));
-    function writeVehicle(clicks, altitudeM = 45) {
+    function writeVehicle(clicks, altitudeM = 45, headingDeg = 293) {
         fs.writeFileSync(vehiclePath, JSON.stringify({
             tpms: {
                 FL: { pressureBar: 2.4, tempC: 32 }, FR: { pressureBar: 2.4, tempC: 33 },
                 RL: { pressureBar: 2.5, tempC: 31 }, RR: { pressureBar: 2.5, tempC: 32 },
             },
             altitudeM: altitudeM, altitudeSource: 'gps',
+            headingDeg: headingDeg, headingSource: 'gps',
             v12: 12.4, soc12: 64, coolantTempC: 88, oilTempC: 92, gearboxOilC: 78,
             odoKm: 58326, tripKm: 126, instFuelL100: 7.8, avgFuelL100: 8.6,
             powerKw: 135, torqueNm: 320, boostBar: 0.58,
@@ -188,13 +189,18 @@ async function main() {
         await sleep(700);
         assert.strictEqual(frameCounts.get(bc.ref), afterBack, 'BC page 1 must stay static after cycling back');
 
-        // Top panel stays static while date and altitude are unchanged.
-        assert.strictEqual(frameCounts.get(top.ref), topFrameBefore, 'top date+altitude layer stays static');
-        writeVehicle(3, 120);
+        // Top panel stays static while date, altitude and compass are unchanged.
+        assert.strictEqual(frameCounts.get(top.ref), topFrameBefore, 'top date+altitude+compass layer stays static');
+        writeVehicle(3, 120, 293);
         await waitFor(() => frameCounts.get(top.ref) >= topFrameBefore + 1, 3000, 'top layer refresh after altitude update');
         assert.strictEqual(frameCounts.get(top.ref), topFrameBefore + 1, 'top redraws once for a new altitude');
         await sleep(400);
         assert.strictEqual(frameCounts.get(top.ref), topFrameBefore + 1, 'same altitude does not redraw the top layer');
+        writeVehicle(3, 120, 10);
+        await waitFor(() => frameCounts.get(top.ref) >= topFrameBefore + 2, 3000, 'top layer refresh after heading update');
+        assert.strictEqual(frameCounts.get(top.ref), topFrameBefore + 2, 'top redraws once for a new heading');
+        await sleep(400);
+        assert.strictEqual(frameCounts.get(top.ref), topFrameBefore + 2, 'same heading/altitude does not redraw the top layer');
 
         // Media inactive: all three map layers hide and stop animating.
         await sleep(150);

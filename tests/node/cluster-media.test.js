@@ -73,15 +73,23 @@ assert.ok(knobFill > 200, 'progress fill should be bright/opaque');
 const aboveFillAlpha = knob[((18 - 3) * 502 + 40) * 4 + 3];
 assert.strictEqual(aboveFillAlpha, 0, 'no thumb halo above the thin progress bar');
 
-// Top card shows the date followed by altitude (weather display removed).
+// Top card: date + altitude + text compass (direction and degrees), spaces only.
+assert.strictEqual(media.compassLabel(293), '\u897f\u5317 293\u00b0');
+assert.strictEqual(media.compassLabel(0), '\u5317 0\u00b0');
+assert.strictEqual(media.compassLabel(360), '\u5317 0\u00b0');
+assert.strictEqual(media.compassLabel(45), '\u4e1c\u5317 45\u00b0');
+assert.strictEqual(media.compassLabel(180), '\u5357 180\u00b0');
+assert.strictEqual(media.compassLabel(225), '\u897f\u5357 225\u00b0');
+assert.strictEqual(media.compassLabel(null), '\u65b9\u5411 --');
 const top = media.renderTopCard(new Date(2026, 11, 28), font);
 assert.strictEqual(top.length, 480 * 78 * 4);
-assert.ok(countAlpha(top, 20) > 300, 'top card should draw the date and altitude placeholder');
+assert.ok(countAlpha(top, 20) > 300, 'top card should draw date, altitude and compass placeholders');
 assert.ok(changedPixels(top, media.renderTopCard(new Date(2026, 11, 29), font)) > 100, 'date change should redraw the top card');
-const topAlt = media.renderTopCard(new Date(2026, 11, 28), font, 45);
-assert.ok(changedPixels(top, topAlt) > 100, 'altitude value should redraw the top card');
-assert.ok(changedPixels(topAlt, media.renderTopCard(new Date(2026, 11, 28), font, -12)) > 50, 'negative altitude should render');
-assert.strictEqual(changedPixels(topAlt, media.renderTopCard(new Date(2026, 11, 28), font, 45)), 0, 'altitude card is deterministic');
+const topAlt = media.renderTopCard(new Date(2026, 11, 28), font, 45, 293);
+assert.ok(changedPixels(top, topAlt) > 100, 'altitude and compass values should redraw the top card');
+assert.ok(changedPixels(topAlt, media.renderTopCard(new Date(2026, 11, 28), font, -12, 293)) > 50, 'negative altitude should render');
+assert.ok(changedPixels(topAlt, media.renderTopCard(new Date(2026, 11, 28), font, 45, 10)) > 50, 'heading change should redraw the top card');
+assert.strictEqual(changedPixels(topAlt, media.renderTopCard(new Date(2026, 11, 28), font, 45, 293)), 0, 'altitude/compass card is deterministic');
 
 const metricUnits = { tempUnit: 'C', pressUnit: 'bar', distUnit: 'km', fuelUnit: 'l_100km', powerUnit: 'kw', torqueUnit: 'nm' };
 const vehicle = {

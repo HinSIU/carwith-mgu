@@ -2,6 +2,15 @@
 
 本项目每次发布新版本都必须更新本文件和 GitHub Release 说明，写清改动内容、适用范围和已知限制。
 
+## 0.9.4 · 顶部去分隔点、指南针改为文字方向与度数（如 西北 293°）
+
+- **顶部日期与海拔之间不再使用点连接**：`renderTopCard` 去掉 `·` 分隔点，三段信息仅用空格分隔并整体居中：`12月28日 周一  海拔 45 m  西北 293°`；日期、海拔、方向统一 26px 白色同字体（30px 时三段总宽约 488px 超出 480px，26px 约 423px 留白均衡）。
+- **指南针改为文字方向 + 度数**：新增 `compassLabel`，按 45° 八方位输出 `北/东北/东/东南/南/西南/西/西北` 与整数度数（如 293° → `西北 293°`），无数据 `方向 --`。
+- **航向数据来源**：`vehicle_bridge.js` 新增 `decodeGpsHeading` 解析 `GPSData.GPSPositionExtendedCAN.statusHeadingGPSCAN`（`360 - raw × 1.40625` 取整，255 无效），后备 `Positioning.currentLocation.heading`；`vehicle.json` 新增 `headingDeg/headingSource/headingAt`；GPS 航向 10 秒内优先；顶部仅在日期/海拔/航向整数变化时重绘。
+- **取消图标方案**：v0.9.3 的 `docs/compass-icon-design.png` 图标方案被文字方案取代并移除，新增实际顶部效果预览 `docs/top-bar-compass.png` 与 [`docs/v0.9.4-fixes.md`](docs/v0.9.4-fixes.md)。
+- 测试：更新 `cluster-media.test.js`（`compassLabel` 边界、海拔/航向变化重绘）、`cluster-service.test.js`（航向变化刷新顶部图层且同值不重复重绘）、`vehicle-bridge.test.js`/`vehicle-service.test.js`（GPS 航向解码/后备/优先级/端到端输出）；`python tools/run-checks.py` 通过（78 Python + 8 Node）。
+- U盘离线包：`carwith-mgu-usb-0.9.4.zip`。
+
 ## 0.9.3 · 中央媒体实现方案 C（极简玻璃无圆点）、顶部海拔与日期同字体、指南针图标设计
 
 - **中央媒体按方案 C 实现**：封面改为深色半透明底座 + 多层柔和投影 + 1px 极细白色玻璃描边 + 内侧深色缝线 + 左上椭圆高光弧；进度条改为 4px 超细深色玻璃胶囊底轨 + 纯白→浅冰灰蓝渐变填充，删除亮青渐变、脉冲光环与圆点滑块；时间标签改为 12px 弱化浅灰并上移贴近进度条。
@@ -9,7 +18,7 @@
 - **顶部指南针指示图标设计图（先确认，未实现）**：新增 `docs/compass-icon-design.png`，在日期+海拔后追加 26px 简约指南针图标，提供方案 A 极简圆环指针（推荐）、方案 B 极简菱形指针、方案 C 毛玻璃圆形指南针；图标暂未改代码，确认后再实现到 `renderTopCard`。
 - 文档：新增 `docs/v0.9.3-fixes.md`，同步更新 `README.md`、`docs/progress.md`、`docs/project-plan.md` 与版本号 `0.9.3`。
 - 测试：更新 `tests/node/cluster-media.test.js`（方案 C 进度叠加层无脉冲/无圆点光晕、进度变化、确定性；顶部海拔样式）；`python tools/run-checks.py` 通过（78 Python + 8 Node）。
-- U盘离线包：`carwith-mgu-usb-0.9.3.zip`。
+- U盘离线包：`carwith-mgu-usb-0.9.3.zip`（4,076,180 字节，SHA256 `07d2895578b710db498651a8b72b944907ea1932e8c0b16a602f1a5b883113a4`），已从 GitHub Release 下载校验。
 
 ## 0.9.2 · 自动蓝牙音频重试、顶部日期后显示海拔、中央媒体 Apple 风格极简玻璃设计图
 

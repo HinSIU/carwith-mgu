@@ -2,7 +2,7 @@
 
 更新时间：2026-12-28
 
-当前发布版本：`v0.9.3`
+当前发布版本：`v0.9.4`
 
 完整路线、里程碑与验收原则见 [project-plan.md](project-plan.md)。v0.6.0 后产品主线只保留两块：**仪表盘展示（中央屏 + BC 多功能卡）** 和 **HUD 展示（导航相关数据，内容/布局待定）**。
 
@@ -24,15 +24,16 @@
 | 主线 A2 BC 三页重构（v0.9.0） | 已实现，待实车复测 | BC1 车辆状态（cockpit 俯视车辆图 + 胎压胎温 + 蓄电池 `12.4V / 77%` + 水温/机油/变速箱温度）；BC2 油耗里程（总里程/行程里程/瞬时油耗/行程平均油耗）；BC3 性能数据（G-force 仪表 + 纵向/横向 G 数值 + Max G 60 秒滚动最大值 + 功率/扭矩/涡轮压力）；BC 键三页循环；`units.js` 解码车机单位并换算所有显示值；`docs/v0.9.0-bc3cards.md`、`docs/bc-three-cards-design.png` | 实车确认三页切换、数据对齐、G-force/Max G、单位切换（英制/公制）与全部字段可用性 |
 | 实车调试包修复（v0.9.1） | 已实现，待实车复测 | 应用 `application.xml` 文字组件 `type="text"`→`type="label"` 并重新生成 `wireless.xml`；应用日志写入 `oap_<uid>/data/carwith-ui.log` 并纳入 `/api/logs` 与调试包；修复 TASU `getSomeip is not a function`（兼容 someip 模块对象）；`units.js` 适配 P18 实际单位字段/字符串；删除天气显示与 `weather_fetch.py`；删除在线歌词 `lyrics_fetch.py`，只显示 CarLife 最新单行歌词；删除中央媒体两个静态音乐符号 `♪`/`♫`；封面边框高级感设计图 `docs/cover-frame-design.png`（旧稿）；`docs/v0.9.1-fixes.md` | 实车确认应用界面打开（仍需时查看调试包 `carwith-ui.log`）、`vehicle.json` 的 `uds=true`/`v12`/`gearboxOilC`/`fuelLh`、单位切换、单行歌词 |
 | 自动蓝牙音频/顶部海拔/新设计（v0.9.2） | 已实现，待实车复测 | 自动切换蓝牙音频加入 3500 ms 菜单/设备读取超时、3000 ms `selectMenuEntry` 与 1800 ms 周期重试；`vehicle_bridge.js` 订阅 `GPSData.GPSPositionExtendedCAN.statusHeightGPSCAN` 与后备 `Positioning.currentLocation.height`，`vehicle.json` 输出 `altitudeM/altitudeSource/altitudeAt`；顶部 `renderTopCard` 显示 `日期 · 海拔 xx m`；移除无封面占位音符；新增 `docs/media-apple-glass-design.png`（当前/A 极简玻璃推荐/B 通透玻璃板/C 克制无圆点）与 `docs/v0.9.2-fixes.md` | 实车确认热点自动连接后无需手动切换蓝牙音频；顶部显示 `海拔 xx m`（缺失 `海拔 --` 时看 `vehicle.json.altitudeM` 与 `watchErrors`） |
-| 中央媒体方案 C/顶部字体/指南针设计（v0.9.3） | 已实现，待实车复测 | 按确认实现方案 C：封面深色底座 + 多层柔和投影 + 1px 极细玻璃边 + 内侧深色缝线 + 左上椭圆高光弧；进度条 4px 深色玻璃胶囊底轨 + 纯白→浅冰灰蓝渐变填充，删除脉冲光环与圆点，时间标签 12px 弱化浅灰上移；顶部日期/分隔点/海拔统一 30px，海拔改为与日期相同白色；新增 `docs/compass-icon-design.png`（A 极简圆环指针推荐 / B 极简菱形指针 / C 毛玻璃圆形指南针，图标暂未实现）与 `docs/v0.9.3-fixes.md` | 实车确认方案 C 封面/进度条视觉与顶部同字体海拔效果；确认指南针图标方案 A/B/C 后接入 `renderTopCard` |
+| 中央媒体方案 C/顶部字体/指南针设计（v0.9.3） | 已实现，待实车复测 | 按确认实现方案 C：封面深色底座 + 多层柔和投影 + 1px 极细玻璃边 + 内侧深色缝线 + 左上椭圆高光弧；进度条 4px 深色玻璃胶囊底轨 + 纯白→浅冰灰蓝渐变填充，删除脉冲光环与圆点，时间标签 12px 弱化浅灰上移；顶部日期/分隔点/海拔统一 30px，海拔改为与日期相同白色；`docs/v0.9.3-fixes.md`（图标设计已被 v0.9.4 文字方案取代） | 实车确认方案 C 封面/进度条视觉与顶部同字体海拔效果 |
+| 顶部去点/文字指南针（v0.9.4） | 已实现，待实车复测 | 顶部去掉 `·` 分隔点，三段仅用空格分隔并居中 `12月28日 周一  海拔 45 m  西北 293°`；三段统一 26px 白色同字体；新增 `compassLabel` 八方位+整数度数（45° 扇区，缺失 `方向 --`）；`vehicle_bridge.js` 解析 `GPSPositionExtendedCAN.statusHeadingGPSCAN`（`360 - raw×1.40625`，255 无效）与后备 `Positioning.currentLocation.heading`，输出 `headingDeg/headingSource/headingAt`；顶部仅在日期/海拔/航向变化时重绘；新增 `docs/top-bar-compass.png` 与 `docs/v0.9.4-fixes.md` | 实车确认顶部单行排版、无点连接、方向/度数随 GPS 航向更新（缺失 `方向 --` 时检查 `vehicle.json.headingDeg` 与 `watchErrors`） |
 
 ## 主线 A：仪表盘展示
 
 | 工作包 | 状态 | 已完成 | 待完成 |
 |---|---|---|---|
-| A1 中央屏（媒体展示 + 顶部日期/海拔） | v0.6.0 首次实现、v0.9.1 单行歌词/去天气/去音符、v0.9.2 顶部海拔、v0.9.3 方案 C 与顶部同字体，待实车验证 | `map` target 沉浸式媒体展示：封面模糊背景 + 两侧大括号渐变、侧置封面（v0.9.3 方案 C 极细玻璃边/高光弧）、标题/歌手/专辑、单行歌词（仅 CarLife 最新句）、底部进度条（v0.9.3 方案 C 4px 纯白填充无圆点）；均衡条/时间小图层；`v0.9.1` 删除天气显示与联网抓取、删除在线 LRC 与第二行、删除两个静态音乐符号 `♪`/`♫`；`v0.9.2` 顶部显示日期 + `· 海拔 xx m`、移除无封面占位音符；`v0.9.3` 海拔与日期同 30px 白色；媒体不活跃隐藏并释放中央区域；指南针图标设计见 `docs/compass-icon-design.png`（待确认） | 实车验证方案 C 封面/进度条观感、单行歌词/字体/布局、顶部日期+海拔同字体与无音乐符号；确认 `map` 恢复原厂地图；确认指南针图标方案 A/B/C 后实现 |
+| A1 中央屏（媒体展示 + 顶部日期/海拔/方向） | v0.6.0 首次实现、v0.9.1 单行歌词/去天气/去音符、v0.9.2 顶部海拔、v0.9.3 方案 C、v0.9.4 文字指南针，待实车验证 | `map` target 沉浸式媒体展示：封面模糊背景 + 两侧大括号渐变、侧置封面（v0.9.3 方案 C 极细玻璃边/高光弧）、标题/歌手/专辑、单行歌词（仅 CarLife 最新句）、底部进度条（v0.9.3 方案 C 4px 纯白填充无圆点）；均衡条/时间小图层；`v0.9.1` 删除天气显示与联网抓取、删除在线 LRC 与第二行、删除两个静态音乐符号 `♪`/`♫`；`v0.9.2` 顶部显示海拔、移除无封面占位音符；`v0.9.4` 去掉点分隔，顶部居中显示 `日期  海拔 xx m  西北 293°`（统一 26px 白色同字体，航向来自 GPSData/Positioning）；媒体不活跃隐藏并释放中央区域 | 实车验证方案 C 封面/进度条观感、单行歌词/字体/布局、顶部三段排版与航向更新、无音乐符号；确认 `map` 恢复原厂地图 |
 | A2 BC 多功能卡 | v0.6.0 首次实现、v0.8.0 BC 按键切页、v0.8.1 数据修复、v0.9.0 三页重构，待实车验证 | `panel` 右侧 392×338 透明无边框两页：第 1 页四轮胎压/胎温 + 12V/机油/变速箱油温；第 2 页瞬时油耗/平均油耗 + 功率/扭矩，带扫光/端点脉冲/竖条脉冲/背景呼吸；`v0.8.0` 取消自动切页，`vehicle_bridge.js` 读取 `de.bmw.body.Light` 的 `operationColumnStalks` bit `0x40`（`KombiIF.statusKombiSelection` 后备）短按切页，`cluster_media.js` 按 `bcClicks` 增量切换；`carwith-vehicle.service` 通过 SOME/IP 读取车辆数据，失败显示 `--` | 实车验证 Light/KombiIF 字段与按键时序、SOME/IP 权限/单位；补齐 12V 电压与瞬时油耗来源；验证 `panel 0x203` 隐藏原厂 `0x200` 与回退；按实车观感调整布局/内容 |
-| A3 仪表盘共享数据 | 进行中 | `carwith-vehicle.service`（含只读 TASU/UDS、GPSData/Positioning 海拔）、`units.js`、36px 字体图集、独立诊断文件、SOME/IP 配置生成器与离线测试；`v0.9.1` 移除 `weather_fetch.py`/`lyrics_fetch.py`，不再联网抓取 | 实车验证后修正字段/单位/降级策略，重点验证 `altitudeM` |
+| A3 仪表盘共享数据 | 进行中 | `carwith-vehicle.service`（含只读 TASU/UDS、GPSData/Positioning 海拔与航向）、`units.js`、36px 字体图集、独立诊断文件、SOME/IP 配置生成器与离线测试；`v0.9.1` 移除 `weather_fetch.py`/`lyrics_fetch.py`，不再联网抓取 | 实车验证后修正字段/单位/降级策略，重点验证 `altitudeM` 与 `headingDeg` |
 
 设计图与说明：[idrive7-cluster-design.md](idrive7-cluster-design.md)、[idrive7-cluster-media.png](idrive7-cluster-media.png)、[idrive7-cluster-media-bc2.png](idrive7-cluster-media-bc2.png)、[idrive7-bc-pages.png](idrive7-bc-pages.png)；v0.6.0 实现与风险：[v0.6.0-cluster-overlay.md](v0.6.0-cluster-overlay.md)。
 
@@ -56,7 +57,7 @@ python tools/run-checks.py
 
 ## 当前限制与待确认
 
-1. **仪表盘展示待实车验证**：v0.9.3 已按方案 C 实现极简玻璃封面/进度条、顶部海拔与日期同字体，并给出指南针图标设计方案；仍需实车确认 `panel 0x203` 兼容性、SOME/IP 权限/字段/单位、TASU 读取的 12V 电压/变速箱油温、海拔 `altitudeM`、自动蓝牙音频出声、歌词推送与字体/布局效果、方案 C 观感，以及确认指南针图标方案 A/B/C。仍有字段/数据缺失时显示 `--`。
+1. **仪表盘展示待实车验证**：v0.9.4 已去掉顶部点分隔并把指南针改为文字方向+度数（`西北 293°`），v0.9.3 已按方案 C 实现极简玻璃封面/进度条；仍需实车确认 `panel 0x203` 兼容性、SOME/IP 权限/字段/单位、TASU 读取的 12V 电压/变速箱油温、海拔 `altitudeM` 与航向 `headingDeg`、自动蓝牙音频出声、歌词推送与字体/布局效果、方案 C 与顶部三段排版观感。仍有字段/数据缺失时显示 `--`。
 2. **HUD 方案待定**：HUD 可用渲染通道、导航展示内容与布局均需后续确认，确认前不预设最终方案。
 3. **WLAN Direct / P2P 已暂停调试**：代码保留，默认使用手机热点；不作为当前主线。
 4. **应用界面与手机调试 API/Web 页面（v0.7.0/v0.8.0，待实车验证）**：四页中文界面、Wi-Fi 控制转发、手动连接/暂停自动连接、系统输入键盘、二维码显示、调试 Web 页面/数据包、nft 入站规则与 BC 按键切页均需实车验证；调试 API/Web 页面首版无 Token，仅绑定手机热点 IP，使用后请关闭。详见 [v0.7.0-app-ui.md](v0.7.0-app-ui.md)、[v0.8.0-bc-web.md](v0.8.0-bc-web.md)。

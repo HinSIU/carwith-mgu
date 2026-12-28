@@ -131,6 +131,26 @@ bridge.state.altitudeAt = 0;
 bridge.applyAltitude(60, 'nav');
 assert.strictEqual(bridge.state.altitudeM, 60);
 assert.strictEqual(bridge.state.altitudeSource, 'nav');
+// GPS extended heading byte: 48 * 1.40625 = 67.5 -> 292.5 deg counter-clockwise -> 293 deg compass.
+assert.strictEqual(bridge.decodeGpsHeading(48), 293);
+assert.strictEqual(bridge.decodeGpsHeading(0), 0);
+assert.strictEqual(bridge.decodeGpsHeading(64), 270);
+assert.strictEqual(bridge.decodeGpsHeading(128), 180);
+assert.strictEqual(bridge.decodeGpsHeading(255), null);
+assert.strictEqual(bridge.decodeGpsHeading(undefined), null);
+assert.strictEqual(bridge.decodePositioningHeading({ coordinatesValid: true, heading: { heading: 92.4 } }), 92);
+assert.strictEqual(bridge.decodePositioningHeading({ coordinatesValid: false, heading: { heading: 92.4 } }), null);
+bridge.state.headingSource = '';
+bridge.state.headingAt = 0;
+bridge.applyHeading(293, 'gps');
+assert.strictEqual(bridge.state.headingDeg, 293);
+assert.strictEqual(bridge.state.headingSource, 'gps');
+bridge.applyHeading(10, 'nav');
+assert.strictEqual(bridge.state.headingDeg, 293, 'fresh GPS heading wins over navigation fallback');
+bridge.state.headingSource = '';
+bridge.state.headingAt = 0;
+bridge.applyHeading(-10, 'nav');
+assert.strictEqual(bridge.state.headingDeg, 350);
 
 // --- head-unit unit settings decoded into display units ---
 bridge.state.unitsRaw = {
