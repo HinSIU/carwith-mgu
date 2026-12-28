@@ -60,6 +60,29 @@ def read_json(path):
         return None
 
 
+def write_json_atomic(path, data, mode=0o644):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = str(path) + "." + str(os.getpid()) + ".tmp"
+    try:
+        with open(temporary, "w", encoding="utf-8") as stream:
+            json.dump(data, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            os.chmod(temporary, mode)
+        except OSError:
+            pass
+        os.replace(temporary, str(path))
+    finally:
+        try:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        except OSError:
+            pass
+
+
 def read_component_version():
     try:
         path = Path(__file__).resolve().parents[2] / "component.json"
@@ -402,6 +425,7 @@ class DebugApi:
         self.firewall = firewall if firewall is not None else NftFirewall()
         self.firewall_state = ""
         self.lock = threading.RLock()
+        self.auto = False
         self.requested = False
         self.port = DEFAULT_DEBUG_PORT
         self.server = None
@@ -534,10 +558,13 @@ class DebugApi:
             netd = read_json(self.runtime_dir / "status.json")
             if netd is not None:
                 add_bytes("netd-status.json", (json.dumps(netd, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
-            for name in ("transport", "nav", "media", "weather", "vehicle", "vehicle-extra"):
+            for name in ("transport", "nav", "media", "weather", "vehicle", "vehicle-extra", "debug-api"):
                 value = read_json(self.runtime_dir / (name + ".json"))
                 if value is not None:
                     add_bytes(name + ".json", (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+            generator = read_json(self.runtime_dir / "someip" / "generator.json")
+            if generator is not None:
+                add_bytes("someip-generator.json", (json.dumps(generator, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
             cover = self.runtime_dir / "media-cover.bin"
             try:
                 if cover.is_file() and cover.stat().st_size <= 2 * 1024 * 1024:
@@ -655,8 +682,18 @@ class DebugApi:
         self._ensure_firewall_locked()
         log("debug api listening on http://" + ip + ":" + str(self.port))
 
+    def auto_start(self):
+        """Start on boot (when the hotspot appears) until the user turns it off."""
+        with self.lock:
+            self.auto = True
+            self.error = ""
+            self.requested = True
+            self._try_start_locked()
+            return self.snapshot()
+
     def enable(self, on, port=None):
         with self.lock:
+            self.auto = False
             if port is not None:
                 if not (MIN_DEBUG_PORT <= port <= MAX_DEBUG_PORT):
                     return {"ok": False, "error": "端口范围应为 1024-65535", "debug": self.snapshot()}
@@ -685,6 +722,10 @@ class DebugApi:
                 return {"ok": False, "error": "端口范围应为 1024-65535", "debug": self.snapshot()}
             self.port = port
             self.error = ""
+            if not self.requested and self.auto and self.uplink.current_ip():
+                # Changing the port after an auto-start bind failure retries
+                # the boot auto-start with the new port.
+                self.requested = True
             if self.requested:
                 self._stop_locked()
                 self._try_start_locked()
@@ -696,6 +737,9 @@ class DebugApi:
     def tick(self):
         with self.lock:
             if not self.requested:
+                if self.auto and not self.error and self.uplink.current_ip():
+                    self.requested = True
+                    self._try_start_locked()
                 return
             ip = self.uplink.current_ip()
             if not ip:
@@ -861,6 +905,8 @@ def main(argv=None):
     parser.add_argument("--uplink-status", type=Path, default=Path(DEFAULT_UPLINK_STATUS))
     parser.add_argument("--uplink-lease", type=Path, default=Path(DEFAULT_UPLINK_LEASE))
     parser.add_argument("--debug-port", type=int, default=DEFAULT_DEBUG_PORT)
+    parser.add_argument("--no-auto-debug", action="store_true",
+                        help="do not start the read-only debug API/Web page automatically on boot")
     args = parser.parse_args(argv)
 
     if not hasattr(socket, "AF_UNIX"):
@@ -872,12 +918,26 @@ def main(argv=None):
         print("carwith-ui: invalid --debug-port", file=sys.stderr)
         return 2
     service.debug.port = args.debug_port
+    status_file = Path(args.runtime_dir) / "debug-api.json"
+
+    def write_debug_state():
+        try:
+            write_json_atomic(status_file, service.debug.snapshot(), mode=0o644)
+        except Exception as exc:
+            log("debug state write failed: " + str(exc))
+
+    if not args.no_auto_debug:
+        state = service.debug.auto_start()
+        log("debug API auto-start: " + ("listening " + state["url"] if state["listening"] else
+                                        (state["error"] or "waiting for phone hotspot")))
+    write_debug_state()
     stop = threading.Event()
 
     def monitor():
         while not stop.wait(1.0):
             try:
                 service.debug.tick()
+                write_debug_state()
             except Exception as exc:
                 log("debug monitor failed: " + str(exc))
 
@@ -887,6 +947,7 @@ def main(argv=None):
     def stop_handler(_signum, _frame):
         stop.set()
         service.debug.close()
+        write_debug_state()
         os._exit(0)
 
     try:

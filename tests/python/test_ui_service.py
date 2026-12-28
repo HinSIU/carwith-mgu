@@ -472,6 +472,49 @@ class DebugApiTests(unittest.TestCase):
             logs = archive.extractfile("logs.txt").read().decode("utf-8")
             self.assertIn("line1-300", logs)
 
+    def test_auto_start_waits_for_hotspot_and_user_can_turn_it_off(self):
+        self.uplink.ip = None
+        self.api.port = 0
+        snap = self.api.auto_start()
+        self.assertTrue(snap["requested"])
+        self.assertFalse(snap["listening"])
+        self.assertEqual(snap["error"], "")
+        self.uplink.ip = "127.0.0.1"
+        self.api.tick()
+        snap = self.api.snapshot()
+        self.assertTrue(snap["listening"])
+        self.assertTrue(snap["url"].startswith("http://127.0.0.1:"))
+        self.assertTrue(self.firewall.calls[-1][0] == "ensure")
+        # Turning the switch off in the app disables the boot auto-start too.
+        self.assertTrue(self.api.enable(False)["ok"])
+        self.assertFalse(self.api.auto)
+        self.uplink.ip = None
+        self.uplink.ip = "127.0.0.1"
+        self.api.tick()
+        self.assertFalse(self.api.snapshot()["listening"])
+        self.assertFalse(self.api.snapshot()["requested"])
+
+    def test_auto_start_port_in_use_can_be_fixed_by_changing_port(self):
+        self.uplink.ip = "127.0.0.1"
+        blocker = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        blocker.bind(("127.0.0.1", 0))
+        blocker.listen(1)
+        occupied = blocker.getsockname()[1]
+        try:
+            self.api.port = occupied
+            snap = self.api.auto_start()
+            self.assertFalse(snap["listening"])
+            self.assertFalse(snap["requested"])
+            self.assertIn("更换端口", snap["error"])
+            self.assertTrue(self.api.auto)
+            blocker.close()
+            res = self.api.set_port(occupied)
+            self.assertTrue(res["ok"], res)
+            self.assertTrue(res["debug"]["listening"])
+            self.assertEqual(res["debug"]["url"], "http://127.0.0.1:" + str(occupied))
+        finally:
+            blocker.close()
+
     def test_hotspot_loss_stops_and_recovery_rebinds(self):
         self.api.port = 0
         self.assertTrue(self.api.enable(True)["ok"])

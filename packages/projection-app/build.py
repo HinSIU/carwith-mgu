@@ -193,7 +193,7 @@ def build_ui_description(states=None):
                 name = comp["name"]
                 ctype = "label"
                 properties = {
-                    "Visible": {"value": 0, "type": "UInt"},
+                    "Visible": {"value": 1, "type": "UInt"},
                     "Focusable": {"value": 0, "type": "UInt"},
                 }
                 rows = [{}]

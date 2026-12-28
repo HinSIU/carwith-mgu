@@ -167,6 +167,8 @@ class DiagCollector:
             self.runtime_dir / "weather.json",
             self.runtime_dir / "vehicle.json",
             self.runtime_dir / "vehicle-extra.json",
+            self.runtime_dir / "debug-api.json",
+            self.runtime_dir / "someip" / "generator.json",
             self.config_dir / "weather.json",
             self.config_dir / "display-state.json",
             Path("/etc/systemd/system/carlife.service.d/99-carwith-display.conf"),

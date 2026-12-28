@@ -67,7 +67,7 @@ class AppUiBuildTests(unittest.TestCase):
         self.assertEqual(comps["52"]["type"], "label")
         self.assertEqual(comps["52"]["name"], "debugQr")
         self.assertEqual(comps["52"]["rows"], [{}])
-        self.assertEqual(comps["52"]["properties"]["Visible"]["value"], 0)
+        self.assertEqual(comps["52"]["properties"]["Visible"]["value"], 1)
         self.assertIn('id="52" type="label" widget="LT_Label_1Graphic_Scalable"', app_build.render_layout().decode("utf-8"))
         for container in containers.values():
             for comp in container["components"].values():

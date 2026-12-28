@@ -309,9 +309,13 @@ async function main() {
         }
         start() { return Promise.resolve(); }
         async getEntryPoints() {
+            // Simulate the HMI delivering entryPointExecute before the app has
+            // resolved its entry UUID / finished loading RHMI resources.
+            await sleep(30);
+            this.emit('entryPointExecute', 'entry-1');
             return [{ init: async () => {}, getDescription: () => ({ uuid: 'entry-1' }) }];
         }
-        getLastExecutedEntryPointUuid() { return 'entry-1'; }
+        getLastExecutedEntryPointUuid() { return null; }
         async registerActive() { this.registered = true; }
         async initialized() { this.didInitialize = true; }
         async destroyBundles() {}

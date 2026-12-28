@@ -139,6 +139,7 @@ class CarWithApplication extends OnlineApp {
         this._seenHidden = false;
         this._qr = { key: null, file: null, chain: Promise.resolve() };
         this._stateValues = { main: false };
+        this._pendingOpen = null;
 
         this.on('error', report);
         this.on('entryPointExecute', (uuid) => {
@@ -178,9 +179,11 @@ class CarWithApplication extends OnlineApp {
             }
         }
         const last = this.getLastExecutedEntryPointUuid && this.getLastExecutedEntryPointUuid();
-        if (this._entryUuid && last === this._entryUuid) await this.registerActive();
+        const target = this._pendingOpen || last;
+        if (this._entryUuid && target === this._entryUuid) await this.registerActive();
         await this.initialized();
-        if (last) await this.openPanel(last);
+        this._pendingOpen = null;
+        if (target) await this.openPanel(target);
     }
 
     async _setupRhmi(rhmi) {
@@ -290,7 +293,19 @@ class CarWithApplication extends OnlineApp {
     }
 
     async openPanel(uuid) {
-        if (!this._entryUuid || uuid !== this._entryUuid || !this._ready) return;
+        if (!uuid) return;
+        if (!this._entryUuid) {
+            // The HMI can deliver entryPointExecute before getEntryPoints()
+            // resolved; remember it until the entry UUID is known.
+            this._pendingOpen = uuid;
+            return;
+        }
+        if (uuid !== this._entryUuid) return;
+        if (!this._ready) {
+            // Or while initializeApp() is still loading RHMI resources.
+            this._pendingOpen = uuid;
+            return;
+        }
         await this.registerActive();
         if (this._rhmi && this._rhmi.openEntryState) await this._rhmi.openEntryState(uuid);
     }

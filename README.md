@@ -2,19 +2,20 @@
 
 独立实现的 BMW MGU / iDrive 7 CarWith 无线接收与导航桥接项目。项目采用 GPL-3.0-only，不修改原 `mgu-carlife-plus` 的源码树，不修改原厂固件或原厂二进制文件。
 
-当前最新版本：`v0.8.1`
+当前最新版本：`v0.8.2`
 
-- Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.8.1>
+- Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.8.2>
 - MGU Store 目录：<https://github.com/HinSIU/carwith-mgu/releases/tag/catalog>
 - 回滚与显示适配层风险说明：[docs/v0.3.0-display-adapter.md](docs/v0.3.0-display-adapter.md)
 - WLAN Direct 风险与回滚说明：[docs/v0.4.0-wlan-direct.md](docs/v0.4.0-wlan-direct.md)
 - 断连自动清理说明：[docs/v0.4.1-disconnect-fix.md](docs/v0.4.1-disconnect-fix.md)
 - 仪表盘媒体卡片与需求方向（v0.5.0）：[docs/v0.5.0-cluster-media.md](docs/v0.5.0-cluster-media.md)
 - 仪表盘媒体展示/日期天气/多功能 BC 实现与风险（v0.6.0）：[docs/v0.6.0-cluster-overlay.md](docs/v0.6.0-cluster-overlay.md)
-- **项目计划与路线图（v0.8.1 后）：[docs/project-plan.md](docs/project-plan.md)**
+- **项目计划与路线图（v0.8.2 后）：[docs/project-plan.md](docs/project-plan.md)**
 - 应用界面与手机调试 API（v0.7.0）：[docs/v0.7.0-app-ui.md](docs/v0.7.0-app-ui.md)、[docs/app-ui-design.md](docs/app-ui-design.md)
 - 调试 Web 页面/二维码与 BC 按键切页（v0.8.0）：[docs/v0.8.0-bc-web.md](docs/v0.8.0-bc-web.md)
 - v0.8.1 实车问题修复说明（性能/安装/天气/车辆数据/歌词/媒体视觉）：[docs/v0.8.1-fixes.md](docs/v0.8.1-fixes.md)
+- v0.8.2 应用可打开与调试数据获取加固：[docs/v0.8.2-ensure.md](docs/v0.8.2-ensure.md)
 - 设计确认稿：[docs/idrive7-cluster-design.md](docs/idrive7-cluster-design.md)
 - 第一阶段实施方案（历史）：[docs/phase1-implementation-plan.md](docs/phase1-implementation-plan.md)
 - 项目进度：[docs/progress.md](docs/progress.md)
@@ -40,8 +41,8 @@
 具体包括：
 
 1. **独立 MGU Store 组件**
-   - 接收器工具：`carwith-receiver@0.8.1`
-   - OAP 应用：`carwith_projection@0.8.1`
+   - 接收器工具：`carwith-receiver@0.8.2`
+   - OAP 应用：`carwith_projection@0.8.2`
    - 专用传输 UID：`61010`
    - 自动生成 `/var/opt/mgu-uplink/uids.d/carwith-receiver`，不依赖手工放行 `nobody`/`65534`
    - `CarWith Bridge` 声明 `requires.carwith-receiver`；只点击 `CarWith Bridge` 安装/更新时，MGU Store/updater 会自动安装或更新 `CarWith Receiver` 及其 `mgu-python`/`mgu-deploy`/`cluster-render` 依赖
@@ -65,15 +66,16 @@
    - 注意：`panel 0x203` 显示时原厂 `0x200` BC 卡片会被隐藏（用于替换）；`carwith-vehicle`、天气和 BC 页面均需实车验证，详见 `docs/v0.6.0-cluster-overlay.md`
    - `v0.8.1`：去掉封面光环与封面音乐图标；歌词改为最新推送句高亮、上一句淡色；进度条改为深色底轨 + 明亮渐变填充（填充/圆点/时间在小图层更新）；底图缓存不再随播放进度重绘
 
-5. **MGU 应用界面：Wi-Fi 设置、手动连接与手机调试 API/Web 页面（v0.7.0/v0.8.0/v0.8.1，待实车验证）**
+5. **MGU 应用界面：Wi-Fi 设置、手动连接与手机调试 API/Web 页面（v0.7.0/v0.8.0/v0.8.2，待实车验证）**
    - 原生 ID7 RHMI 四页中文界面：`CarWith 连接`（主页）、`Wi-Fi 设置`、`忘记已保存网络`、`手机调试`；只用原生列表/按钮/状态，无自绘、无动画、无图片资源；仅页面可见时每 1 秒刷新状态，页面隐藏停止轮询
    - 主页可手动连接/取消/断开 CarWith；手动断开后暂停自动连接，重新点击“连接 CarWith”或重启后恢复默认自动连接
    - Wi-Fi 设置支持 Wi-Fi 开关、允许 5 GHz、扫描网络、连接已保存/开放网络、系统密码键盘输入加密网络密码、忘记已保存网络；密码不保存、不写日志
-   - 手机调试 API 默认关闭、只读、仅绑定手机热点 IP，重启车机后自动关闭；默认端口 `8787`，可在界面修改（`1024–65535`）；端口被占用时接口不启用并明确提示更换端口；同一手机热点下的电脑可直接访问，无需 adb
+   - `v0.8.2` 起调试 API/Web 页面随 `carwith-ui.service` 启动后自动开启，只在手机热点 IP 上监听、只读；热点未连上时等待、上线后自动监听；在应用“手机调试”页关闭后不再自动开启（直到重启服务/车机），也可用 `--no-auto-debug` 禁用；默认端口 `8787`，可在界面修改（`1024–65535`）；端口被占用时接口不启用并明确提示更换端口；同一手机热点下的电脑可直接访问，无需 adb；状态写入 `/run/carwith/debug-api.json`
    - `v0.8.0` 新增调试 Web 页面（`http://<车机热点IP>:<端口>/`）：手机扫描应用内二维码或同热点电脑打开后，可查看每 2 秒刷新的调试数据与最近日志，并一键下载 `carwith-debug-*.tgz` 调试数据包
    - 只读接口：`GET /`（Web 页面）、`GET /api/status`、`GET /api/debug`、`GET /api/logs?lines=100`（最多 300 行）、`GET /api/bundle`（调试数据包）
    - 新增 root 辅助服务 `carwith-ui.service`（`/run/carwith-ui.sock`）与 `transportd` 手动控制 socket（`/run/carwith/transport.sock`）；BC 按键通过 `vehicle_bridge.js` 读取 `de.bmw.body.Light` / `KombiIF.statusKombiSelection` 后递增 `vehicle.json` 的 `bcClicks`。详见 `docs/v0.7.0-app-ui.md`、`docs/v0.8.0-bc-web.md`
    - `v0.8.1`：`weather_fetch.py` 以 UID `61010` 抓取天气（修复天气 `--`）；`someip_gen.js` 增加直接读取 `/etc/oap/someip/someip-interfaces.json` 的 schema 后备并自动尝试多个 `someip.node` 路径（修复 BC 数据/BC 按键 `--`）；Receiver 安装不再自动重启 `carlife.service`，只提示重启车机；`cluster_media.js` 缓存背景/底图、移除封面光环与音乐图标、歌词改为最新一句高亮、进度条改为深色底轨 + 明亮填充
+   - `v0.8.2`：修复 `entryPointExecute` 在入口 UUID/RHMI 就绪前到达导致应用不打开；调试 Web/接口默认在服务启动后随手机热点自动开启（`--no-auto-debug` 可关闭），状态写入 `/run/carwith/debug-api.json`；即使应用界面打不开，同一手机热点电脑访问 `http://<车机热点IP>:8787/` 即可查看实时数据/日志并下载 `carwith-debug-*.tgz`；诊断包加入 `debug-api.json` 与 `someip/generator.json`
 
 6. **中控投屏与音频**
    - 原生显示桥接适配层把 CarWith 视频送到原厂 CarLife 显示平面
@@ -212,7 +214,7 @@ nft list table inet mgu_uplink | grep 65534 || echo "65534 cleaned"
 
 1. 构建/发布时自动生成 U盘目录（本地构建命令只生成文件，不安装到任何设备）：
    ```sh
-   python tools/build-release.py --out dist --tag v0.8.1 --repo HinSIU/carwith-mgu
+   python tools/build-release.py --out dist --tag v0.8.2 --repo HinSIU/carwith-mgu
    ```
    生成：
    ```text
@@ -296,7 +298,7 @@ cat /run/mgu-uplink/status.json
   - `GET /api/debug`：调试数据汇总 JSON（`status`/`transport`/`nav`/`media`/`weather`/`vehicle` 等）；
   - `GET /api/logs?lines=100`：最近 `carwith-*` 服务日志（`lines` 上限 300）；
   - `GET /api/bundle`：下载调试数据包（状态快照、运行数据、媒体封面、最近 300 行日志）。
-  - 默认关闭，默认端口 `8787`，可在页面修改为 `1024–65535`；端口被占用时接口不启用并提示“端口 X 已被占用，请更换端口”；重启车机后自动关闭；接口只读、只绑定手机热点 IP。
+  - `v0.8.2` 起服务启动后自动开启（`--no-auto-debug` 可关闭）；可在页面修改端口 `1024–65535`；端口被占用时接口不启用并提示“端口 X 已被占用，请更换端口”；关闭开关后本次运行期间不再自动开启；接口只读、只绑定手机热点 IP；状态文件 `/run/carwith/debug-api.json`。
 
 > 以上应用界面为 `v0.7.0` 首次实现、`v0.8.0` 增加二维码与调试 Web 页面，待实车验证；设计与接口说明见 [docs/v0.7.0-app-ui.md](docs/v0.7.0-app-ui.md)、[docs/app-ui-design.md](docs/app-ui-design.md)、[docs/v0.8.0-bc-web.md](docs/v0.8.0-bc-web.md)。
 
@@ -369,7 +371,7 @@ cat /run/mgu-uplink/status.json
 - 自动切换蓝牙音源会改变车机当前媒体源（仅在满足单一蓝牙手机/单一音源且无其他投影占用时执行）；
 - BC 按键采集依赖 `de.bmw.body.Light` 的 `operationColumnStalks` bit `0x40`（`KombiIF.statusKombiSelection` 后备），需实车验证字段/时序；BC 卡片不再自动切页；
 - 应用内 Wi-Fi 控制通过 `carwith-ui` root 服务转发到 `mgu-uplink`；修改 Wi-Fi 会影响车机手机热点上行与依赖它的 CarWith/天气/调试功能；
-- 手机调试 API 开启后会在手机热点内暴露只读调试数据（路名、媒体、车辆数据等），并临时向 `inet mgu_uplink` 的 input 链添加一条仅放行调试接口的 `carwith-debug` 规则；仅调试时开启、用完关闭；默认关闭，重启/关闭接口/停止服务时自动移除规则；
+- 手机调试 API 开启后会在手机热点内暴露只读调试数据（路名、媒体、车辆数据等），并临时向 `inet mgu_uplink` 的 input 链添加一条仅放行调试接口的 `carwith-debug` 规则；`v0.8.2` 默认自动开启以便应用打不开时仍可获取调试数据；如热点内有不可信设备，可在应用内关闭开关、重启后加 `--no-auto-debug`，或停止 `carwith-ui.service`；关闭接口/热点断开/停止服务时自动移除规则；
 - 诊断包可能包含路名、设备地址、蓝牙地址、媒体元数据和封面等隐私信息，调试结束后请删除。
 
 完整风险与回滚步骤见：
@@ -457,7 +459,7 @@ python tools/run-checks.py
 生成发布包：
 
 ```sh
-python tools/build-release.py --out dist --tag v0.8.1 --repo HinSIU/carwith-mgu
+python tools/build-release.py --out dist --tag v0.8.2 --repo HinSIU/carwith-mgu
 ```
 
 产物：
@@ -475,8 +477,8 @@ dist/
 推送 `v*.*.*` tag 时，GitHub Actions 会自动运行检查、构建并发布版本 Release 以及 `catalog` Release（Release 同时附带带版本号的 `carwith-mgu-usb-<version>.zip`）：
 
 ```sh
-git tag v0.8.1
-git push origin v0.8.1
+git tag v0.8.2
+git push origin v0.8.2
 ```
 
 > 每次发布新版本都必须同步更新 `CHANGELOG.md` 和 Release 说明，明确记录改动内容。
@@ -511,7 +513,7 @@ HUD 后续主要展示 **导航相关数据**，不直接投放 CarLife 视频�
 
 - 保持手机热点连接、中控投屏、音频路由、诊断包、U盘离线安装/更新的稳定；
 - WLAN Direct 继续暂停，不作为当前主线；
-- `carwith_projection` 应用界面（Wi-Fi 设置、手动连接/断开、手机调试 API/Web 页面/二维码）已在 `v0.7.0/v0.8.0` 实现；BC 卡片已取消自动切页并接入 BC 按键；`v0.8.1` 修复性能、安装流程、天气/车辆数据、歌词与媒体视觉问题，仍需实车复测；后续按实车结果修正，不改变两条展示主线。
+- `carwith_projection` 应用界面（Wi-Fi 设置、手动连接/断开、手机调试 API/Web 页面/二维码）已在 `v0.7.0/v0.8.0` 实现；BC 卡片已取消自动切页并接入 BC 按键；`v0.8.1` 修复性能、安装流程、天气/车辆数据、歌词与媒体视觉问题；`v0.8.2` 修复入口打开时序并默认自动开启调试 Web、落盘调试状态，仍需实车复测；后续按实车结果修正，不改变两条展示主线。
 
 ## 许可与来源声明
 
