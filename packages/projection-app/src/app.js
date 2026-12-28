@@ -13,8 +13,32 @@ const model = require('./ui_model.js');
 const speller = require('./speller.js');
 const qrPng = require('./qr_png.js').qrPng;
 
+// Best-effort log inside the app's own data folder (oap_<uid>/data) so the
+// root carwith-ui service can include it in the debug page/bundle even when
+// the app never opens its UI.
+const APP_LOG_DIR = path.join(__dirname, '..', '..', 'data');
+const APP_LOG_FILE = path.join(APP_LOG_DIR, 'carwith-ui.log');
+let appLogCount = 0;
+let appLogDirReady = false;
+
+function appendAppLog(line) {
+    if (!appLogDirReady && !fs.existsSync(APP_LOG_DIR)) {
+        try { fs.mkdirSync(APP_LOG_DIR); } catch (_) {}
+    }
+    appLogDirReady = true;
+    fs.appendFileSync(APP_LOG_FILE, line + '\n');
+}
+
 function log(message) {
-    console.log('CarWith UI: ' + String(message));
+    const line = '[' + new Date().toISOString() + '] CarWith UI: ' + String(message);
+    console.log(line);
+    try {
+        appLogCount++;
+        if (appLogCount % 50 === 0 && fs.existsSync(APP_LOG_FILE) && fs.statSync(APP_LOG_FILE).size > 131072) {
+            try { fs.renameSync(APP_LOG_FILE, APP_LOG_FILE + '.1'); } catch (_) {}
+        }
+        appendAppLog(line);
+    } catch (_) { /* not installed in an OAP app folder */ }
 }
 
 function report(error) {

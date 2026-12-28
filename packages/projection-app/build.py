@@ -141,7 +141,10 @@ def render_layout(states=None):
         for comp in state["components"][1:]:
             kind = comp["kind"]
             widget = WIDGETS[kind]
-            ctype = "button" if kind in ("button", "row") else ("label" if kind == "picture" else kind)
+            # HMI component types: title / button / label only. "text" and
+            # "picture" entries are both rendered as label widgets; writing
+            # type="text" in application.xml makes the HMI reject the state.
+            ctype = "button" if kind in ("button", "row") else "label"
             tag = '      <component id="%d" type="%s"%s>' % (
                 comp["id"], ctype, (' widget="%s"' % widget) if widget else "")
             lines.append(tag)

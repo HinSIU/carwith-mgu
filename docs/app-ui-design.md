@@ -146,7 +146,7 @@ CarWith 连接（主页）
 | 接口 | 返回内容 |
 |---|---|
 | `GET /api/status` | 时间、版本、各 `carwith-*` 服务状态、热点状态（SSID/IP/online）、CarWith 会话状态、调试接口端口 |
-| `GET /api/debug` | 只读汇总：`status`、`transport`、`nav`、`media`（不含封面二进制）、`weather`、`vehicle`、`cluster` 相关状态；缺失字段返回 `null` 或省略 |
+| `GET /api/debug` | 只读汇总：`status`、`transport`、`nav`、`media`（不含封面二进制）、`vehicle`、`cluster` 相关状态；缺失字段返回 `null` 或省略（`v0.9.1` 起移除 `weather`） |
 | `GET /api/logs?lines=100` | 最近 `carwith-netd/navd/transport/mediasource/cluster/vehicle` 日志行；`lines` 默认 100、上限 300 |
 
 **电脑访问示例（同一手机热点）**

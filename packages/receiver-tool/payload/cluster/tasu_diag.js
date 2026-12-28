@@ -64,7 +64,7 @@ function parseDidValue(uds, candidate) {
 
 function createTasu(hooks) {
     const nativeTick = hooks.nativeTick;
-    const getSomeip = hooks.someip;
+    const getSomeip = typeof hooks.someip === 'function' ? hooks.someip : function () { return hooks.someip; };
     const loadConfig = hooks.loadConfig;
     const log = hooks.log || function () {};
     const noteWatchError = hooks.noteWatchError || function () {};

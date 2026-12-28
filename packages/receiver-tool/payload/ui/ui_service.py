@@ -283,19 +283,52 @@ class TransportControl:
         return {"ok": False, "error": clean_text(reply.get("error"), 80) or "操作失败，请稍后重试"}
 
 
+def carwith_app_log_files():
+    # The projection app writes next to its own package folder; cover the
+    # common OAP deployment roots used by different firmware images.
+    found = []
+    for root in (Path("/var/opt/public/oap"), Path("/opt/oap"), Path("/var/opt/oap")):
+        try:
+            found.extend(path for path in root.glob("oap_*/data/carwith-ui.log") if path.is_file())
+        except OSError:
+            continue
+    unique = {str(path): path for path in found}
+    try:
+        files = sorted(unique.values(), key=lambda path: path.stat().st_mtime, reverse=True)
+    except OSError:
+        return []
+    return files[:2]
+
+
+def carwith_app_logs(lines=100):
+    out = []
+    limit = max(1, int(lines))
+    for path in carwith_app_log_files():
+        try:
+            content = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        label = path.parent.parent.name
+        for line in content[-limit:]:
+            out.append("[" + label + "] " + line)
+    return out
+
+
 def default_logs_provider(lines):
     command = ["journalctl"]
     for service in LOG_SERVICES:
         command.extend(["-u", service])
     command.extend(["-n", str(lines), "--no-pager", "-o", "short-iso"])
+    app_logs = carwith_app_logs(min(120, max(20, int(lines))))
     try:
         result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 timeout=5, text=True, encoding="utf-8", errors="replace")
     except (OSError, subprocess.SubprocessError):
-        return None
+        return app_logs or None
     if result.returncode != 0:
-        return None
-    return [line for line in result.stdout.splitlines() if line]
+        return app_logs or None
+    rows = [line for line in result.stdout.splitlines() if line]
+    return rows + app_logs
 
 
 class NftFirewall:
@@ -528,14 +561,25 @@ class DebugApi:
             def do_HEAD(self):
                 api._handle_http(self, head=True)
 
-            def do_POST(self):
+            def _reject_write(self):
+                # Drain a small request body first so Windows does not reset
+                # the connection before the 405 response is read.
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                    if 0 < length <= 65536:
+                        self.rfile.read(length)
+                except Exception:
+                    pass
                 api._send_json(self, 405, {"ok": False, "error": "只支持只读查询"}, head=False)
+
+            def do_POST(self):
+                self._reject_write()
 
             def do_PUT(self):
-                api._send_json(self, 405, {"ok": False, "error": "只支持只读查询"}, head=False)
+                self._reject_write()
 
             def do_DELETE(self):
-                api._send_json(self, 405, {"ok": False, "error": "只支持只读查询"}, head=False)
+                self._reject_write()
 
         return Handler
 
@@ -571,7 +615,7 @@ class DebugApi:
 
             add_bytes("README.txt", (
                 "CarWith 调试数据包\n"
-                "包含当前状态、transport/nav/media/weather/vehicle 快照、媒体封面（如有）与最近日志。\n"
+                "包含当前状态、transport/nav/media/vehicle 快照、媒体封面（如有）、应用日志与最近日志。\n"
                 "可能包含路名、媒体信息、设备地址等隐私数据，调试结束后请删除。\n"
             ).encode("utf-8"))
             try:
@@ -583,13 +627,20 @@ class DebugApi:
             netd = read_json(self.runtime_dir / "status.json")
             if netd is not None:
                 add_bytes("netd-status.json", (json.dumps(netd, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
-            for name in ("transport", "nav", "media", "weather", "vehicle", "vehicle-extra", "debug-api"):
+            for name in ("transport", "nav", "media", "vehicle", "vehicle-extra", "debug-api"):
                 value = read_json(self.runtime_dir / (name + ".json"))
                 if value is not None:
                     add_bytes(name + ".json", (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
             generator = read_json(self.runtime_dir / "someip" / "generator.json")
             if generator is not None:
                 add_bytes("someip-generator.json", (json.dumps(generator, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+            app_log = next((path for path in carwith_app_log_files() if path.is_file()), None)
+            if app_log is not None:
+                try:
+                    if app_log.stat().st_size <= 512 * 1024:
+                        add_bytes("carwith-ui.log", app_log.read_bytes())
+                except OSError:
+                    pass
             cover = self.runtime_dir / "media-cover.bin"
             try:
                 if cover.is_file() and cover.stat().st_size <= 2 * 1024 * 1024:
@@ -644,7 +695,7 @@ class DebugApi:
                 log("debug status failed: " + str(exc))
                 payload["statusError"] = "状态读取失败"
             files = {}
-            for name in ("status", "transport", "nav", "media", "weather", "vehicle"):
+            for name in ("status", "transport", "nav", "media", "vehicle"):
                 files[name] = read_json(self.runtime_dir / (name + ".json"))
             payload["files"] = files
             payload["debug"] = self.snapshot()

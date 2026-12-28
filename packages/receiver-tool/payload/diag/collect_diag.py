@@ -164,12 +164,10 @@ class DiagCollector:
             self.runtime_dir / "transport.json",
             self.runtime_dir / "media.json",
             self.runtime_dir / "media-cover.bin",
-            self.runtime_dir / "weather.json",
             self.runtime_dir / "vehicle.json",
             self.runtime_dir / "vehicle-extra.json",
             self.runtime_dir / "debug-api.json",
             self.runtime_dir / "someip" / "generator.json",
-            self.config_dir / "weather.json",
             self.config_dir / "display-state.json",
             Path("/etc/systemd/system/carlife.service.d/99-carwith-display.conf"),
             Path("/run/owner-carlife-wireless/trace.log"),
@@ -231,8 +229,8 @@ class DiagCollector:
         self._collect_commands()
         readme = (
             "CarWith diagnostics bundle\n"
-            "Contents: config/status/nav/discovery/media/weather/vehicle files, network/firewall/systemd output and logs.\n"
-            "May contain road names, location context (weather coordinates), device addresses or MAC addresses.\n"
+            "Contents: config/status/nav/discovery/media/vehicle files, network/firewall/systemd output and logs.\n"
+            "May contain road names, media metadata, device addresses or MAC addresses.\n"
             "Treat as private and delete after debugging.\n"
         )
         self.files["README.txt"] = readme.encode("utf-8")

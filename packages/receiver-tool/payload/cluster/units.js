@@ -54,36 +54,43 @@ function applyUnitSource(out, source) {
     else if (p === 2 || ps === '2' || /^KPA$/.test(ps)) out.pressUnit = 'kpa';
     else if (p === 3 || ps === '3' || /^PSI$/.test(ps)) out.pressUnit = 'psi';
 
+    // Real P18 signal: unitOfMeasurementSpeedometerDigital ("KILOMETER" /
+    // "MILE") and UnitBN2020.unitOfMeasurementMileage ("KILOMETER").
     const d = pick(source, ['unitOfMeasurementDistance', 'distance',
-        'statusUnitOfMeasurementDistance', 'distanceUnit']);
+        'statusUnitOfMeasurementDistance', 'distanceUnit',
+        'unitOfMeasurementSpeedometerDigital', 'unitOfMeasurementSpeedometerAnalog',
+        'unitOfMeasurementSpeedometer', 'unitOfMeasurementMileage']);
     const ds = norm(d);
-    if (d === 1 || ds === '1' || /^KM$|KILOMET|KM_?H|KM\/H/.test(ds)) { out.distUnit = 'km'; out.speedUnit = 'kmh'; }
-    else if (d === 2 || ds === '2' || /^MI$|MILE|MPH/.test(ds)) { out.distUnit = 'mi'; out.speedUnit = 'mph'; }
+    if (d === 1 || ds === '1' || /^KM$|KILOMET|^KMH$|KM_?H|KM\/H/.test(ds)) { out.distUnit = 'km'; out.speedUnit = 'kmh'; }
+    else if (d === 2 || ds === '2' || /^MI$|MILE|MEILE|MPH/.test(ds)) { out.distUnit = 'mi'; out.speedUnit = 'mph'; }
 
     const sp = pick(source, ['statusUnitOfMeasurementSpeedBC', 'statusUnitOfMeasurementSpeed', 'speedUnit']);
     const sps = norm(sp);
     if (sps) {
-        if (/KM_?H|KM\/H|KPH/.test(sps)) out.speedUnit = 'kmh';
-        else if (/MPH|MI_?H/.test(sps)) out.speedUnit = 'mph';
+        if (/KM.*H|KPH/.test(sps)) out.speedUnit = 'kmh';
+        else if (/MI.*H|MPH/.test(sps)) out.speedUnit = 'mph';
     }
 
+    // P18 strings: unitOfMeasurementConsumption "L_S_100KM" (or
+    // "VERBRAUCH_IN_L_S_100KM" from KombiIF.statusBordcomputerAverage).
     const fc = pick(source, ['unitOfMeasurementConsumptionFuel', 'unitOfMeasurementConsumption',
         'statusUnitOfMeasurementConsumptionBC', 'fuelEffUnit']);
     const fcs = norm(fc);
-    if (fc === 1 || fcs === '1' || /L_?100|L\/100/.test(fcs)) out.fuelUnit = 'l_100km';
-    else if (fc === 2 || fcs === '2' || /MPG_?UK/.test(fcs)) out.fuelUnit = 'mpg_uk';
-    else if (fc === 3 || fcs === '3' || /MPG_?US|^MPG$/.test(fcs)) out.fuelUnit = 'mpg_us';
-    else if (fc === 4 || fcs === '4' || /KM_?L|KM\/L/.test(fcs)) out.fuelUnit = 'km_l';
+    if (fc === 1 || fcs === '1' || /L[_\s\/-]*S?[_\s\/-]*100|L\/100|L_100KM/.test(fcs)) out.fuelUnit = 'l_100km';
+    else if (fc === 2 || fcs === '2' || /MPG[_\s]*UK|VERBRAUCH.*MPG.*UK/.test(fcs)) out.fuelUnit = 'mpg_uk';
+    else if (fc === 3 || fcs === '3' || /MPG[_\s]*US|^MPG$|VERBRAUCH.*MPG/.test(fcs)) out.fuelUnit = 'mpg_us';
+    else if (fc === 4 || fcs === '4' || /KM[_\s\/]*S?[_\s\/]*L|KM_L|KM\/L/.test(fcs)) out.fuelUnit = 'km_l';
 
-    const pw = pick(source, ['unitOfMeasurementPower', 'unitOfMeasurementPowerOutput', 'powerUnit']);
+    const pw = pick(source, ['unitOfMeasurementPower', 'unitOfMeasurementPowerOutput', 'powerUnit',
+        'unitOfMeasurementPowerSportMode']);
     const pws = norm(pw);
     if (pws) {
-        if (/^PS$|PFERDE/.test(pws)) out.powerUnit = 'ps';
+        if (/^PS$|PFERDE|^PS_/.test(pws)) out.powerUnit = 'ps';
         else if (/^HP$|HORSEPOWER/.test(pws)) out.powerUnit = 'hp';
         else if (/^KW$|KILOWATT/.test(pws)) out.powerUnit = 'kw';
     }
 
-    const tq = pick(source, ['unitOfMeasurementTorque', 'torqueUnit']);
+    const tq = pick(source, ['unitOfMeasurementTorque', 'torqueUnit', 'unitOfMeasurementTorqueSportMode']);
     const tqs = norm(tq);
     if (tqs) {
         if (/LB.*FT|FT.*LB/.test(tqs)) out.torqueUnit = 'lbft';

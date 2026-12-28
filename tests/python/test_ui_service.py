@@ -444,7 +444,7 @@ class DebugApiTests(unittest.TestCase):
         code, debug = self._get_json(port, "/api/debug")
         self.assertEqual(code, 200)
         self.assertEqual(debug["files"]["nav"]["road"], "测试路")
-        self.assertEqual(debug["files"]["weather"], None)
+        self.assertNotIn("weather", debug["files"])
         self.assertTrue(debug["debug"]["listening"])
 
         code, logs = self._get_json(port, "/api/logs?lines=500")

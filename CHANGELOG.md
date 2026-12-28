@@ -2,6 +2,19 @@
 
 本项目每次发布新版本都必须更新本文件和 GitHub Release 说明，写清改动内容、适用范围和已知限制。
 
+## 0.9.1 · 实车调试包修复：应用界面/蓄电池/变速箱温度、移除天气与在线歌词、单行歌词、去掉音符
+
+- **CarWith Bridge 应用界面仍打不开（根因）**：`application.xml` 把 `text` 类型组件写成了 `<component type="text">`，而 ID7 HMI 组件类型只有 `title`/`button`/`label`；`uiDescription.json` 对应类型却是 `label`，两者不一致导致 HMI 无法打开入口状态。`build.py` 现在把 `text`/`picture` 统一生成为 `type="label"`，并重新生成 `src/wireless.xml`；测试断言 `application.xml` 不再出现 `type="text"`/`type="picture"`。
+- **应用诊断日志**：`projection-app` 把启动/异常日志追加写入自身 OAP 数据目录 `oap_<uid>/data/carwith-ui.log`（>128KB 轮转）；`carwith-ui` 的 `/api/logs` 与 `carwith-debug-*.tgz` 自动合并最近应用日志并附带 `carwith-ui.log`，即使应用界面仍打不开也能从调试页直接看到应用启动报错。
+- **蓄电池电压、变速箱温度无法获取（根因）**：调试包 `vehicle.json.udsError` 为 `getSomeip is not a function`，`tasu_diag.createTasu` 期望 `hooks.someip` 是函数，但 `vehicle_bridge.js` 传入了 someip 模块对象。`createTasu` 现在同时接受模块对象或返回模块的函数；修复后 DME `F442`（12V 电压）、DME 燃油流量（瞬时油耗）与 EGS `6000/DA12`（变速箱油温）的只读 TASU/UDS 轮询可正常初始化。
+- **单位解码适配实车字段**：调试包 `unitsRaw` 显示 P18 实际使用 `unitOfMeasurementSpeedometerDigital`（`KILOMETER`/`MILE`）、`unitOfMeasurementMileage`、`unitOfMeasurementConsumption`（`L_S_100KM`）、`statusUnitOfMeasurementConsumptionBC`（`VERBRAUCH_IN_L_S_100KM`/`...MPG_US`）、`unitOfMeasurementPowerSportMode`（`KW`/`PS`/`HP`）、`unitOfMeasurementTorqueSportMode`（`NM`/`LB_FT`）；`units.js` 补齐这些字段与字符串枚举解析，保留原有 °C/°F、bar/psi/kPa、km/mi、L/100km / MPG US / MPG UK / km/L 换算。
+- **删除天气显示**：顶部面板只显示日期（居中），不再绘制天气图标/天气文字，`carwith-cluster` 不再调用 `weather_fetch.py` 抓取天气；删除 `weather_fetch.py` 及其测试；`carwith-cluster.service` 去掉 `--weather`，调试页面/数据包不再汇总 `weather.json`；修复实车天气抓取反复 SSL 证书失败日志。
+- **歌词不要联网，单行显示**：删除 `lyrics_fetch.py`、在线 LRC 拉取逻辑与相关设置（`--lyrics`/`--no-lyrics-fetch`/`--no-weather-fetch`/`--weather-config` 不再使用）；`renderMediaBase` 只在当前行高亮显示 CarLife 最新推送的一句歌词（下移居中对齐），不再显示第二行/上一句/下一句，无歌词时显示“暂无歌词”；删除 `tests/python/test_lyrics_fetch.py` 及 `nextLyricFrom` 测试。
+- **中央媒体界面音乐符号**：删除封面右侧两个静态漂浮音符 `♪`/`♫`。
+- **封面边框高级感设计图（待确认后实现）**：新增 `docs/cover-frame-design.png`，基于实车封面给出四组对比：当前平涂描边、方案 A 磨砂玻璃细边、方案 B 金属倒角（石墨→银灰渐变）、方案 C 双层悬浮玻璃；图形边框暂未改代码，确认方案后再实现。
+- 测试：更新 `test_app_ui_build.py`（label 类型）、`test_receiver_build.py`（0.9.1、天气/歌词脚本已移除）、`test_ui_service.py`（调试汇总/数据包不再含天气）、`cluster-media.test.js`（单行歌词、无天气日期卡片、无音符）、`units.test.js`（P18 实际单位字符串）、`vehicle-bridge.test.js`（TASU 模块对象）；删除 `test_weather_fetch.py`/`test_lyrics_fetch.py`；`python tools/run-checks.py` 通过（78 Python + 8 Node）。
+- U盘离线包：`carwith-mgu-usb-0.9.1.zip`。
+
 ## 0.9.0 · 多功能 BC 三页重构：车辆状态 / 油耗里程 / 性能数据 + 单位跟随车机设置
 
 - **三页 BC 卡片**：方向盘左侧 BC 按键短按按 `BC1 → BC2 → BC3 → BC1` 循环切换（3 个页点），仍然取消自动切页；三页全部静态、无动态光效，仅数据/页面变化时重绘。

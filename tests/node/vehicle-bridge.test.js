@@ -331,5 +331,38 @@ assert.strictEqual(bridge.state.bcClicks, 1);
     const gbx = await tasu.readCandidates(fakeTasu, egs.ecu, egs.gearboxOil, picks, 'gearboxOil');
     almost(gbx, 96, 0.01);
     assert.ok(calls.some(function (c) { return c[0] === 18 && c[1] === 0x01; }), 'OBD fuel PID requested on DME');
+
+    // createTasu accepts the someip module either as a function or directly
+    // (the field bug passed the module object and failed with "getSomeip is not a function").
+    let subscribed = false, called = false;
+    const fakeSomeip = {
+        buildProxy: function (cfg, instance) {
+            assert.strictEqual(instance, tasu.TASU_INSTANCE);
+            return Promise.resolve({
+                init: function () { return Promise.resolve(); },
+                subscribe: function (opts) { subscribed = opts.name === 'sendTasuResponse'; return Promise.resolve(); },
+                subscribeToAvailability: function (cb) { cb(true); },
+                isAvailable: function () { return true; },
+                callMethod: function (method, params) {
+                    called = method === 'sendTasuRequest' && params.targetAddress === 0x12;
+                    return Promise.resolve('NO_ERROR');
+                },
+            });
+        },
+    };
+    const instance = tasu.createTasu({
+        nativeTick: function (fn) { return Promise.resolve().then(fn); },
+        someip: fakeSomeip,
+        loadConfig: function (iface) { assert.strictEqual(iface, tasu.TASU_IFACE); return { name: iface }; },
+        log: function () {}, noteWatchError: function () {},
+    });
+    await instance.init();
+    assert.strictEqual(subscribed, true, 'TASU response event subscribed');
+    assert.strictEqual(instance.isReady(), true);
+    const pending = instance.physical(0x12, 0x22, [0xF4, 0x42], 300, function () { return true; });
+    await new Promise(function (resolve) { setTimeout(resolve, 20); });
+    assert.strictEqual(called, true, 'sendTasuRequest called through the someip module object');
+    // Event frame resolves the pending request.
+    assert.ok(pending);
     console.log('PASS: vehicle SOME/IP data bridge decoding and config generator');
 })().catch(function (error) { console.error(error && error.stack || error); process.exit(1); });

@@ -44,7 +44,6 @@ async function main() {
         : path.join(tmp, 'render.sock');
     const mediaPath = path.join(tmp, 'media.json');
     const coverPath = path.join(tmp, 'media-cover.bin');
-    const weatherPath = path.join(tmp, 'weather.json');
     const vehiclePath = path.join(tmp, 'vehicle.json');
 
     fs.writeFileSync(mediaPath, JSON.stringify({
@@ -52,7 +51,6 @@ async function main() {
         lyrics: ['看到了太阳的方向', '乘着风一直往前'],
         durationMs: 240000, positionMs: 96000,
     }));
-    fs.writeFileSync(weatherPath, JSON.stringify({ enabled: true, text: '多云', icon: 'partly' }));
     function writeVehicle(clicks) {
         fs.writeFileSync(vehiclePath, JSON.stringify({
             tpms: {
@@ -128,8 +126,8 @@ async function main() {
         child = cp.spawn(process.execPath, [
             MEDIA_SCRIPT,
             '--media', mediaPath, '--cover', coverPath, '--socket', socketPath,
-            '--weather', weatherPath, '--vehicle', vehiclePath,
-            '--target', 'map', '--no-weather-fetch', '--no-lyrics-fetch',
+            '--vehicle', vehiclePath,
+            '--target', 'map',
         ], { stdio: ['ignore', 'ignore', 'pipe'] });
         child.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
 
@@ -147,7 +145,7 @@ async function main() {
         assert.ok(!mapLayers.some((l) => l.x === 296 && l.y === 62), 'cover halo layer was removed');
         const top = panelLayers.find((l) => l.x === 720 && l.y === 22);
         const bc = panelLayers.find((l) => l.x === 1268 && l.y === 186);
-        assert.ok(top && top.w === 480 && top.h === 78, 'top date/weather layer');
+        assert.ok(top && top.w === 480 && top.h === 78, 'top date layer');
         assert.ok(bc && bc.w === 392 && bc.h === 338, 'BC layer');
         for (const l of layers.values()) {
             assert.ok(l.iw === l.w && l.ih === l.h, 'image buffer matches layer rect');
@@ -189,9 +187,9 @@ async function main() {
         await sleep(700);
         assert.strictEqual(frameCounts.get(bc.ref), afterBack, 'BC page 1 must stay static after cycling back');
 
-        // Updating weather refreshes the top panel layer.
-        fs.writeFileSync(weatherPath, JSON.stringify({ enabled: true, text: '晴', icon: 'sunny' }));
-        await waitFor(() => frameCounts.get(top.ref) > topFrameBefore, 4000, 'top layer refresh after weather update');
+        // Weather display was removed: the top panel only changes with the date,
+        // so it stays static during the test (no weather file reads/redraws).
+        assert.strictEqual(frameCounts.get(top.ref), topFrameBefore, 'top date layer stays static');
 
         // Media inactive: all three map layers hide and stop animating.
         await sleep(150);

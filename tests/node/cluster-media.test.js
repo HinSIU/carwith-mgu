@@ -69,16 +69,11 @@ assert.ok(changedPixels(knob, media.renderKnob(1.2, 0.6, 144000, 240000, font)) 
 const knobFill = knob[((18 + 3) * 502 + 40) * 4 + 3];
 assert.ok(knobFill > 200, 'progress fill should be bright/opaque');
 
-const top = media.renderTopCard({ enabled: true, text: '\u591a\u4e91', icon: 'partly' }, new Date(2026, 11, 28), font);
+// Top card shows only the date (weather display and fetching were removed).
+const top = media.renderTopCard(new Date(2026, 11, 28), font);
 assert.strictEqual(top.length, 480 * 78 * 4);
-assert.ok(countAlpha(top, 20) > 500, 'top card should draw icon and text');
-const topMissing = media.renderTopCard({}, new Date(2026, 11, 28), font);
-assert.strictEqual(topMissing.length, 480 * 78 * 4);
-assert.ok(countAlpha(topMissing, 20) > 300, 'top card should still draw date and -- when weather is missing');
-for (const icon of ['sunny', 'partly', 'cloudy', 'rain', 'snow', 'fog', 'thunder']) {
-    const frame = media.renderTopCard({ enabled: true, text: '\u591a\u4e91', icon: icon }, new Date(2026, 11, 28), font);
-    assert.ok(countAlpha(frame, 20) > 500, 'weather icon should render: ' + icon);
-}
+assert.ok(countAlpha(top, 20) > 300, 'top card should draw the date');
+assert.ok(changedPixels(top, media.renderTopCard(new Date(2026, 11, 29), font)) > 100, 'date change should redraw the top card');
 
 const metricUnits = { tempUnit: 'C', pressUnit: 'bar', distUnit: 'km', fuelUnit: 'l_100km', powerUnit: 'kw', torqueUnit: 'nm' };
 const vehicle = {
@@ -132,22 +127,13 @@ assert.ok(changedPixels(bc1, media.renderBC1(usVehicle, font)) > 100, 'BC1 follo
 assert.ok(changedPixels(bc2, media.renderBC2(usVehicle, font)) > 100, 'BC2 follows unit settings');
 assert.ok(changedPixels(bc3, media.renderBC3(usVehicle, font)) > 100, 'BC3 follows unit settings');
 
-// Next-line lyric lookahead from the online LRC.
-const lrc = { lines: [
-    { t: 83000, text: '\u539f\u6765\u662f\u90a3\u4e48\u6df1\u7231\u4f60' },
-    { t: 89300, text: '\u6b64\u9645\u4f34\u7740\u6211\u8ffd\u5fc6\u7684\u5fc3\u75db' },
-    { t: 116000, text: '\u72ec\u8fc7\u8ffd\u5fc6\u5c81\u6708' },
-] };
-assert.strictEqual(media.nextLyricFrom(lrc, '\u6b64\u9645\u4f34\u7740\u6211', 92000), '\u8ffd\u5fc6\u7684\u5fc3\u75db');
-assert.strictEqual(media.nextLyricFrom(lrc, '\u539f\u6765\u662f\u90a3\u4e48\u6df1\u7231\u4f60', 84000), '\u6b64\u9645\u4f34\u7740\u6211\u8ffd\u5fc6\u7684\u5fc3\u75db');
-assert.strictEqual(media.nextLyricFrom(lrc, '\u6b64\u9645\u4f34\u7740\u6211\u8ffd\u5fc6\u7684\u5fc3\u75db', 90000), '\u72ec\u8fc7\u8ffd\u5fc6\u5c81\u6708');
-assert.strictEqual(media.nextLyricFrom(lrc, 'unknown line', 90000), '');
-assert.strictEqual(media.nextLyricFrom(null, '\u6b64\u9645\u4f34\u7740\u6211', 90000), '');
-// The second row draws the next line (not the previous line).
-const baseNext = media.renderMediaBase(active, null, font, null, '\u8ffd\u5fc6\u7684\u5fc3\u75db');
-assert.ok(changedPixels(base, baseNext) > 1000, 'next lyric line changes the base frame');
-const baseNoNext = media.renderMediaBase(active, null, font, null, '');
-assert.ok(changedPixels(baseNext, baseNoNext) > 1000, 'empty next line hides the second row');
+// Single-line lyric only: no online LRC lookahead and no second row.
+const singleLyrics = Object.assign({}, active, { lyrics: ['\u6b64\u9645\u4f34\u7740\u6211'] });
+const baseSingle = media.renderMediaBase(singleLyrics, null, font);
+assert.ok(changedPixels(baseSingle, base) > 1000, 'changing the current lyric line changes the frame');
+// The static media frame is deterministic and contains no floating music notes.
+assert.ok(changedPixels(base, media.renderMediaBase(active, null, font)) === 0, 'media base is deterministic');
+assert.strictEqual(changedPixels(top, media.renderTopCard(new Date(2026, 11, 28), font)), 0, 'top card is deterministic date-only');
 
 assert.ok(media.fitText(font, '\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341', 60, 24).endsWith('\u2026'));
 assert.strictEqual(media.decodeCover(Buffer.from('not an image')), null);

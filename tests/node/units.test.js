@@ -47,6 +47,33 @@ assert.strictEqual(fromBc.tempUnit, 'F');
 // Bytes/enums as strings and kPa pressure.
 assert.strictEqual(units.decodeUnits({ unitOfMeasurementAirPressure: 2 }).pressUnit, 'kpa');
 assert.strictEqual(units.decodeUnits({ unitOfMeasurementConsumptionFuel: 'KM_L' }).fuelUnit, 'km_l');
+// Real P18 strings (from vehicle.json unitsRaw in the field debug bundle).
+const p18 = units.decodeUnits({
+    language: 'CHINESISCH_SIMPLE',
+    unitOfMeasurementTemperature: 'C',
+    unitOfMeasurementSpeedometerDigital: 'KILOMETER',
+    unitOfMeasurementConsumption: 'L_S_100KM',
+    unitOfMeasurementAirPressure: 'BAR',
+    unitOfMeasurementPowerSportMode: 'KW',
+    unitOfMeasurementTorqueSportMode: 'NM',
+}, { unitOfMeasurementMileage: 'KILOMETER' }, {
+    statusUnitOfMeasurementConsumptionBC: 'VERBRAUCH_IN_L_S_100KM',
+    statusUnitOfMeasurementSpeedBC: 'KM_S_H__KM',
+});
+assert.deepStrictEqual(p18, {
+    tempUnit: 'C', pressUnit: 'bar', distUnit: 'km', fuelUnit: 'l_100km', powerUnit: 'kw', torqueUnit: 'nm',
+});
+const p18us = units.decodeUnits({
+    unitOfMeasurementTemperature: 'FAHRENHEIT',
+    unitOfMeasurementSpeedometerDigital: 'MILE',
+    unitOfMeasurementConsumption: 'MPG_US',
+    unitOfMeasurementAirPressure: 'PSI',
+    unitOfMeasurementPowerSportMode: 'PS',
+    unitOfMeasurementTorqueSportMode: 'LB_FT',
+}, { unitOfMeasurementMileage: 'MILE' }, null);
+assert.deepStrictEqual(p18us, {
+    tempUnit: 'F', pressUnit: 'psi', distUnit: 'mi', fuelUnit: 'mpg_us', powerUnit: 'ps', torqueUnit: 'lbft',
+});
 assert.deepStrictEqual(units.decodeUnits(null, null, null), {
     tempUnit: 'C', pressUnit: 'bar', distUnit: 'km', fuelUnit: 'l_100km', powerUnit: 'kw', torqueUnit: 'nm',
 });

@@ -34,6 +34,13 @@ class AppUiBuildTests(unittest.TestCase):
         self.assertIn("LT_Button_1Row_2Col7030_2Text", layout.decode("utf-8"))
         self.assertIn("LT_Button_1Row", layout.decode("utf-8"))
         self.assertIn("LT_Label_4Row_1TextDyn", layout.decode("utf-8"))
+        # Every non-button component in application.xml must be type="label"
+        # (or type="title"); the HMI has no component type "text"/"picture".
+        xml_text = layout.decode("utf-8")
+        self.assertNotIn('type="text"', xml_text)
+        self.assertNotIn('type="picture"', xml_text)
+        self.assertIn('id="16" type="label" widget="LT_Label_4Row_1TextDyn"', xml_text)
+        self.assertIn('id="52" type="label" widget="LT_Label_1Graphic_Scalable"', xml_text)
 
     def test_ui_description_names_and_initial_values(self):
         description = app_build.build_ui_description()

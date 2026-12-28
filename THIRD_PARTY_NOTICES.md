@@ -56,13 +56,6 @@ the source tree of `mgu-carlife-plus`, `idrive-apps` or `idrive7-cockpit-plus`.
   `payload/cluster/someip_gen.js` is adapted from `kit/tools/oapgen/gen.js` for
   generating SOME/IP proxy configs with the head unit's own generator bundle.
   The MIT permission notice is reproduced below.
-- **Open-Meteo** (<https://open-meteo.com/>): weather data used by
-  `payload/cluster/weather_fetch.py`; Open-Meteo data is provided under
-  CC BY 4.0. No API key or bundled data is included.
-- **NetEase Cloud Music public lyric endpoints** (<https://music.163.com/>):
-  `payload/cluster/lyrics_fetch.py` queries the public search and lyric JSON
-  endpoints at runtime for the next-line lyric preview; no account, API key,
-  song audio or lyric data is bundled in this repository.
 - **Project Nayuki qrcodegen** (MIT License, Copyright (c) Project Nayuki,
   <https://www.nayuki.io/page/qr-code-generator-library>):
   `packages/projection-app/src/qrcodegen.js` is the JavaScript QR Code

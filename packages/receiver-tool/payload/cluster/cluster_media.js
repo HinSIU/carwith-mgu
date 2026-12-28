@@ -6,7 +6,7 @@
  * Layers:
  *  - map target: immersive central media display (1088x480) + small animated
  *    overlays (equalizer, progress fill/knob/time).
- *  - panel target: top date/weather text row (480x78) and the multi-function
+ *  - panel target: top date row (480x78) and the multi-function
  *    right BC widget (392x338, three static cards: BC1 vehicle status / BC2
  *    fuel & mileage / BC3 performance (G-force, power, torque, boost)).
  *
@@ -28,11 +28,7 @@ const FONT_DIR = __dirname;
 const DEFAULT_MEDIA = '/run/carwith/media.json';
 const DEFAULT_COVER = '/run/carwith/media-cover.bin';
 const DEFAULT_SOCKET = '/dev/shm/cluster-render/render.sock';
-const DEFAULT_WEATHER = '/run/carwith/weather.json';
 const DEFAULT_VEHICLE = '/run/carwith/vehicle.json';
-const DEFAULT_WEATHER_CONFIG = '/var/opt/carwith/weather.json';
-const WEATHER_INTERVAL_MS = 30 * 60 * 1000;
-const WEATHER_RETRY_MS = 60 * 1000;
 
 function log(message) {
     process.stderr.write('carwith-cluster: ' + String(message) + '\n');
@@ -44,14 +40,9 @@ function parseArgs(argv) {
         cover: DEFAULT_COVER,
         socket: DEFAULT_SOCKET,
         target: 'map',
-        weather: DEFAULT_WEATHER,
         vehicle: DEFAULT_VEHICLE,
-        weatherConfig: DEFAULT_WEATHER_CONFIG,
-        lyrics: '',
         python: process.env.CARWITH_PYTHON || '/var/opt/mgu-python/current/bin/python3',
         noPanel: false,
-        noWeatherFetch: false,
-        noLyricsFetch: false,
         dumpDir: '',
     };
     for (let i = 0; i < argv.length; i++) {
@@ -60,17 +51,11 @@ function parseArgs(argv) {
         else if (a === '--cover' && i + 1 < argv.length) out.cover = argv[++i];
         else if (a === '--socket' && i + 1 < argv.length) out.socket = argv[++i];
         else if (a === '--target' && i + 1 < argv.length) out.target = argv[++i];
-        else if (a === '--weather' && i + 1 < argv.length) out.weather = argv[++i];
         else if (a === '--vehicle' && i + 1 < argv.length) out.vehicle = argv[++i];
-        else if (a === '--weather-config' && i + 1 < argv.length) out.weatherConfig = argv[++i];
-        else if (a === '--lyrics' && i + 1 < argv.length) out.lyrics = argv[++i];
         else if (a === '--python' && i + 1 < argv.length) out.python = argv[++i];
         else if (a === '--no-panel') out.noPanel = true;
-        else if (a === '--no-weather-fetch') out.noWeatherFetch = true;
-        else if (a === '--no-lyrics-fetch') out.noLyricsFetch = true;
         else if (a === '--dump-dir' && i + 1 < argv.length) out.dumpDir = argv[++i];
     }
-    if (!out.lyrics) out.lyrics = path.join(path.dirname(out.media), 'lyrics-lrc.json');
     return out;
 }
 
@@ -665,65 +650,7 @@ function renderBackground(cover) {
     return cv;
 }
 
-function normalizeLyricText(value) {
-    return String(value || '').toLowerCase().replace(/\s+/g, '').trim();
-}
-
-function suffixAfterPrefix(text, prefixNorm) {
-    const raw = String(text || '');
-    let acc = '', index = -1;
-    for (let i = 0; i < raw.length; i++) {
-        const ch = raw[i];
-        if (/\s/.test(ch)) continue;
-        acc += ch.toLowerCase();
-        if (acc === prefixNorm) { index = i + 1; break; }
-        if (prefixNorm.indexOf(acc) !== 0) return '';
-    }
-    if (index < 0) return '';
-    return raw.slice(index).replace(/^[\s\-—:：,，、]+/, '').trim();
-}
-
-/* Next line preview.  CarLife only sends the line that just started; the full
- * timestamped lyric (if the online lookup succeeded) gives the upcoming phrase
- * or line.  If the current CarLife chunk is a prefix of an LRC line (CarLife
- * splits long lines into phrases), the remaining suffix is the next text. */
-function nextLyricFrom(lrc, current, positionMs) {
-    const curRaw = String(current || '').trim();
-    const cur = normalizeLyricText(curRaw);
-    if (!cur || !lrc || !Array.isArray(lrc.lines) || !lrc.lines.length) return '';
-    const lines = lrc.lines.filter(function (line) {
-        return line && typeof line.text === 'string' && line.text.trim() && typeof line.t === 'number' && isFinite(line.t);
-    }).sort(function (a, b) { return a.t - b.t; });
-    if (!lines.length) return '';
-    const pos = Math.max(0, Number(positionMs) || 0);
-    let best = -1, bestScore = -1e9;
-    for (let i = 0; i < lines.length; i++) {
-        const text = normalizeLyricText(lines[i].text);
-        if (!text) continue;
-        let score;
-        if (text === cur) score = 100;
-        else if (text.indexOf(cur) === 0) score = 90;
-        else if (cur.indexOf(text) === 0) score = 80;
-        else continue;
-        const dtSec = Math.abs(lines[i].t - pos) / 1000;
-        score -= Math.min(dtSec, 120) * 0.25;
-        if (lines[i].t > pos + 3000) score -= 8;
-        if (score > bestScore) { bestScore = score; best = i; }
-    }
-    if (best < 0) return '';
-    const matchedText = String(lines[best].text).trim();
-    if (normalizeLyricText(matchedText) !== cur && normalizeLyricText(matchedText).indexOf(cur) === 0) {
-        const suffix = suffixAfterPrefix(matchedText, cur);
-        if (suffix) return suffix.slice(0, 64);
-    }
-    for (let j = best + 1; j < lines.length; j++) {
-        const text = String(lines[j].text || '').trim();
-        if (text && normalizeLyricText(text) !== cur) return text.slice(0, 64);
-    }
-    return '';
-}
-
-function renderMediaBase(media, cover, font, background, nextLine) {
+function renderMediaBase(media, cover, font, background) {
     const cv = new Canvas(WIDTH, HEIGHT);
     if (background && background.length === WIDTH * HEIGHT * 4) {
         Buffer.from(background).copy(cv.data);
@@ -748,27 +675,21 @@ function renderMediaBase(media, cover, font, background, nextLine) {
     if (media.album) drawOutlinedText(cv, font, media.album, 524, 190, 290, 17, [148, 168, 191, 255], 'left', false);
     cv.fillRect(524, 210, 286, 1, [255, 255, 255, 26]);
 
-    // Lyrics are pushed by CarLife as each line starts: the newest line is the
-    // one being sung now.  The second row previews the next line (from the
-    // online LRC lookahead when available), never the previous line.
+    // CarLife pushes only the line that just started; show that single line
+    // (no online LRC lookup and no second/previous line).
     const lyrics = Array.isArray(media.lyrics) ? media.lyrics : [];
     const current = lyrics.length ? String(lyrics[lyrics.length - 1] || '') : '';
-    let upcoming = '';
-    if (typeof nextLine === 'string') upcoming = nextLine.trim();
-    else if (media && media.nextLine) upcoming = String(media.nextLine).trim();
-    if (upcoming === current) upcoming = '';
     if (current) {
         // soft glow duplicate + dark outline
-        cv.drawText(font, current, 316, textTop(340, 34), 500, 34, [69, 214, 255, 90], 'left', true);
-        drawOutlinedText(cv, font, current, 316, 340, 500, 34, [255, 255, 255, 255], 'left', true);
+        cv.drawText(font, current, 316, textTop(352, 34), 500, 34, [69, 214, 255, 90], 'left', true);
+        drawOutlinedText(cv, font, current, 316, 352, 500, 34, [255, 255, 255, 255], 'left', true);
         // underline beam gradient
         const beamW = 340;
         for (let dx = 0; dx < beamW; dx += 4) {
             const t = dx / beamW;
             const a = Math.round(150 * (1 - t));
-            cv.fillRect(316 + dx, 354, 4, 2, [69, 214, 255, a]);
+            cv.fillRect(316 + dx, 366, 4, 2, [69, 214, 255, a]);
         }
-        if (upcoming) drawOutlinedText(cv, font, upcoming, 316, 380, 500, 26, [166, 183, 202, 235], 'left', false);
     } else {
         drawOutlinedText(cv, font, '\u6682\u65e0\u6b4c\u8bcd', 316, 368, 500, 26, [140, 156, 174, 220], 'left', false);
     }
@@ -777,10 +698,6 @@ function renderMediaBase(media, cover, font, background, nextLine) {
     // small renderKnob overlay so progress updates never re-render this frame.
     cv.fillRoundRect(316, 436, 494, 6, 3, [0, 0, 0, 170]);
     cv.strokeRoundRect(316, 436, 494, 6, 3, 1, [255, 255, 255, 36]);
-
-    // floating notes (static)
-    drawPlainText(cv, font, '\u266a', 760, 94, 40, 17, [143, 228, 255, 128], 'left', false);
-    drawPlainText(cv, font, '\u266b', 790, 330, 40, 15, [255, 179, 107, 115], 'left', false);
     return cv.data;
 }
 
@@ -825,7 +742,7 @@ function renderKnob(phase, frac, positionMs, durationMs, font) {
     return cv.data;
 }
 
-/* ---------- top date / weather card ---------- */
+/* ---------- top date card (weather display removed) ---------- */
 
 const WEEKDAYS = ['\u5468\u65e5', '\u5468\u4e00', '\u5468\u4e8c', '\u5468\u4e09', '\u5468\u56db', '\u5468\u4e94', '\u5468\u516d'];
 
@@ -834,58 +751,12 @@ function dateLabel(now) {
     return (d.getMonth() + 1) + '\u6708' + d.getDate() + '\u65e5 ' + WEEKDAYS[d.getDay()];
 }
 
-function drawWeatherIcon(cv, kind, cx, cy) {
-    const sun = [255, 180, 92, 255];
-    const cloud = [232, 238, 246, 245];
-    const rain = [120, 200, 255, 235];
-    const cloudBody = function (ox, oy) {
-        cv.fillCircle(ox - 14, oy + 2, 9.5, cloud);
-        cv.fillCircle(ox - 1, oy - 2, 12.5, cloud);
-        cv.fillCircle(ox + 12, oy + 3, 9, cloud);
-        cv.fillRoundRect(ox - 22, oy + 2, 43, 10, 5, cloud);
-    };
-    if (kind === 'sunny') {
-        cv.fillCircle(cx, cy, 13, sun);
-        for (let i = 0; i < 8; i++) {
-            const a = i * Math.PI / 4;
-            cv.drawLine(cx + 17 * Math.cos(a), cy + 17 * Math.sin(a), cx + 22 * Math.cos(a), cy + 22 * Math.sin(a), 2, sun);
-        }
-        return;
-    }
-    // partly cloudy: sun peeking behind the cloud, matching the confirmed design
-    if (kind === 'partly' || !kind) {
-        const sx = cx, sy = cy - 14;
-        cv.fillCircle(sx, sy, 10.5, sun);
-        const rays = [[0, -17, 0, -12.5], [16, -7.5, 13.2, -4.7], [20, 5, 15.8, 5], [-15, -9, -12.2, -6.2]];
-        for (let i = 0; i < rays.length; i++) {
-            cv.drawLine(sx + rays[i][0], sy + rays[i][1], sx + rays[i][2], sy + rays[i][3], 2.2, sun);
-        }
-    }
-    cloudBody(cx - 2, cy);
-    if (kind === 'rain') {
-        for (let i = 0; i < 3; i++) cv.drawLine(cx - 12 + i * 10, cy + 16, cx - 16 + i * 10, cy + 24, 2.2, rain);
-    } else if (kind === 'snow') {
-        for (let i = 0; i < 3; i++) cv.fillCircle(cx - 12 + i * 10, cy + 20, 2.2, cloud);
-    } else if (kind === 'fog') {
-        for (let i = 0; i < 3; i++) cv.drawLine(cx - 18 + (i % 2) * 4, cy + 16 + i * 5, cx + 12 - (i % 2) * 4, cy + 16 + i * 5, 2, [200, 212, 226, 200]);
-    } else if (kind === 'thunder') {
-        cv.drawLine(cx, cy + 13, cx - 5, cy + 21, 2.4, sun);
-        cv.drawLine(cx - 5, cy + 21, cx + 2, cy + 21, 2.4, sun);
-        cv.drawLine(cx + 2, cy + 21, cx - 2, cy + 28, 2.4, sun);
-    }
-}
-
-function renderTopCard(weather, now, font) {
+function renderTopCard(now, font) {
+    // Only the date is shown; weather and network fetching were removed.
     const cv = new Canvas(480, 78);
     const f = font || fontForTop;
-    const w = weather && weather.enabled !== false ? weather : {};
-    const hasWeather = !!(w.text && w.text !== '--');
-    if (hasWeather) {
-        drawWeatherIcon(cv, w.icon || 'partly', 86, 48);
-    }
     const date = dateLabel(now);
-    drawOutlinedText(cv, f, date, 126, 49, 220, 30, [242, 246, 251, 255], 'left', false);
-    drawOutlinedText(cv, f, hasWeather ? String(w.text) : '--', 365, 47, 115, 28, [212, 222, 234, 255], 'left', false);
+    drawOutlinedText(cv, f, date, 0, 49, 480, 30, [242, 246, 251, 255], 'center', false);
     return cv.data;
 }
 let fontForTop = null;
@@ -1248,18 +1119,14 @@ function dumpFrames(args, font) {
     if (media.state && typeof media.state === 'object') media = media.state;
     let cover = null;
     try { cover = decodeCover(fs.readFileSync(args.cover)); } catch (e) {}
-    const weather = readJson(args.weather) || {};
     const vehicle = readJson(args.vehicle) || {};
-    const lrc = readJson(args.lyrics);
-    const lyrics = media && Array.isArray(media.lyrics) ? media.lyrics : [];
-    const nextLine = nextLyricFrom(lrc, lyrics.length ? lyrics[lyrics.length - 1] : '', Number(media.positionMs) || 0);
-    const base = renderMediaBase(media, cover, font, null, nextLine);
+    const base = renderMediaBase(media, cover, font, null);
     writeRaw(path.join(dir, 'media-base.rgba'), base);
     writeRaw(path.join(dir, 'eq.rgba'), renderEq(1.2));
     writeRaw(path.join(dir, 'knob.rgba'), renderKnob(1.2, media.durationMs > 0 ? clamp((media.positionMs || 0) / media.durationMs, 0, 1) : 0,
         media.positionMs || 0, media.durationMs || 0, font));
     fontForTop = font;
-    writeRaw(path.join(dir, 'top.rgba'), renderTopCard(weather, new Date(), font));
+    writeRaw(path.join(dir, 'top.rgba'), renderTopCard(new Date(), font));
     writeRaw(path.join(dir, 'bc1.rgba'), renderBC1(vehicle, font));
     writeRaw(path.join(dir, 'bc2.rgba'), renderBC2(vehicle, font));
     writeRaw(path.join(dir, 'bc3.rgba'), renderBC3(vehicle, font));
@@ -1275,10 +1142,8 @@ function main() {
     const state = {
         media: null, cover: null, coverSha: '', bgData: null, bgSha: '', mediaKey: '', mediaVisible: false,
         positionFrac: 0, positionMs: 0, durationMs: 0,
-        weather: null, weatherKey: '', dateKey: '',
+        dateKey: '',
         vehicle: null, vehicleKey: '', bcPage: 1, bcClicks: 0, bcInit: false, bcVisualKey: '',
-        lastWeatherFetch: 0,
-        lrc: null, lrcKey: '', lrcTrackKey: '', nextLyric: '',
     };
     let layer = { base: 0, eq: 0, knob: 0, top: 0, bc: 0 };
     let crReady = false;
@@ -1308,7 +1173,7 @@ function main() {
             state.bgData = renderBackground(state.cover).data;
             state.bgSha = sha;
         }
-        return renderMediaBase(media, state.cover, font, state.bgData, state.nextLyric);
+        return renderMediaBase(media, state.cover, font, state.bgData);
     }
 
     function sendAll() {
@@ -1325,7 +1190,7 @@ function main() {
             [layer.base, layer.eq, layer.knob].forEach(function (r) { setVisible(r, false); });
         }
         if (layer.top) {
-            sendLayer(layer.top, renderTopCard(state.weather, new Date(), font));
+            sendLayer(layer.top, renderTopCard(new Date(), font));
             setVisible(layer.top, true);
         }
         if (layer.bc) {
@@ -1348,126 +1213,9 @@ function main() {
     });
     cr.connect();
 
-    function weatherRetrySoon() {
-        // Try again in a minute instead of waiting 30 min; the first fetch at
-        // boot often runs before the phone hotspot/uplink is online.
-        state.lastWeatherFetch = Date.now() - WEATHER_INTERVAL_MS + WEATHER_RETRY_MS;
-    }
-
-    function fetchWeather(force) {
-        if (args.noWeatherFetch) return;
-        const now = Date.now();
-        if (!force && now - state.lastWeatherFetch < WEATHER_INTERVAL_MS) return;
-        state.lastWeatherFetch = now;
-        try {
-            const py = fs.existsSync(args.python) ? args.python : 'python3';
-            const opts = { timeout: 20000, maxBuffer: 64 * 1024 };
-            // mgu-uplink only routes allowed UIDs (the component declares 61010).
-            // Fetch under 61010, return the snapshot on stdout, and let this root
-            // service write /run/carwith/weather.json atomically.
-            if (process.platform !== 'win32' && typeof process.getuid === 'function' && process.getuid() === 0) {
-                opts.uid = 61010;
-            }
-            const child = cp.execFile(py, [path.join(__dirname, 'weather_fetch.py'), '--config', args.weatherConfig, '--stdout'],
-                opts, function (err, stdout, stderr) {
-                    if (err) {
-                        const detail = stderr ? ' ' + String(stderr).trim().slice(0, 200) : '';
-                        log('weather fetch failed: ' + (err.message || err) + detail);
-                        weatherRetrySoon();
-                        return;
-                    }
-                    let snapshot;
-                    try { snapshot = JSON.parse(String(stdout || '').trim()); } catch (e) {
-                        log('weather parse failed: ' + (e && e.message || e));
-                        weatherRetrySoon();
-                        return;
-                    }
-                    if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
-                        log('weather parse failed: invalid snapshot');
-                        weatherRetrySoon();
-                        return;
-                    }
-                    const tmp = args.weather + '.' + process.pid + '.tmp';
-                    try {
-                        mkdirp(path.dirname(args.weather));
-                        fs.writeFileSync(tmp, JSON.stringify(snapshot) + '\n');
-                        fs.renameSync(tmp, args.weather);
-                    } catch (e) {
-                        log('weather write failed: ' + (e && e.message || e));
-                        try { fs.unlinkSync(tmp); } catch (_) {}
-                        weatherRetrySoon();
-                    }
-                });
-            if (child && child.on) child.on('error', function (err) { log('weather exec failed: ' + err.message); weatherRetrySoon(); });
-        } catch (e) { log('weather spawn failed: ' + e.message); weatherRetrySoon(); }
-    }
-
-    function fetchLyrics(media) {
-        const title = String(media && media.title || '').trim();
-        const artist = String(media && media.artist || '').trim();
-        try {
-            const py = fs.existsSync(args.python) ? args.python : 'python3';
-            const opts = { timeout: 15000, maxBuffer: 512 * 1024 };
-            if (process.platform !== 'win32' && typeof process.getuid === 'function' && process.getuid() === 0) {
-                opts.uid = 61010;
-            }
-            const child = cp.execFile(py, [
-                path.join(__dirname, 'lyrics_fetch.py'),
-                '--title', title.slice(0, 128), '--artist', artist.slice(0, 128),
-                '--duration-ms', String(Math.round(Number(media && media.durationMs) || 0)), '--stdout',
-            ], opts, function (err, stdout, stderr) {
-                if (err) {
-                    const detail = stderr ? ' ' + String(stderr).trim().slice(0, 160) : '';
-                    log('lyrics fetch failed: ' + (err.message || err) + detail);
-                    return;
-                }
-                let snapshot;
-                try { snapshot = JSON.parse(String(stdout || '').trim()); } catch (e) {
-                    log('lyrics parse failed: ' + (e && e.message || e));
-                    return;
-                }
-                if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return;
-                if (snapshot.error) log('lyrics lookup: ' + String(snapshot.error).slice(0, 120));
-                else log('lyrics loaded: ' + (Array.isArray(snapshot.lines) ? snapshot.lines.length : 0) + ' lines');
-                const tmp = args.lyrics + '.' + process.pid + '.tmp';
-                try {
-                    mkdirp(path.dirname(args.lyrics));
-                    fs.writeFileSync(tmp, JSON.stringify(snapshot) + '\n');
-                    fs.renameSync(tmp, args.lyrics);
-                } catch (e) {
-                    log('lyrics write failed: ' + (e && e.message || e));
-                    try { fs.unlinkSync(tmp); } catch (_) {}
-                }
-            });
-            if (child && child.on) child.on('error', function (err) { log('lyrics exec failed: ' + err.message); });
-        } catch (e) { log('lyrics spawn failed: ' + e.message); }
-    }
-
-    function maybeFetchLyrics(media) {
-        if (args.noLyricsFetch) return;
-        const title = String(media && media.title || '').trim();
-        const artist = String(media && media.artist || '').trim();
-        if (!title) return;
-        const trackKey = title + '\n' + artist;
-        if (trackKey === state.lrcTrackKey) return;
-        state.lrcTrackKey = trackKey;
-        state.lrc = null;
-        state.lrcKey = '';
-        state.nextLyric = '';
-        try { if (fs.existsSync(args.lyrics)) fs.unlinkSync(args.lyrics); } catch (_) {}
-        fetchLyrics(media);
-    }
-
     function refreshMedia(force) {
         const key = fileKey(args.media);
-        const lrcKey = fileKey(args.lyrics);
-        let lrcChanged = false;
-        if (lrcKey !== state.lrcKey) {
-            state.lrcKey = lrcKey;
-            state.lrc = lrcKey ? readJson(args.lyrics) : null;
-            lrcChanged = true;
-        }
-        if (!force && key === state.mediaKey && !lrcChanged) return;
+        if (!force && key === state.mediaKey) return;
         state.mediaKey = key;
         let media = readJson(args.media);
         if (media && media.state && typeof media.state === 'object') media = media.state;
@@ -1491,8 +1239,6 @@ function main() {
         state.durationMs = Number(media && media.durationMs) || 0;
         state.positionFrac = state.durationMs > 0 ? clamp(state.positionMs / state.durationMs, 0, 1) : 0;
         if (!active) {
-            state.nextLyric = '';
-            state.lrcTrackKey = '';
             if (wasVisible) {
                 [layer.base, layer.eq, layer.knob].forEach(function (r) { setVisible(r, false); });
                 log('media hidden');
@@ -1500,16 +1246,11 @@ function main() {
             state.mediaKey = key;
             return;
         }
-        maybeFetchLyrics(media);
-        const currentLyric = lyrics.length ? String(lyrics[lyrics.length - 1] || '') : '';
-        const next = nextLyricFrom(state.lrc, currentLyric, state.positionMs);
-        state.nextLyric = next;
         // Progress/time updates are drawn only in the small renderKnob overlay;
-        // the expensive 1088x480 base frame changes only with track/cover/lyrics
-        // or when the upcoming lyric line changes.
+        // the expensive 1088x480 base frame changes only with track/cover/lyrics.
         const visualKey = [
             media && media.active ? 1 : 0, media && media.title || '', media && media.artist || '', media && media.album || '',
-            lyrics.join('\n'), 'next:' + next, sha,
+            lyrics.join('\n'), sha,
         ].join('|');
         if (force || visualKey !== state.mediaVisualKey) {
             state.mediaVisualKey = visualKey;
@@ -1529,14 +1270,11 @@ function main() {
     }
 
     function refreshTop(force) {
-        const key = fileKey(args.weather);
         const date = dateLabel(new Date());
-        if (!force && key === state.weatherKey && date === state.dateKey) return;
-        state.weatherKey = key;
+        if (!force && date === state.dateKey) return;
         state.dateKey = date;
-        state.weather = readJson(args.weather) || {};
         if (crReady && layer.top) {
-            sendLayer(layer.top, renderTopCard(state.weather, new Date(), font));
+            sendLayer(layer.top, renderTopCard(new Date(), font));
             setVisible(layer.top, true);
         }
     }
@@ -1579,7 +1317,6 @@ function main() {
         }
     }
 
-    fetchWeather(true);
     refreshMedia(true);
     refreshTop(true);
     refreshBC(true);
@@ -1588,7 +1325,6 @@ function main() {
         try { refreshMedia(false); } catch (e) { log('media refresh: ' + (e && e.message || e)); }
         try { refreshTop(false); } catch (e) { log('top refresh: ' + (e && e.message || e)); }
         try { refreshBC(false); } catch (e) { log('bc refresh: ' + (e && e.message || e)); }
-        try { fetchWeather(false); } catch (e) { log('weather: ' + (e && e.message || e)); }
     }, 250);
 
     const anim = setInterval(function () {
@@ -1627,7 +1363,6 @@ module.exports = {
     renderBC1: renderBC1,
     renderBC2: renderBC2,
     renderBC3: renderBC3,
-    nextLyricFrom: nextLyricFrom,
     decodeCover: decodeCover,
     fitText: fitText,
     textWidth: textWidth,
