@@ -543,6 +543,20 @@ function drawPlainText(cv, font, text, x, baseline, maxWidth, size, color, align
     return cv.drawText(font, text, x, textTop(baseline, size), maxWidth, size, color, align, bold);
 }
 
+function drawEllipseArc(cv, cx, cy, rx, ry, a0, a1, width, color) {
+    const steps = 36;
+    let px = cx + Math.cos(a0) * rx;
+    let py = cy + Math.sin(a0) * ry;
+    for (let i = 1; i <= steps; i++) {
+        const a = a0 + (a1 - a0) * (i / steps);
+        const nx = cx + Math.cos(a) * rx;
+        const ny = cy + Math.sin(a) * ry;
+        cv.drawLine(px, py, nx, ny, width, color);
+        px = nx;
+        py = ny;
+    }
+}
+
 function drawGradientBar(cv, x, y, w, h, radius, colorFn) {
     // horizontal gradient in small segments, respecting rounded ends by clipping via rounded rect per segment
     const seg = 4;
@@ -657,10 +671,15 @@ function renderMediaBase(media, cover, font, background) {
     } else {
         renderBackground(cover).data.copy(cv.data);
     }
-    // cover shadow / frame / art
-    cv.fillRoundRect(310, 76, 196, 196, 28, [0, 0, 0, 120]);
-    cv.fillRoundRect(312, 78, 192, 192, 24, [255, 255, 255, 20]);
-    cv.strokeRoundRect(312, 78, 192, 192, 24, 1.5, [255, 255, 255, 56]);
+    // Option C cover frame: restrained glass hairline (minimal, no frosted
+    // bezel). Layered soft shadow + thin dark glass plate + 1px bright rim and
+    // a top-left specular arc; keeps the cover artwork as the focus.
+    cv.fillRoundRect(307, 77, 202, 202, 30, [0, 0, 0, 24]);
+    cv.fillRoundRect(308, 77, 200, 201, 29, [0, 0, 0, 40]);
+    cv.fillRoundRect(309, 78, 198, 199, 28, [0, 0, 0, 60]);
+    cv.fillRoundRect(310, 79, 196, 196, 27, [0, 0, 0, 82]);
+    cv.fillRoundRect(310, 76, 196, 196, 26, [8, 12, 20, 150]);
+    cv.strokeRoundRect(310, 76, 196, 196, 26, 1, [255, 255, 255, 30]);
     if (cover) {
         const thumb = squareCrop(cover, 184);
         cv.drawRgba(thumb, 184, 184, 316, 82, 184, 184, 20);
@@ -668,6 +687,10 @@ function renderMediaBase(media, cover, font, background) {
         // No music-note glyph placeholder; keep a plain dark rounded tile.
         cv.fillRoundRect(316, 82, 184, 184, 20, [20, 32, 48, 255]);
     }
+    cv.strokeRoundRect(315, 81, 186, 186, 21, 1.5, [0, 0, 0, 135]);
+    cv.strokeRoundRect(316, 82, 184, 184, 20, 1, [255, 255, 255, 112]);
+    drawEllipseArc(cv, 408, 174, 92, 92, 203 * Math.PI / 180, 297 * Math.PI / 180,
+        1.1, [255, 255, 255, 200]);
     // title / artist / album
     const title = String(media.title || media.artist || '');
     drawOutlinedText(cv, font, title, 524, 128, 290, 42, [255, 255, 255, 255], 'left', true);
@@ -694,10 +717,11 @@ function renderMediaBase(media, cover, font, background) {
         drawOutlinedText(cv, font, '\u6682\u65e0\u6b4c\u8bcd', 316, 368, 500, 26, [140, 156, 174, 220], 'left', false);
     }
 
-    // Progress track is dark; the bright fill, time labels and knob live in the
-    // small renderKnob overlay so progress updates never re-render this frame.
-    cv.fillRoundRect(316, 436, 494, 6, 3, [0, 0, 0, 170]);
-    cv.strokeRoundRect(316, 436, 494, 6, 3, 1, [255, 255, 255, 36]);
+    // Option C progress track: 4px ultra-thin dark glass capsule. The pure
+    // white fill and time labels live in the small renderKnob overlay so
+    // progress updates never re-render this frame.
+    cv.fillRoundRect(316, 436, 494, 4, 2, [4, 8, 14, 140]);
+    cv.strokeRoundRect(316, 436, 494, 4, 2, 0.7, [255, 255, 255, 30]);
     return cv.data;
 }
 
@@ -718,27 +742,23 @@ function renderEq(phase) {
 }
 
 function renderKnob(phase, frac, positionMs, durationMs, font) {
+    // Option C: 4px track, pure white fill, no thumb/pulse; understated time
+    // labels. Kept in the small overlay so progress updates stay cheap.
     const cv = new Canvas(502, 44);
     const f = clamp(frac, 0, 1);
-    // Bright progress fill above the dark track drawn in the base layer.
     if (f > 0.0005) {
         const fillW = Math.max(4, 494 * f);
-        drawGradientBar(cv, 4, 18, fillW, 6, 3, function (t) {
-            return mixRgb([69, 214, 255], [166, 236, 255], t);
+        drawGradientBar(cv, 4, 18, fillW, 4, 2, function (t) {
+            const c = mixRgb([250, 252, 255], [220, 234, 250], t);
+            return [c[0], c[1], c[2], 236];
         });
     }
     if (font) {
         const position = Number(positionMs) || 0;
         const duration = Number(durationMs) || 0;
-        drawPlainText(cv, font, fmtTime(position), 4, 40, 120, 14, [159, 178, 200, 255], 'left', false);
-        drawPlainText(cv, font, '-' + fmtTime(Math.max(0, duration - position)), 378, 40, 120, 14, [159, 178, 200, 255], 'right', false);
+        drawPlainText(cv, font, fmtTime(position), 4, 33, 120, 12, [212, 222, 236, 205], 'left', false);
+        drawPlainText(cv, font, '-' + fmtTime(Math.max(0, duration - position)), 378, 33, 120, 12, [150, 164, 184, 190], 'right', false);
     }
-    const cx = 4 + 494 * f;
-    const cy = 21;
-    const p = 0.5 + 0.5 * Math.sin(phase * 3.2);
-    cv.fillCircle(cx, cy, 10 + p * 2, [69, 214, 255, Math.round(45 + 30 * p)]);
-    cv.fillCircle(cx, cy, 5.5, [255, 255, 255, 255]);
-    cv.strokeCircle(cx, cy, 5.5, 2.5, [69, 214, 255, 255]);
     return cv.data;
 }
 
@@ -764,16 +784,18 @@ function renderTopCard(now, font, altitudeM) {
     const date = dateLabel(now);
     const alt = altitudeLabel(altitudeM);
     const sep = '  \u00b7  ';
-    const dateSize = 30, sepSize = 22, altSize = 24;
-    const wDate = textWidth(f, date, dateSize);
-    const wSep = textWidth(f, sep, sepSize);
-    const wAlt = textWidth(f, alt, altSize);
+    // Altitude uses the same font, size and color as the date; only the
+    // separator dot is slightly dimmed.
+    const size = 30;
+    const wDate = textWidth(f, date, size);
+    const wSep = textWidth(f, sep, size);
+    const wAlt = textWidth(f, alt, size);
     let x = Math.max(10, Math.round((480 - (wDate + wSep + wAlt)) / 2));
-    drawOutlinedText(cv, f, date, x, 49, Math.ceil(wDate) + 4, dateSize, [242, 246, 251, 255], 'left', false);
+    drawOutlinedText(cv, f, date, x, 49, Math.ceil(wDate) + 4, size, [242, 246, 251, 255], 'left', false);
     x += wDate;
-    drawOutlinedText(cv, f, sep, x, 51, Math.ceil(wSep) + 4, sepSize, [134, 156, 184, 225], 'left', false);
+    drawOutlinedText(cv, f, sep, x, 49, Math.ceil(wSep) + 4, size, [134, 156, 184, 225], 'left', false);
     x += wSep;
-    drawOutlinedText(cv, f, alt, x, 50, Math.ceil(wAlt) + 4, altSize, [212, 222, 234, 245], 'left', false);
+    drawOutlinedText(cv, f, alt, x, 49, Math.ceil(wAlt) + 4, size, [242, 246, 251, 255], 'left', false);
     return cv.data;
 }
 let fontForTop = null;

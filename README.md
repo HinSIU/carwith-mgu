@@ -2,10 +2,10 @@
 
 独立实现的 BMW MGU / iDrive 7 CarWith 无线接收、仪表盘重绘与手机调试项目。项目采用 **GPL-3.0-only**，不修改原 `mgu-carlife-plus` 源码树，不修改原厂固件或原厂二进制文件。
 
-- 当前最新版本：**v0.9.2**
-- Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.9.2>
+- 当前最新版本：**v0.9.3**
+- Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.9.3>
 - MGU Store 目录：<https://github.com/HinSIU/carwith-mgu/releases/tag/catalog>
-- 离线 U 盘包：`dist/carwith-mgu-usb-0.9.2.zip`（4,075,795 字节，SHA256 `71c1379d412760efcb32b652e1cbb696fd6b1669baf25fa6e0df6896637f03ee`）
+- 离线 U 盘包：`dist/carwith-mgu-usb-0.9.3.zip`（大小与 SHA256 见 Release 说明）
 
 ---
 
@@ -60,7 +60,7 @@ CarWith Receiver（root 工具组件，systemd 常驻服务）
 
 1. **手机热点无线连接 CarWith**：默认 `phone_hotspot` 模式，自动发现并连接手机 CarLife 服务；支持手动连接/取消/断开并暂停自动连接。
 2. **中控投屏与音频**：显示桥接适配层在原厂中控 CarLife 界面显示 CarWith 画面；自动切换蓝牙媒体源（`v0.9.2` 在 HMI 菜单首次读取超时后周期重试，无需手动切换）；手机断连或视频流停止 12 秒后看门狗自动清理会话。
-3. **仪表盘中央媒体与顶部日期/海拔**：封面模糊背景、封面/标题/歌手/专辑、单行歌词（仅显示 CarLife 最新推送的一句，高亮 + 下划线，不联网）、底部进度条、均衡条；顶部显示日期并在其后显示 `海拔 xx m`（来自 xView/GPS 高度数据）。
+3. **仪表盘中央媒体与顶部日期/海拔**：封面模糊背景、封面/标题/歌手/专辑、单行歌词（仅显示 CarLife 最新推送的一句，高亮 + 下划线，不联网）、极简玻璃风格底部进度条（`v0.9.3` 方案 C：4px 纯白填充无圆点）、均衡条；顶部显示日期并在其后以相同字体/字号/颜色显示 `海拔 xx m`（来自 xView/GPS 高度数据），指南针图标设计待确认。
 4. **右侧多功能 BC 三页卡片**：`BC1 车辆状态`、`BC2 油耗里程`、`BC3 性能数据`（G-force 仪表、Max G、功率、扭矩、涡轮压力）；方向盘左侧 BC 按键短按三页循环，不自动切页。
 5. **单位跟随车机设置**：温度、压力、里程、油耗、功率、扭矩全部按车机单位设置换算显示。
 6. **MGU 应用界面**：四页中文 ID7 RHMI 界面（CarWith 连接 / Wi-Fi 设置 / 忘记已保存网络 / 手机调试），支持系统输入键盘、Wi-Fi 扫描/连接/忘记网络。
@@ -97,16 +97,24 @@ CarWith Receiver（root 工具组件，systemd 常驻服务）
 ![中央媒体展示独立图层（1088×480）](docs/idrive7-media-display.png)
 
 - 中央屏替换 `map` target（slot `0x100`，1088×480 @ 416,120）：封面放大模糊背景（`v0.8.3` 扩大为几乎铺满媒体区域并柔和羽化）、侧置封面、标题/歌手/专辑、单行歌词（`v0.9.1` 起只高亮显示 CarLife 最新推送的一句，不联网、不显示第二行）、底部进度条（深色底轨 + 明亮填充/圆点/时间小图层）、均衡条独立小图层；`v0.9.1` 已移除封面右侧两个静态音乐符号，`v0.9.2` 移除无封面占位音符；媒体不活跃时隐藏并释放原厂中央区域。
-- 顶部日期/海拔（`panel` target，`480×78 @ 720,22`）：无底图/无边框/无竖线，居中单行显示 `12月28日 周一 · 海拔 45 m`（缺失显示 `海拔 --`）；`v0.9.1` 起删除天气显示与联网抓取，`v0.9.2` 起在日期后增加海拔数据（`GPSData.GPSPositionExtendedCAN.statusHeightGPSCAN`，导航 `Positioning.currentLocation.height` 后备）。
-- 中央媒体进度条/封面边框 Apple 风格极简玻璃设计图（待确认后实现）：[docs/media-apple-glass-design.png](docs/media-apple-glass-design.png)。
+- 顶部日期/海拔（`panel` target，`480×78 @ 720,22`）：无底图/无边框/无竖线，居中单行显示 `12月28日 周一 · 海拔 45 m`（缺失显示 `海拔 --`）；`v0.9.1` 起删除天气显示与联网抓取，`v0.9.2` 起在日期后增加海拔数据（`GPSData.GPSPositionExtendedCAN.statusHeightGPSCAN`，导航 `Positioning.currentLocation.height` 后备）；`v0.9.3` 起海拔与日期使用相同字体、30px 字号与白色。
+- 顶部指南针指示图标设计方案（待确认，未实现）：[docs/compass-icon-design.png](docs/compass-icon-design.png)。
 - 布局源自 `v0.6.0` 设计确认稿；设计说明见 [docs/idrive7-cluster-design.md](docs/idrive7-cluster-design.md)，历史 SVG 源文件见 `docs/idrive7-*.svg`（旧两页 BC 已由 v0.9.0 三页设计替代）。
 
-### 2.3 中央媒体 Apple 风格极简玻璃质感方案（v0.9.2 展示图，待确认）
+### 2.3 中央媒体 Apple 风格极简玻璃质感方案（方案 C 已实现）
 
 ![中央媒体 Apple 风格极简玻璃质感方案](docs/media-apple-glass-design.png)
 
-- 基于实车媒体画面（「面具 · 许廷铿」）给出对照：当前亮青渐变+脉冲光环圆点；**方案 A · 极简玻璃（推荐）**（窄玻璃描边 + 左上高光弧 + 柔和投影；6px 深色玻璃胶囊 + 冰白→浅蓝渐变 + 小毛玻璃圆点）；**方案 B · 通透玻璃板**（8px 半透明磨砂玻璃底板 + 双层投影；10px 玻璃轨道）；**方案 C · 克制无圆点**（1px 极细玻璃边；4px 超细进度条、纯白填充、无圆点）。
-- 设计图同时预览顶部日期 + 海拔样式（已实现）。`cluster_media.js` 的进度条与封面绘制暂未改动，确认方案 A / B / C（或组合调整）后再实现。详见 [docs/v0.9.2-fixes.md](docs/v0.9.2-fixes.md)。
+- v0.9.2 设计图对比了：当前亮青渐变+脉冲光环圆点；方案 A · 极简玻璃；方案 B · 通透玻璃板；**方案 C · 克制无圆点**（1px 极细玻璃边 + 左上高光弧；4px 超细进度条、纯白填充、无圆点）。
+- **v0.9.3 已按方案 C 实现**：封面深色半透明底座 + 多层柔和投影 + 1px 白色细玻璃边 + 内侧深色缝线 + 左上椭圆高光弧；进度条 4px 深色玻璃胶囊底轨 + 纯白→浅冰灰蓝渐变 + 无圆点/无脉冲光环；时间标签 12px 弱化浅灰并上移贴近进度条。详见 [docs/v0.9.3-fixes.md](docs/v0.9.3-fixes.md)、[docs/v0.9.2-fixes.md](docs/v0.9.2-fixes.md)。
+
+### 2.4 顶部指南针指示图标方案（v0.9.3 展示图，待确认）
+
+![顶部指南针指示图标设计方案](docs/compass-icon-design.png)
+
+- 在日期 + 海拔后追加 26×26 px 简约指南针图标，整体居中、间距 10px，白色系无彩色无动画（默认北向向上，可选后续接入 GPS 航向旋转）。
+- **方案 A · 极简圆环指针（推荐）**：70% 白细线圆环 + 双色北向指针 + 中心镂空点；**方案 B · 极简菱形指针**：无外环仅双色菱形；**方案 C · 毛玻璃圆形指南针**：半透明玻璃圆盘 + 细白描边 + 左上高光 + 双色指针。
+- 图标代码尚未实现，确认方案后再接入 `renderTopCard`。详见 [docs/v0.9.3-fixes.md](docs/v0.9.3-fixes.md)。
 
 > HUD 展示尚未出设计稿：后续主要展示导航相关数据，具体展示内容、布局与视觉样式待确认后补充。
 
@@ -131,10 +139,11 @@ CarWith Receiver（root 工具组件，systemd 常驻服务）
 - **天气显示已删除**：`v0.9.1` 起顶部不再显示天气，不再联网抓取天气，也不再依赖手机热点访问 Open-Meteo；`v0.9.2` 起日期后改为显示海拔。
 - **自动蓝牙音频切换仍需实车复测**：`v0.9.2` 针对 `get:menu()` 1400 ms 超时增加了超时时间与 45 秒窗口内每 1800 ms 周期重试；若自动切换仍无声，请提供新调试包查看 `carwith-mediasource` 日志（是否仍超时、菜单名称是否与手机蓝牙名称不一致或缺少 focus 报告）。
 - **海拔依赖 GPS/xView 高度信号**：优先 `GPSData.GPSPositionExtendedCAN.statusHeightGPSCAN`（`raw - 32768` 米），后备 `Positioning.currentLocation.height`；若车辆未广播有效高度或字段不可用则显示 `海拔 --`。当前固定以米显示，不随英制单位换算。
+- **顶部指南针图标尚未实现**：v0.9.3 仅先提供 `docs/compass-icon-design.png` 方案供确认；确认方案 A/B/C 后再接入顶部日期+海拔之后。
 - **调试 API 默认自动开启且只读但不带 Token**：随 `carwith-ui.service` 启动并在手机热点上线后自动监听（默认端口 `8787`，可在应用内修改 `1024–65535`）；同一热点内的设备可直接访问状态/日志/调试数据包。只想在需要时开启时，请在应用“手机调试”页关闭，或在服务启动参数添加 `--no-auto-debug`；调试接口会临时修改 `inet mgu_uplink input` 与主机 `ip filter input` 的 nftables 规则，关闭/断网/停止服务时清理。
 - **Receiver 与 Bridge 不能合并为单一 OAP 应用**：受 MGU 权限模型限制（OAP 应用不能安装 root systemd 服务、写 `/etc/systemd` drop-in、使用 raw socket/nftables），必须保留两个组件；由 Store 依赖自动安装，用户只需点击 Bridge。
 - **依赖与安装环境限制**：需要 MGU Store / `mgu-deploy >= 0.8.2`、`mgu-python >= 1.0.2`、`mgu-uplink >= 0.7.34`、`cluster-render 0.11.4`；在线安装需要访问 GitHub Release，国内网络可能超时/失败；离线安装需 U 盘被车机识别。
-- **实车验证基线有限**：仅以 G32 630GT / MGU P18 固件和小米 CarWith `4.0.25-20261125` / CarLife+ `8.8.5` 为基线；其他手机型号、CarWith/CarLife 版本、iDrive 7 车型或 iDrive 8 车机未验证；`v0.9.2` 的自动蓝牙音频重试与海拔显示，以及 `v0.9.1` 的应用界面/蓄电池/变速箱温度修复仍待实车复测（[docs/v0.9.2-fixes.md](docs/v0.9.2-fixes.md)、[docs/v0.9.1-fixes.md](docs/v0.9.1-fixes.md)、[docs/v0.8.3-fixes.md](docs/v0.8.3-fixes.md)、[docs/v0.9.0-bc3cards.md](docs/v0.9.0-bc3cards.md)）。
+- **实车验证基线有限**：仅以 G32 630GT / MGU P18 固件和小米 CarWith `4.0.25-20261125` / CarLife+ `8.8.5` 为基线；其他手机型号、CarWith/CarLife 版本、iDrive 7 车型或 iDrive 8 车机未验证；`v0.9.3` 的方案 C 媒体视觉、`v0.9.2` 的自动蓝牙音频重试与海拔显示，以及 `v0.9.1` 的应用界面/蓄电池/变速箱温度修复仍待实车复测（[docs/v0.9.3-fixes.md](docs/v0.9.3-fixes.md)、[docs/v0.9.2-fixes.md](docs/v0.9.2-fixes.md)、[docs/v0.9.1-fixes.md](docs/v0.9.1-fixes.md)、[docs/v0.8.3-fixes.md](docs/v0.8.3-fixes.md)、[docs/v0.9.0-bc3cards.md](docs/v0.9.0-bc3cards.md)）。
 - **性能与稳定性依赖车机运行环境**：已做底图缓存、小图层更新、静态 BC 卡片、移除封面光环等优化，但车机负载、其他 OAP 应用、存储/内存和网络状况都会影响流畅度；数据缺失/延迟时可能显示 `--` 或保留上一状态。
 - **诊断包包含敏感信息**：调试数据包/自动诊断包包含导航路名、媒体信息、封面、车辆数据、网络状态和最近日志；分享前请自行检查并脱敏。
 
@@ -156,13 +165,15 @@ CarWith Receiver（root 工具组件，systemd 常驻服务）
 
 ## 5. 版本与文档入口
 
-当前最新版本：**v0.9.2**
+当前最新版本：**v0.9.3**
 
 | 文档 | 内容 |
 |---|---|
 | [CHANGELOG.md](CHANGELOG.md) | 版本变更记录（每次发布同步更新） |
+| [docs/v0.9.3-fixes.md](docs/v0.9.3-fixes.md) | v0.9.3 中央媒体方案 C 实现、顶部海拔与日期同字体、顶部指南针图标设计方案 |
+| [docs/compass-icon-design.png](docs/compass-icon-design.png) | v0.9.3 顶部指南针指示图标设计方案展示图（待确认） |
+| [docs/media-apple-glass-design.png](docs/media-apple-glass-design.png) | v0.9.2 中央媒体进度条/封面边框 Apple 风格极简玻璃方案展示图（方案 C 已实现） |
 | [docs/v0.9.2-fixes.md](docs/v0.9.2-fixes.md) | v0.9.2 自动蓝牙音频重试、顶部日期后海拔显示（xView/GPS 高度）、中央媒体 Apple 风格极简玻璃设计说明 |
-| [docs/media-apple-glass-design.png](docs/media-apple-glass-design.png) | v0.9.2 中央媒体进度条/封面边框 Apple 风格极简玻璃方案展示图（待确认） |
 | [docs/v0.9.1-fixes.md](docs/v0.9.1-fixes.md) | v0.9.1 实车调试包修复：应用 XML 类型/应用日志、TASU 电压/变速箱油温、单位字段、删除天气/在线歌词、单行歌词、去掉音符、封面边框设计 |
 | [docs/cover-frame-design.png](docs/cover-frame-design.png) | v0.9.1 封面边框高级感优化方案展示图（旧稿，已被 v0.9.2 设计替代） |
 | [docs/v0.9.0-bc3cards.md](docs/v0.9.0-bc3cards.md) | v0.9.0 多功能 BC 三页设计、数据来源、单位换算与验证要点 |
@@ -224,7 +235,7 @@ nft list table inet mgu_uplink | grep 65534 || echo "65534 cleaned"
 
 适用于车机无网络或希望离线安装/更新：
 
-1. 在电脑上获取/解压带版本号的离线包（当前 `dist/carwith-mgu-usb-0.9.2.zip`），使 U 盘根目录包含：
+1. 在电脑上获取/解压带版本号的离线包（当前 `dist/carwith-mgu-usb-0.9.3.zip`），使 U 盘根目录包含：
    ```text
    <U盘>/mgu-repo/carwith-mgu/
    <U盘>/mgu-repo/idrive-apps/   # cluster-render 依赖
@@ -308,10 +319,9 @@ http://<车机热点IP>:8787/
 
 **中央屏（`map` target，1088×480 @ 416,120）**
 
-- 音乐播放时显示媒体展示：封面模糊背景、侧置封面、歌名/歌手/专辑、单行歌词（仅高亮显示 CarLife 最新推送的一句 + 下划线，不联网；无歌词时“暂无歌词”）、底部进度条（深色底轨 + 明亮填充/圆点/时间）、均衡条小图层；已移除两个静态音乐符号及无封面占位音符；
+- 音乐播放时显示媒体展示：封面模糊背景、侧置封面、歌名/歌手/专辑、单行歌词（仅高亮显示 CarLife 最新推送的一句 + 下划线，不联网；无歌词时“暂无歌词”）、底部进度条（v0.9.3 方案 C：4px 细玻璃胶囊底轨 + 纯白渐变填充 + 弱化时间标签，无圆点无脉冲）、均衡条小图层；封面为 1px 极细玻璃边 + 左上高光弧 + 柔和投影；已移除两个静态音乐符号及无封面占位音符；
 - 媒体不活跃时隐藏并释放中央区域，恢复原厂中央地图；
-- 顶部日期/海拔（`panel` target，480×78 @ 720,22）：居中单行显示 `12月28日 周一 · 海拔 45 m`，不显示天气、不联网；无海拔数据显示 `海拔 --`；
-- 进度条与封面边框 Apple 风格极简玻璃设计（待确认后实现）：见 [docs/media-apple-glass-design.png](docs/media-apple-glass-design.png)。
+- 顶部日期/海拔（`panel` target，480×78 @ 720,22）：居中单行显示 `12月28日 周一 · 海拔 45 m`，日期与海拔同字体/30px/白色；不显示天气、不联网；无海拔数据显示 `海拔 --`；指南针图标待确认方案后追加。
 
 **右侧 BC 三页（`panel` target，392×338 @ 1268,186）**
 
@@ -397,22 +407,22 @@ carwith-mgu/
 python tools/run-checks.py
 ```
 
-执行 Python compileall、Python unittest（78 个测试，含 UI 服务、调试 API/Web/数据包、双链 nft、应用 XML 组件类型、应用日志收集等）、Node 测试（8 个：自动蓝牙媒体源选择/超时重试、仪表盘单行歌词/日期海拔卡片、cluster 服务三页切换与顶部海拔刷新、车辆数据桥/TASU 注入/GPS 高度解码、P18 单位字符串解码换算、应用 UI 模型/运行时）、JSON 校验和 JS 语法检查。
+执行 Python compileall、Python unittest（78 个测试，含 UI 服务、调试 API/Web/数据包、双链 nft、应用 XML 组件类型、应用日志收集等）、Node 测试（8 个：自动蓝牙媒体源选择/超时重试、仪表盘单行歌词/日期海拔卡片/方案 C 无圆点进度条、cluster 服务三页切换与顶部海拔刷新、车辆数据桥/TASU 注入/GPS 高度解码、P18 单位字符串解码换算、应用 UI 模型/运行时）、JSON 校验和 JS 语法检查。
 
 ### 构建与发布
 
 ```sh
-python tools/build-release.py --out dist --tag v0.9.2 --repo HinSIU/carwith-mgu
+python tools/build-release.py --out dist --tag v0.9.3 --repo HinSIU/carwith-mgu
 ```
 
 产物：
 
 ```text
 dist/
-├── carwith-receiver@0.9.2.tgz
-├── carwith_projection@0.9.2.tgz
+├── carwith-receiver@0.9.3.tgz
+├── carwith_projection@0.9.3.tgz
 ├── catalog.json
-├── carwith-mgu-usb-0.9.2.zip        # 解压到 U盘根目录即可离线安装/更新
+├── carwith-mgu-usb-0.9.3.zip        # 解压到 U盘根目录即可离线安装/更新
 ├── usb/mgu-repo/carwith-mgu/        # 直接复制到 U盘根目录的 mgu-repo
 ├── usb/mgu-repo/idrive-apps/        # cluster-render@0.11.4.tgz
 └── receiver-fixture/
@@ -427,7 +437,7 @@ dist/
 完整路线、里程碑与验收原则见 [docs/project-plan.md](docs/project-plan.md)。
 
 - **主线 A：仪表盘展示**
-  - 中央屏：当前已实现媒体展示 + 单行歌词 + 顶部日期/海拔；继续实车验证 `panel 0x203` 兼容性、单行歌词/封面/字体/布局、海拔显示，以及媒体不活跃时可靠恢复原厂中央区域；进度条与封面边框按 `docs/media-apple-glass-design.png` 确认后的方案（A/B/C）实现。
+  - 中央屏：当前已实现媒体展示 + 单行歌词 + 顶部日期/海拔 + 方案 C 极简玻璃进度条/封面；继续实车验证 `panel 0x203` 兼容性、单行歌词/封面/字体/布局、海拔显示与方案 C 观感，以及媒体不活跃时可靠恢复原厂中央区域；顶部指南针图标按 `docs/compass-icon-design.png` 确认方案后实现。
   - BC 三页（v0.9.0）：实车验证 BC1/BC2/BC3 数据完整性、G-force/Max G、单位切换与布局对齐；根据实车结果修正字段/单位/降级策略；重点复测 v0.9.1 的 TASU 电压/变速箱油温与 P18 单位解码。
   - 音频：重点复测 v0.9.2 热点自动连接后的蓝牙音频自动切换（无需手动切换），并检查 `carwith-mediasource` 日志。
 - **主线 B：HUD 展示**

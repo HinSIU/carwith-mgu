@@ -61,13 +61,17 @@ assert.strictEqual(eq.length, 288 * 40 * 4);
 assert.ok(countAlpha(eq) > 100, 'equalizer overlay should contain bars');
 assert.ok(changedPixels(eq, media.renderEq(1.5)) > 100, 'equalizer should animate');
 
-// Progress overlay: bright fill, time labels and pulsing knob.
+// Option C progress overlay: 4px pure white fill, time labels, no thumb/pulse.
 const knob = media.renderKnob(1.2, 0.4, 96000, 240000, font);
 assert.strictEqual(knob.length, 502 * 44 * 4);
-assert.ok(changedPixels(knob, media.renderKnob(1.9, 0.4, 96000, 240000, font)) > 10, 'progress knob should pulse');
-assert.ok(changedPixels(knob, media.renderKnob(1.2, 0.6, 144000, 240000, font)) > 100, 'progress fill/knob/time should follow progress');
-const knobFill = knob[((18 + 3) * 502 + 40) * 4 + 3];
+assert.strictEqual(changedPixels(knob, media.renderKnob(1.9, 0.4, 96000, 240000, font)), 0, 'progress overlay is static (no pulsing thumb)');
+assert.ok(changedPixels(knob, media.renderKnob(1.2, 0.6, 144000, 240000, font)) > 100, 'progress fill/time should follow progress');
+assert.strictEqual(changedPixels(knob, media.renderKnob(1.2, 0.4, 96000, 240000, font)), 0, 'progress overlay is deterministic');
+const knobFill = knob[((18 + 2) * 502 + 40) * 4 + 3];
 assert.ok(knobFill > 200, 'progress fill should be bright/opaque');
+// The old cyan halo/pulsing thumb is gone: no pixel above the 4px fill bar.
+const aboveFillAlpha = knob[((18 - 3) * 502 + 40) * 4 + 3];
+assert.strictEqual(aboveFillAlpha, 0, 'no thumb halo above the thin progress bar');
 
 // Top card shows the date followed by altitude (weather display removed).
 const top = media.renderTopCard(new Date(2026, 11, 28), font);
