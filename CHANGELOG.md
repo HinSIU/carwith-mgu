@@ -9,7 +9,7 @@
 - **航向数据来源**：`vehicle_bridge.js` 新增 `decodeGpsHeading` 解析 `GPSData.GPSPositionExtendedCAN.statusHeadingGPSCAN`（`360 - raw × 1.40625` 取整，255 无效），后备 `Positioning.currentLocation.heading`；`vehicle.json` 新增 `headingDeg/headingSource/headingAt`；GPS 航向 10 秒内优先；顶部仅在日期/海拔/航向整数变化时重绘。
 - **取消图标方案**：v0.9.3 的 `docs/compass-icon-design.png` 图标方案被文字方案取代并移除，新增实际顶部效果预览 `docs/top-bar-compass.png` 与 [`docs/v0.9.4-fixes.md`](docs/v0.9.4-fixes.md)。
 - 测试：更新 `cluster-media.test.js`（`compassLabel` 边界、海拔/航向变化重绘）、`cluster-service.test.js`（航向变化刷新顶部图层且同值不重复重绘）、`vehicle-bridge.test.js`/`vehicle-service.test.js`（GPS 航向解码/后备/优先级/端到端输出）；`python tools/run-checks.py` 通过（78 Python + 8 Node）。
-- U盘离线包：`carwith-mgu-usb-0.9.4.zip`。
+- U盘离线包：`carwith-mgu-usb-0.9.4.zip`（4,077,005 字节，SHA256 `b75439fd507eb4431cc68e6019b9caaf3879167d2d0b80ca7d9d6c040a314a75`），已从 GitHub Release 下载校验并确认包含 `carwith-receiver@0.9.4.tgz`、`carwith_projection@0.9.4.tgz`、`cluster-render@0.11.4.tgz`。
 
 ## 0.9.3 · 中央媒体实现方案 C（极简玻璃无圆点）、顶部海拔与日期同字体、指南针图标设计
 
