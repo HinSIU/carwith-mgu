@@ -13,7 +13,7 @@
 - **中央媒体界面音乐符号**：删除封面右侧两个静态漂浮音符 `♪`/`♫`。
 - **封面边框高级感设计图（待确认后实现）**：新增 `docs/cover-frame-design.png`，基于实车封面给出四组对比：当前平涂描边、方案 A 磨砂玻璃细边、方案 B 金属倒角（石墨→银灰渐变）、方案 C 双层悬浮玻璃；图形边框暂未改代码，确认方案后再实现。
 - 测试：更新 `test_app_ui_build.py`（label 类型）、`test_receiver_build.py`（0.9.1、天气/歌词脚本已移除）、`test_ui_service.py`（调试汇总/数据包不再含天气）、`cluster-media.test.js`（单行歌词、无天气日期卡片、无音符）、`units.test.js`（P18 实际单位字符串）、`vehicle-bridge.test.js`（TASU 模块对象）；删除 `test_weather_fetch.py`/`test_lyrics_fetch.py`；`python tools/run-checks.py` 通过（78 Python + 8 Node）。
-- U盘离线包：`carwith-mgu-usb-0.9.1.zip`。
+- U盘离线包：`carwith-mgu-usb-0.9.1.zip`（4,074,060 字节，SHA256 `cf9c51c051b1ef67e9b9e51bb887ddfe73a2bc34f66bda27774ef4122fdec8db`），已从 GitHub Release 下载校验并确认包含 `carwith-receiver@0.9.1.tgz`、`carwith_projection@0.9.1.tgz`、`cluster-render@0.11.4.tgz`。
 
 ## 0.9.0 · 多功能 BC 三页重构：车辆状态 / 油耗里程 / 性能数据 + 单位跟随车机设置
 
