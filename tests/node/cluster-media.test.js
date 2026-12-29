@@ -7,8 +7,13 @@ const media = require(path.join(dir, 'cluster_media.js'));
 
 const font = media.loadFont(dir);
 assert.strictEqual(font.meta.width * font.meta.height, font.atlas.length);
-assert.ok(Object.keys(font.meta.glyphs).length > 6000);
+assert.ok(Object.keys(font.meta.glyphs).length > 20000);
 assert.ok(font.meta.size >= 30, 'font atlas should be large enough for 42px cluster text');
+// Previously missing traditional / Cantonese / rare-name glyphs must have real masks.
+for (const code of [0x5F35, 0x5B78, 0x5605, 0x55BA, 0x35CE, 0x5586]) {
+    const glyph = font.meta.glyphs[String(code)];
+    assert.ok(glyph && glyph[2] > 0 && glyph[3] > 0, 'font atlas covers U+' + code.toString(16));
+}
 
 function countAlpha(buf, threshold) {
     let n = 0;

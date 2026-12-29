@@ -1,8 +1,9 @@
 """Build the compact R8 glyph atlas used by the cluster media card.
 
 The atlas is generated from an open-source Noto Sans CJK TrueType font
-(SIL Open Font License 1.1) and contains ASCII, common punctuation and all
-GB2312 level-1/2 Han characters so arbitrary Chinese lyrics can be drawn.
+(SIL Open Font License 1.1) and contains ASCII, punctuation/symbols and all
+GBK characters (simplified, traditional, Cantonese and common rare Han
+characters) so Chinese song titles and lyrics do not fall back to '?'.
 The generated files are committed in payload/cluster/.
 """
 
@@ -17,21 +18,31 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT_DIR = ROOT / "packages" / "receiver-tool" / "payload" / "cluster"
 
 EXTRA_CODEPOINTS = (
-    0x266A, 0x266B, 0x25B6, 0x25A0, 0x2022, 0x2026, 0x2014, 0x2013,
-    0x2018, 0x2019, 0x201C, 0x201D, 0x3000, 0x3001, 0x3002, 0x300A, 0x300B,
+    0x266A, 0x266B, 0x2665, 0x2661, 0x2605, 0x2606, 0x25B6, 0x25A0,
+    0x2022, 0x2026, 0x2014, 0x2013, 0x2018, 0x2019, 0x201C, 0x201D,
+    0x2600, 0x2601, 0x2602, 0x2603, 0x260E, 0x2660, 0x2663, 0x2666,
+    0x2668, 0x267B, 0x26A0, 0x27A1, 0x2B05, 0x2B06, 0x2B07,
+    0x3000, 0x3001, 0x3002, 0x300A, 0x300B,
     0x300C, 0x300D, 0x300E, 0x300F, 0x3010, 0x3011, 0x3014, 0x3015,
-    0xFF01, 0xFF08, 0xFF09, 0xFF0C, 0xFF0E, 0xFF1A, 0xFF1B, 0xFF1F,
-    0xFF5E, 0xFFE5, 0x00B7, 0x00B0,
-)
+    0x00B7, 0x00B0,
+) + tuple(range(0xFF01, 0xFF5F))
+
+# Characters outside GBK that are common in Cantonese lyrics or song titles.
+EXTRA_CHARS = "㗎㖭㖞㖊㗳㘭㑇"
 
 
 def charset():
     chars = set(chr(code) for code in range(32, 127))
     chars.update(chr(code) for code in EXTRA_CODEPOINTS)
-    for high in range(0xB0, 0xF8):
-        for low in range(0xA1, 0xFF):
+    chars.update(EXTRA_CHARS)
+    # GBK is a superset of GB2312 and also covers traditional Han, Cantonese
+    # characters and common rare characters used in names/song metadata.
+    for high in range(0x81, 0xFF):
+        for low in range(0x40, 0xFF):
+            if low == 0x7F:
+                continue
             try:
-                value = bytes((high, low)).decode("gb2312")
+                value = bytes((high, low)).decode("gbk")
             except UnicodeDecodeError:
                 continue
             if len(value) == 1:
@@ -39,7 +50,7 @@ def charset():
     return sorted(chars)
 
 
-def build(ttf_path, size=22, atlas_width=4096, atlas_height=4096):
+def build(ttf_path, size=22, atlas_width=4096, atlas_height=8192):
     font = ImageFont.truetype(str(ttf_path), size)
     ascent, descent = font.getmetrics()
     chars = charset()
@@ -76,7 +87,7 @@ def build(ttf_path, size=22, atlas_width=4096, atlas_height=4096):
     atlas_height = y + row_height + 1
     return {
         "version": 1,
-        "source": "Noto Sans CJK / Source Han Sans (SIL OFL 1.1)",
+        "source": "Noto Sans SC / Noto Sans CJK (SIL OFL 1.1)",
         "size": size,
         "ascent": ascent,
         "descent": descent,
