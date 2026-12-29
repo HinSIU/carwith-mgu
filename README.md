@@ -5,7 +5,7 @@
 - 当前最新版本：**v0.10.3**
 - Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.10.3>
 - MGU Store 目录：<https://github.com/HinSIU/carwith-mgu/releases/tag/catalog>
-- 离线 U 盘包：`dist/carwith-mgu-usb-0.10.3.zip`（8,929,186 字节，SHA256 `7a04f223f5902365da66704a151a2d1f1a985b6b244fec24233f155c3bc96d2d`）
+- 离线 U 盘包：`dist/carwith-mgu-usb-0.10.3.zip`（8,929,203 字节，SHA256 `b4e2b15fdabf42ed43bc0afb1c67c7370980237d9294a6467bb3108c7378ab1c`）
 
 ---
 

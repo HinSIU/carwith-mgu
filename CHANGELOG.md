@@ -11,7 +11,7 @@
 - **底部中央 xView（方案 B）**：改为 `<细线海拔图标> 45 m | <细线指南针> 南 184°` 极简单行样式，28px 主读数、14px 蓝灰单位、渐隐细分隔线、Comfort 橙指针；默认 `480×78 @ 720,600`，新增应用控制项 `xView 垂直位置`（默认 600，可调 520–642）。
 - **顶部导航 ETA**：新增 `<细线旗帜> 12.4 km  <细线时钟> 14:35  80 min` 顺层，主读数 22px、单位/剩余时长 14px 蓝灰、无竖线；数据来自 `nav.json` 的 `remainingDistanceMeters`/`remainingTimeSeconds`/`etaEpochSeconds`，导航未激活或缺少数据时整层隐藏；默认 `480×78 @ 720,22`，新增应用控制项 `ETA 垂直位置`（默认 22，可调 8–120）。
 - **测试/文档**：`test_netd_core.py`、`test_ui_service.py`、`test_app_ui_build.py`、`test_receiver_build.py` 与应用/cluster Node 测试同步更新；`python tools/run-checks.py` 通过（85 Python + 8 Node）；新增 `docs/v0.10.3-changes.md`；版本号更新为 `0.10.3`。
-- **U盘离线包**：`carwith-mgu-usb-0.10.3.zip`（8,929,186 字节，SHA256 `7a04f223f5902365da66704a151a2d1f1a985b6b244fec24233f155c3bc96d2d`），包含 `carwith-receiver@0.10.3.tgz`、`carwith_projection@0.10.3.tgz`、`cluster-render@0.11.4.tgz`。
+- **U盘离线包**：`carwith-mgu-usb-0.10.3.zip`（8,929,203 字节，SHA256 `b4e2b15fdabf42ed43bc0afb1c67c7370980237d9294a6467bb3108c7378ab1c`），包含 `carwith-receiver@0.10.3.tgz`、`carwith_projection@0.10.3.tgz`、`cluster-render@0.11.4.tgz`。
 
 ## 0.10.2 · 修复 CarWith/CarLife 无法连接（配置校验拒绝 `display`）
 
