@@ -722,6 +722,82 @@ function wrapLyricLines(font, text, maxWidth, size) {
     return [fitText(font, value, maxWidth, size)];
 }
 
+function blurAlphaCanvas(cv, radius, passes) {
+    const w = cv.w, h = cv.h;
+    const r = Math.max(1, radius);
+    let src = cv.data;
+    for (let pass = 0; pass < passes; pass++) {
+        const tmp = Buffer.alloc(src.length);
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+                let sum = 0, n = 0;
+                const x0 = Math.max(0, x - r);
+                const x1 = Math.min(w - 1, x + r);
+                for (let xx = x0; xx <= x1; xx++) {
+                    sum += src[(y * w + xx) * 4 + 3];
+                    n++;
+                }
+                tmp[(y * w + x) * 4 + 3] = Math.round(sum / n);
+            }
+        }
+        const dst = Buffer.alloc(src.length);
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+                let sum = 0, n = 0;
+                const y0 = Math.max(0, y - r);
+                const y1 = Math.min(h - 1, y + r);
+                for (let yy = y0; yy <= y1; yy++) {
+                    sum += tmp[(yy * w + x) * 4 + 3];
+                    n++;
+                }
+                dst[(y * w + x) * 4 + 3] = Math.round(sum / n);
+            }
+        }
+        src = dst;
+    }
+    cv.data.fill(0);
+    for (let i = 3; i < src.length; i += 4) cv.data[i] = src[i];
+}
+
+function drawCoverShadow(cv) {
+    const x = 316, y = 82, w = 184, h = 184, radius = 20;
+    // Adapt the shadow strength to the local background brightness: bright
+    // cover backgrounds need a much lighter shadow to avoid a dirty dark halo.
+    let lumaSum = 0, lumaCount = 0;
+    for (let py = 52; py < 316; py += 4) {
+        for (let px = 288; px < 536; px += 4) {
+            const i = (py * WIDTH + px) * 4;
+            lumaSum += cv.data[i] * 0.2126 + cv.data[i + 1] * 0.7152 + cv.data[i + 2] * 0.0722;
+            lumaCount++;
+        }
+    }
+    const light = smoothstep((lumaSum / Math.max(1, lumaCount) - 70) / 130);
+    const strength = 1 - 0.58 * light;
+
+    const ox = 288, oy = 54, sw = 248, sh = 260;
+    const lx = x - ox, ly = y - oy;
+    const ambient = new Canvas(sw, sh);
+    ambient.fillRoundRect(lx, ly + 9, w, h, radius + 2, [0, 0, 0, 255]);
+    blurAlphaCanvas(ambient, 6, 2);
+    const contact = new Canvas(sw, sh);
+    contact.fillRoundRect(lx + 4, ly + 7, w - 8, h - 2, radius - 2, [0, 0, 0, 255]);
+    blurAlphaCanvas(contact, 2, 1);
+
+    for (let py = 0; py < sh; py++) {
+        const wy = oy + py;
+        if (wy < 0 || wy >= HEIGHT) continue;
+        for (let px = 0; px < sw; px++) {
+            const wx = ox + px;
+            if (wx < 0 || wx >= WIDTH) continue;
+            const si = (py * sw + px) * 4 + 3;
+            const a1 = ambient.data[si] / 255 * 0.22 * strength;
+            const a2 = contact.data[si] / 255 * 0.10 * strength;
+            const alpha = 1 - (1 - a1) * (1 - a2);
+            if (alpha > 0.003) cv.blend(wx, wy, 4, 10, 20, alpha);
+        }
+    }
+}
+
 function renderMediaBase(media, cover, font, background) {
     const cv = new Canvas(WIDTH, HEIGHT);
     if (background && background.length === WIDTH * HEIGHT * 4) {
@@ -729,13 +805,9 @@ function renderMediaBase(media, cover, font, background) {
     } else {
         renderBackground(cover).data.copy(cv.data);
     }
-    // Cover artwork: no frame/border or highlight arc; only a layered soft
-    // drop shadow gives the artwork depth against the blurred background.
-    cv.fillRoundRect(304, 84, 208, 208, 34, [0, 0, 0, 26]);
-    cv.fillRoundRect(306, 85, 204, 204, 32, [0, 0, 0, 42]);
-    cv.fillRoundRect(308, 86, 200, 200, 30, [0, 0, 0, 62]);
-    cv.fillRoundRect(310, 87, 196, 196, 28, [0, 0, 0, 86]);
-    cv.fillRoundRect(311, 88, 194, 194, 26, [0, 0, 0, 112]);
+    // Cover artwork: no frame/border or highlight arc; a soft, low-opacity
+    // cool shadow (adapted to the background brightness) gives gentle depth.
+    drawCoverShadow(cv);
     if (cover) {
         const thumb = squareCrop(cover, 184);
         cv.drawRgba(thumb, 184, 184, 316, 82, 184, 184, 20);

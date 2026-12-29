@@ -60,6 +60,16 @@ assert.ok(base[trackIdx] < 80 && base[trackIdx + 1] < 80 && base[trackIdx + 2] <
 const bg = media.renderBackground(null).data;
 assert.strictEqual(bg.length, media.WIDTH * media.HEIGHT * 4);
 assert.ok(changedPixels(base, media.renderMediaBase(active, null, font, bg)) === 0, 'cached background matches');
+// Cover shadow stays soft on bright backgrounds instead of forming a dark halo.
+const brightBg = Buffer.alloc(media.WIDTH * media.HEIGHT * 4);
+for (let i = 0; i < brightBg.length; i += 4) {
+    brightBg[i] = 224; brightBg[i + 1] = 224; brightBg[i + 2] = 218; brightBg[i + 3] = 255;
+}
+const brightBase = media.renderMediaBase(active, null, font, brightBg);
+const shadowEdge = brightBase[(268 * media.WIDTH + 408) * 4];
+const shadowFade = brightBase[(300 * media.WIDTH + 408) * 4];
+assert.ok(shadowEdge >= 185 && shadowEdge <= 210, 'bright-background cover shadow is subtle (' + shadowEdge + ')');
+assert.ok(shadowFade >= 220, 'cover shadow fades softly into bright background (' + shadowFade + ')');
 
 const eq = media.renderEq(1.2);
 assert.strictEqual(eq.length, 288 * 56 * 4);
