@@ -2,6 +2,17 @@
 
 本项目每次发布新版本都必须更新本文件和 GitHub Release 说明，写清改动内容、适用范围和已知限制。
 
+## 0.10.3 · 应用启动优化、GBK 字体、统一扩展区、底部 xView、顶部导航 ETA
+
+- **应用启动与界面优化**：启动时并行加载入口与主页面资源、`rhmi.flush()` 等待上限 1500ms；并发 `openEntryState` 重试合并为单循环（150/300/500/800/1200/1600ms）；只渲染主页面与当前可见页面，子页打开时才渲染，减少启动卡顿与 HMI 写入。
+- **字体图集扩展**：字符集由 GB2312 扩展为完整 GBK（21,914 字形），并补充常用粤语 Ext-A 字符与符号，修复繁体/粤语/常见生僻字显示为 `?` 的问题；图集 gzip 约 7.4MB。
+- **封面阴影**：5 层叠加黑色阴影改为两层柔和低不透明度冷色阴影，根据背景平均亮度自动调节强度（亮背景降低约 58%），浅色封面背景不再发黑。
+- **显示设置统一扩展区**：应用“显示设置”将 `顶部 xView` 与 `BC 功能卡` 合并为统一开关 `扩展区`，直接控制 `panel` target；关闭扩展区时同步隐藏顶部 xView、ETA 与 BC 卡片，释放 `panel 0x203`，约 3 秒后恢复原厂 `0x200` BC 卡片。配置为 `display: { media, panel, xviewY, etaY }`，旧 `display.top`/`display.bc` 自动兼容。
+- **底部中央 xView（方案 B）**：改为 `<细线海拔图标> 45 m | <细线指南针> 南 184°` 极简单行样式，28px 主读数、14px 蓝灰单位、渐隐细分隔线、Comfort 橙指针；默认 `480×78 @ 720,600`，新增应用控制项 `xView 垂直位置`（默认 600，可调 520–642）。
+- **顶部导航 ETA**：新增 `<细线旗帜> 12.4 km  <细线时钟> 14:35  80 min` 顺层，主读数 22px、单位/剩余时长 14px 蓝灰、无竖线；数据来自 `nav.json` 的 `remainingDistanceMeters`/`remainingTimeSeconds`/`etaEpochSeconds`，导航未激活或缺少数据时整层隐藏；默认 `480×78 @ 720,22`，新增应用控制项 `ETA 垂直位置`（默认 22，可调 8–120）。
+- **测试/文档**：`test_netd_core.py`、`test_ui_service.py`、`test_app_ui_build.py`、`test_receiver_build.py` 与应用/cluster Node 测试同步更新；`python tools/run-checks.py` 通过（85 Python + 8 Node）；新增 `docs/v0.10.3-changes.md`；版本号更新为 `0.10.3`。
+- **U盘离线包**：`carwith-mgu-usb-0.10.3.zip`（8,929,186 字节，SHA256 `7a04f223f5902365da66704a151a2d1f1a985b6b244fec24233f155c3bc96d2d`），包含 `carwith-receiver@0.10.3.tgz`、`carwith_projection@0.10.3.tgz`、`cluster-render@0.11.4.tgz`。
+
 ## 0.10.2 · 修复 CarWith/CarLife 无法连接（配置校验拒绝 `display`）
 
 - **根因**：调试包 `carwith-debug-20261229-060632.tgz` 显示 `carwith-netd`、`carwith-transport` 启动时持续报 `unknown config key: display` 并退出，systemd 重试进入 `Start request repeated too quickly`，连接链路完全未启动（上行 Wi-Fi 已在线）。`v0.10.0` 应用“显示设置”页会把 `display` 段写入 `/var/opt/carwith/config.json`，但 Python 配置校验 `payload/netd/config.py` 的 `DEFAULT_CONFIG` 无 `display` 字段，`_merge()` 严格拒绝未知 key；用户只要点过任意显示开关（含关闭再打开）即触发，`v0.10.1` 升级迁移保留该字段，因此重启后同样失败。此前怀疑的 `mode auto/direct → phone_hotspot`、`direct.enabled=false` 迁移不是本次原因。

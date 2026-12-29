@@ -2,10 +2,10 @@
 
 独立实现的 BMW MGU / iDrive 7 CarWith 无线接收、仪表盘重绘与手机调试项目。项目采用 **GPL-3.0-only**，不修改原 `mgu-carlife-plus` 源码树，不修改原厂固件或原厂二进制文件。
 
-- 当前最新版本：**v0.10.2**
-- Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.10.2>
+- 当前最新版本：**v0.10.3**
+- Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.10.3>
 - MGU Store 目录：<https://github.com/HinSIU/carwith-mgu/releases/tag/catalog>
-- 离线 U 盘包：`dist/carwith-mgu-usb-0.10.2.zip`（4,083,907 字节，SHA256 `8f364efee5f5e210ff2e86954a3dc1710eb3b7ba4bc17037c19465c5af5d0224`）
+- 离线 U 盘包：`dist/carwith-mgu-usb-0.10.3.zip`（8,929,186 字节，SHA256 `7a04f223f5902365da66704a151a2d1f1a985b6b244fec24233f155c3bc96d2d`）
 
 ---
 
@@ -172,11 +172,12 @@ CarWith Receiver（root 工具组件，systemd 常驻服务）
 
 ## 5. 版本与文档入口
 
-当前最新版本：**v0.10.2**
+当前最新版本：**v0.10.3**
 
 | 文档 | 内容 |
 |---|---|
 | [CHANGELOG.md](CHANGELOG.md) | 版本变更记录（每次发布同步更新） |
+| [docs/v0.10.3-changes.md](docs/v0.10.3-changes.md) | v0.10.3 应用启动优化、GBK 字库、封面阴影、扩展区统一控制、底部 xView、顶部导航 ETA |
 | [docs/v0.10.2-fixes.md](docs/v0.10.2-fixes.md) | v0.10.2 修复 `display` 配置被 Python 校验拒绝导致 CarWith/CarLife 服务无法启动与无法连接 |
 | [docs/v0.10.1-fixes.md](docs/v0.10.1-fixes.md) | v0.10.1 修复切歌时封面/背景滞后一首歌、升级迁移旧配置关闭旧直连/手机热点唤醒 |
 | [docs/v0.10.0-fixes.md](docs/v0.10.0-fixes.md) | v0.10.0 连接/音频修复、顶部 xView 图标、中央媒体/BC 优化、应用显示开关与 17 项问题说明 |
@@ -250,7 +251,7 @@ nft list table inet mgu_uplink | grep 65534 || echo "65534 cleaned"
 
 适用于车机无网络或希望离线安装/更新：
 
-1. 在电脑上获取/解压带版本号的离线包（当前 `dist/carwith-mgu-usb-0.10.2.zip`），使 U 盘根目录包含：
+1. 在电脑上获取/解压带版本号的离线包（当前 `dist/carwith-mgu-usb-0.10.3.zip`），使 U 盘根目录包含：
    ```text
    <U盘>/mgu-repo/carwith-mgu/
    <U盘>/mgu-repo/idrive-apps/   # cluster-render 依赖
@@ -425,22 +426,22 @@ carwith-mgu/
 python tools/run-checks.py
 ```
 
-执行 Python compileall、Python unittest（84 个测试，含 UI 服务、显示开关持久化、配置校验接受 `display`、热点恢复重扫重连、调试 API/Web/数据包、双链 nft、应用 XML 组件类型、应用日志收集等）、Node 测试（8 个：自动蓝牙媒体源选择/路由状态不阻塞/名称后备、仪表盘顶部 xView 图标/两行歌词/光效进度条/播放状态、cluster 服务三页切换与独立显示开关、车辆数据桥/TASU/涡轮压力换算/GPS 高度与航向解码、P18 单位解码换算、应用 UI 模型/运行时）、JSON 校验和 JS 语法检查。
+执行 Python compileall、Python unittest（85 个测试，含 UI 服务、显示开关持久化、配置校验接受 `display`、热点恢复重扫重连、调试 API/Web/数据包、双链 nft、应用 XML 组件类型、应用日志收集等）、Node 测试（8 个：自动蓝牙媒体源选择/路由状态不阻塞/名称后备、仪表盘顶部 xView 图标/两行歌词/光效进度条/播放状态、cluster 服务三页切换与独立显示开关、车辆数据桥/TASU/涡轮压力换算/GPS 高度与航向解码、P18 单位解码换算、应用 UI 模型/运行时）、JSON 校验和 JS 语法检查。
 
 ### 构建与发布
 
 ```sh
-python tools/build-release.py --out dist --tag v0.10.2 --repo HinSIU/carwith-mgu
+python tools/build-release.py --out dist --tag v0.10.3 --repo HinSIU/carwith-mgu
 ```
 
 产物：
 
 ```text
 dist/
-├── carwith-receiver@0.10.2.tgz
-├── carwith_projection@0.10.2.tgz
+├── carwith-receiver@0.10.3.tgz
+├── carwith_projection@0.10.3.tgz
 ├── catalog.json
-├── carwith-mgu-usb-0.10.2.zip       # 解压到 U盘根目录即可离线安装/更新
+├── carwith-mgu-usb-0.10.3.zip       # 解压到 U盘根目录即可离线安装/更新
 ├── usb/mgu-repo/carwith-mgu/        # 直接复制到 U盘根目录的 mgu-repo
 ├── usb/mgu-repo/idrive-apps/        # cluster-render@0.11.4.tgz
 └── receiver-fixture/
