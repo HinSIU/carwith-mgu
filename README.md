@@ -2,8 +2,8 @@
 
 独立实现的 BMW MGU / iDrive 7 CarWith 无线接收、仪表盘重绘与手机调试项目。项目采用 **GPL-3.0-only**，不修改原 `mgu-carlife-plus` 源码树，不修改原厂固件或原厂二进制文件。
 
-- 当前最新版本：**v0.10.3**
-- Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.10.3>
+- 当前开发版本：**v0.10.3-dev**（预发布，不进入 MGU Store catalog）
+- Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.10.3-dev>
 - MGU Store 目录：<https://github.com/HinSIU/carwith-mgu/releases/tag/catalog>
 - 离线 U 盘包：`dist/carwith-mgu-usb-0.10.3.zip`（8,929,203 字节，SHA256 `b4e2b15fdabf42ed43bc0afb1c67c7370980237d9294a6467bb3108c7378ab1c`）
 
