@@ -85,7 +85,7 @@ display = model.displayView(baseStatus({ display: { media: false, panel: false }
 assert.strictEqual(display.status, '显示区域 0/2 已开启');
 assert.strictEqual(display.media.right, '关');
 assert.strictEqual(display.panel.right, '关');
-assert.strictEqual(display.label, '媒体关 · 顶部与BC关');
+assert.strictEqual(display.label, '媒体关 · 扩展区关');
 // Legacy top/bc display objects still map to the unified panel switch.
 display = model.displayView(baseStatus({ display: { media: true, top: true, bc: false } }), '');
 assert.strictEqual(display.status, '显示区域 1/2 已开启');

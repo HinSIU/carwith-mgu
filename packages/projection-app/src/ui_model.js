@@ -36,7 +36,7 @@ function displayPanelOn(display) {
 
 function displayLabel(display) {
     const d = display && typeof display === 'object' ? display : {};
-    const items = [['媒体', d.media !== false], ['顶部与BC', displayPanelOn(d)]];
+    const items = [['媒体', d.media !== false], ['扩展区', displayPanelOn(d)]];
     return items.map(function (item) { return item[0] + (item[1] ? '开' : '关'); }).join(' · ');
 }
 
@@ -50,7 +50,7 @@ function displayView(status, note) {
         status: '显示区域 ' + count + '/2 已开启',
         note: note ? String(note) : '关闭后对应区域恢复原厂显示；设置会保存到车机配置',
         media: { left: '中央媒体区', right: row(media), on: media },
-        panel: { left: '顶部 xView 与 BC 功能卡', right: row(panel), on: panel },
+        panel: { left: '扩展区', right: row(panel), on: panel },
         label: displayLabel(d),
     };
 }

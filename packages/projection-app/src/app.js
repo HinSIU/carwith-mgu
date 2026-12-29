@@ -493,7 +493,7 @@ class CarWithApplication extends OnlineApp {
         this._bind('displayPanel', () => {
             const view = model.displayView(this._status, '');
             this._command('display-set', { key: 'panel', on: !view.panel.on }, 'display',
-                view.panel.on ? '顶部 xView 与 BC 功能卡已关闭，原厂 BC 卡片将恢复' : '顶部 xView 与 BC 功能卡已开启');
+                view.panel.on ? '扩展区已关闭，原厂 BC 卡片将恢复' : '扩展区已开启');
         });
         this._bind('wifiPower', () => {
             const w = this._wifi();
@@ -923,7 +923,7 @@ class CarWithApplication extends OnlineApp {
             this._text('displayNote', noteText('display', display.note));
             this._pair('displayMedia', display.media.left, display.media.right);
             this._pair('displayPanel', display.panel.left, display.panel.right);
-            this._text('displayHint', '顶部 xView 与 BC 功能卡共用同一 panel 区域，统一开启或关闭；关闭后该区域恢复原厂 BC 卡片显示');
+            this._text('displayHint', '扩展区（顶部 xView 与 BC 功能卡）共用同一 panel 区域，统一开启或关闭；关闭后该区域恢复原厂 BC 卡片显示');
         }
     }
 }

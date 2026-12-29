@@ -381,7 +381,7 @@ async function main() {
         assert.strictEqual(col('homePrimary', 'Text2ndCol'), '手机热点内发现并连接');
         assert.strictEqual(col('homeWifi', 'Text2ndCol'), 'PhoneAP · 已连接 ›');
         assert.strictEqual(col('homeDebug', 'Text2ndCol'), '接口已关闭 ›');
-        assert.strictEqual(col('homeDisplay', 'Text2ndCol'), '媒体开 · 顶部与BC开 ›');
+        assert.strictEqual(col('homeDisplay', 'Text2ndCol'), '媒体开 · 扩展区开 ›');
 
         // Manual connect -> searching / cancel label
         components.homePrimary.trigger(0);
@@ -471,7 +471,7 @@ async function main() {
         // Back to main then open debug page
         rhmi._show('main');
         await waitFor(() => states.main.visible, 2000, 'back to main');
-        await waitFor(() => col('homeDisplay', 'Text2ndCol') === '媒体关 · 顶部与BC关 ›', 3000, 'home display label');
+        await waitFor(() => col('homeDisplay', 'Text2ndCol') === '媒体关 · 扩展区关 ›', 3000, 'home display label');
         await sleep(450);
         components.homeDebug.trigger(0);
         await waitFor(() => states.debug.visible, 2000, 'debug page');
