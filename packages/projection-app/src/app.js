@@ -58,6 +58,27 @@ const STATUS_TIMEOUT_MS = 2500;
 const COMMAND_TIMEOUT_MS = 10000;
 const AUTO_SCAN_GAP_MS = 6000;
 const ROW_KEY = 2;
+// After a head-unit reboot the HMI/RHMI can be busy for a few seconds. Do
+// not let a slow flush or resource load delay reporting ready / opening the
+// page; entry-state retries below cover the remaining HMI readiness window.
+const FLUSH_WAIT_MS = 1500;
+const OPEN_RETRY_DELAYS_MS = [150, 300, 500, 800, 1200, 1600];
+
+function settleWithin(promise, ms) {
+    return new Promise(function (resolve) {
+        let done = false;
+        const timer = setTimeout(function () {
+            if (!done) { done = true; resolve(); }
+        }, ms);
+        function finish() {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            resolve();
+        }
+        Promise.resolve(promise).then(finish, finish);
+    });
+}
 
 const STATE_KEYS = ['main', 'wifi', 'forget', 'debug', 'display'];
 const STATE_NAMES = {
@@ -166,6 +187,9 @@ class CarWithApplication extends OnlineApp {
         this._qr = { key: null, file: null, chain: Promise.resolve() };
         this._stateValues = { main: false };
         this._pendingOpen = null;
+        this._opening = null;
+        this._mainResources = Promise.resolve();
+        this._resourcesReady = false;
         this._initialized = false;
         this._visible = false;
 
@@ -209,7 +233,10 @@ class CarWithApplication extends OnlineApp {
             (this.getRhmiApplication ? await this.getRhmiApplication().catch(() => null) : null);
         if (rhmi) {
             try {
-                await this._setupRhmi(rhmi);
+                // Start loading the main state's resources while resolving the
+                // entry point and registering it with the HMI. Do not block
+                // page opening on resource loading or a slow boot-time flush.
+                this._setupRhmi(rhmi);
                 const entries = await this.getEntryPoints();
                 let entry = entries && entries[0];
                 const descriptions = (this.appDescription && this.appDescription.application &&
@@ -233,7 +260,12 @@ class CarWithApplication extends OnlineApp {
                 if (typeof entry.setAvailability === 'function') {
                     try { await Promise.resolve(entry.setAvailability('ENABLED')); } catch (e) { log('setAvailability: ' + (e && e.message)); }
                 }
-                if (rhmi.flush) await rhmi.flush();
+                if (rhmi.flush) {
+                    const flushing = Promise.resolve()
+                        .then(() => rhmi.flush())
+                        .catch((e) => log('flush: ' + (e && e.message || e)));
+                    await settleWithin(flushing, FLUSH_WAIT_MS);
+                }
                 this._ready = true;
             } catch (error) {
                 // Never leave the OAP app stuck before initialized(): log and
@@ -277,7 +309,7 @@ class CarWithApplication extends OnlineApp {
         reports.forEach((p) => Promise.resolve(p).catch((error) => log('app status: ' + (error && error.message))));
     }
 
-    async _setupRhmi(rhmi) {
+    _setupRhmi(rhmi) {
         this._rhmi = rhmi;
         const byName = byNameLookup(rhmi);
         for (let i = 0; i < STATE_KEYS.length; i++) {
@@ -298,14 +330,19 @@ class CarWithApplication extends OnlineApp {
         rhmi.on('restoreHmi', () => {
             this._forgetWritten();
             this._stateValues = { main: false };
+            this._resourcesReady = false;
             this._loadStateValues('main').then(() => {
+                this._resourcesReady = true;
                 if (this._visibleStates.size) this._pollOnce();
                 this._render();
             }).catch((error) => log('restoreHmi: ' + (error && error.message)));
         });
         // Match the Store's start-up: only the entry state's starting values are
         // sent before the page opens; child states are loaded when first opened.
-        await this._loadStateValues('main');
+        this._mainResources = this._loadStateValues('main').then(() => {
+            this._resourcesReady = true;
+            if (this._ready) this._render();
+        }, (error) => log('updateResources main: ' + (error && error.message)));
     }
 
     _loadStateValues(key) {
@@ -406,19 +443,30 @@ class CarWithApplication extends OnlineApp {
         this._setVisible(true);
         this._startPolling();
         this._pollOnce();
+        // Coalesce repeated taps / entry events into one retry loop so parallel
+        // loops do not flood the HMI with openEntryState requests.
+        if (this._opening) return this._opening;
+        const opening = this._openEntryWithRetry(rhmi, uuid);
+        this._opening = opening;
+        const clear = () => { if (this._opening === opening) this._opening = null; };
+        opening.then(clear, clear);
+        return opening;
+    }
+
+    async _openEntryWithRetry(rhmi, uuid) {
         let lastError = null;
-        // Right after a tap the HMI can still refuse the state with
-        // INVALID_UUID/INVALID_COMPONENTID; retry instead of needing a 2nd tap.
-        for (let attempt = 0; attempt < 6; attempt++) {
+        const delays = OPEN_RETRY_DELAYS_MS;
+        for (let attempt = 0; attempt <= delays.length; attempt++) {
             try {
                 await Promise.resolve(rhmi.openEntryState(uuid));
+                if (attempt > 0) log('openEntryState ok after ' + (attempt + 1) + ' tries');
                 return;
             } catch (error) {
                 lastError = error;
                 const msg = String((error && (error.message || error)) || error);
-                log('openEntryState try ' + (attempt + 1) + ': ' + msg);
-                if (!/INVALID/i.test(msg)) break;
-                await new Promise((resolve) => setTimeout(resolve, 800));
+                if (attempt === 0) log('openEntryState retrying: ' + msg);
+                if (!/INVALID/i.test(msg) || attempt === delays.length) break;
+                await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
             }
         }
         if (lastError) report(lastError);
@@ -531,9 +579,9 @@ class CarWithApplication extends OnlineApp {
         const state = this._states[key];
         if (!state || !this._rhmi) return;
         this._notes[key] = '';
-        this._render();
+        this._render(key);
         this._loadStateValues(key).then(() => {
-            this._render();
+            this._render(key);
             return Promise.resolve(this._rhmi.openState(state)).catch((error) => log('openState ' + key + ': ' + error));
         }).catch((error) => log('openState ' + key + ': ' + error));
     }
@@ -818,13 +866,14 @@ class CarWithApplication extends OnlineApp {
         this._render();
     }
 
-    _render() {
-        if (!this._ready) return;
+    _render(forceKey) {
+        if (!this._ready || !this._resourcesReady) return;
         const serviceDown = !this._connected;
         const noteText = function (page, viewNote) {
             if (serviceDown && page !== 'home') return '服务暂不可用，请稍后重试';
             return viewNote || '';
         };
+        const include = (key) => key === 'main' || key === forceKey || this._visibleStates.has(key);
 
         const home = model.homeView(this._status, this._notes.main);
         this._text('homeStatus', home.status);
@@ -835,43 +884,53 @@ class CarWithApplication extends OnlineApp {
         this._pair('homeDisplay', '显示设置', home.displayRight || model.displayLabel(this._status && this._status.display) + ' ›');
         this._text('homeNote', serviceDown && !this._status ? '服务暂不可用，请稍后重试' : home.note);
 
-        const wifi = model.wifiView(this._status, this._notes.wifi);
-        this._text('wifiStatus', serviceDown && !this._status ? 'Wi-Fi 不可用' : wifi.status);
-        this._text('wifiNote', noteText('wifi', wifi.note));
-        this._pair('wifiPower', wifi.power.left, wifi.power.right);
-        this._pair('wifi5', wifi.five.left, wifi.five.right);
-        this._show('wifi5', wifi.five.visible);
-        this._text('wifiScan', wifi.scanText);
-        this._enable('wifiScan', wifi.scanEnabled);
-        this._show('wifiEmpty', !wifi.listVisible);
-        this._text('wifiEmpty', wifi.emptyText);
-        this._renderList('wifiList', wifi.rows);
-        this._pair('wifiForget', '忘记已保存网络', '管理 ›');
+        if (include('wifi')) {
+            const wifi = model.wifiView(this._status, this._notes.wifi);
+            this._text('wifiStatus', serviceDown && !this._status ? 'Wi-Fi 不可用' : wifi.status);
+            this._text('wifiNote', noteText('wifi', wifi.note));
+            this._pair('wifiPower', wifi.power.left, wifi.power.right);
+            this._pair('wifi5', wifi.five.left, wifi.five.right);
+            this._show('wifi5', wifi.five.visible);
+            this._text('wifiScan', wifi.scanText);
+            this._enable('wifiScan', wifi.scanEnabled);
+            this._show('wifiEmpty', !wifi.listVisible);
+            this._text('wifiEmpty', wifi.emptyText);
+            this._renderList('wifiList', wifi.rows);
+            this._pair('wifiForget', '忘记已保存网络', '管理 ›');
+        }
 
-        const forget = model.forgetView(this._status, this._notes.forget);
-        this._text('forgetStatus', forget.status);
-        this._text('forgetNote', noteText('forget', forget.note));
-        this._show('forgetEmpty', !forget.listVisible);
-        this._text('forgetEmpty', forget.emptyText);
-        this._renderList('forgetList', forget.rows);
+        if (include('forget')) {
+            const forget = model.forgetView(this._status, this._notes.forget);
+            this._text('forgetStatus', forget.status);
+            this._text('forgetNote', noteText('forget', forget.note));
+            this._show('forgetEmpty', !forget.listVisible);
+            this._text('forgetEmpty', forget.emptyText);
+            this._renderList('forgetList', forget.rows);
+        }
 
-        const debug = model.debugView(this._status, this._notes.debug);
-        this._text('debugStatus', debug.status);
-        this._text('debugSub', debug.sub);
-        this._text('debugNote', noteText('debug', debug.note));
-        this._pair('debugToggle', debug.toggle.left, debug.toggle.right);
-        this._pair('debugPort', debug.port.left, debug.port.right);
-        this._pair('debugAddress', debug.address.left, debug.address.right);
-        if (this._visibleStates.has('debug')) this._showQr(debug.qrText);
-        else if (this._qr.key) this._showQr('');
+        if (include('debug')) {
+            const debug = model.debugView(this._status, this._notes.debug);
+            this._text('debugStatus', debug.status);
+            this._text('debugSub', debug.sub);
+            this._text('debugNote', noteText('debug', debug.note));
+            this._pair('debugToggle', debug.toggle.left, debug.toggle.right);
+            this._pair('debugPort', debug.port.left, debug.port.right);
+            this._pair('debugAddress', debug.address.left, debug.address.right);
+            if (this._visibleStates.has('debug')) this._showQr(debug.qrText);
+            else if (this._qr.key) this._showQr('');
+        } else if (this._qr.key) {
+            this._showQr('');
+        }
 
-        const display = model.displayView(this._status, this._notes.display);
-        this._text('displayStatus', serviceDown && !this._status ? '显示设置不可用' : display.status);
-        this._text('displayNote', noteText('display', display.note));
-        this._pair('displayMedia', display.media.left, display.media.right);
-        this._pair('displayTop', display.top.left, display.top.right);
-        this._pair('displayBc', display.bc.left, display.bc.right);
-        this._text('displayHint', '可分别关闭中央媒体区、顶部 xView 或 BC 功能卡，关闭后恢复原厂对应区域');
+        if (include('display')) {
+            const display = model.displayView(this._status, this._notes.display);
+            this._text('displayStatus', serviceDown && !this._status ? '显示设置不可用' : display.status);
+            this._text('displayNote', noteText('display', display.note));
+            this._pair('displayMedia', display.media.left, display.media.right);
+            this._pair('displayTop', display.top.left, display.top.right);
+            this._pair('displayBc', display.bc.left, display.bc.right);
+            this._text('displayHint', '可分别关闭中央媒体区、顶部 xView 或 BC 功能卡，关闭后恢复原厂对应区域');
+        }
     }
 }
 

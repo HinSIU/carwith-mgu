@@ -373,6 +373,9 @@ async function main() {
         // Home page
         assert.strictEqual(states.main.visible, true);
         await waitFor(() => text('homeStatus') === 'CarWith 未连接', 3000, 'home status');
+        // Startup renders only the main page; hidden pages stay untouched until opened.
+        assert.strictEqual(components.wifiStatus.calls.length, 0, 'hidden Wi-Fi page not rendered before opening');
+        assert.strictEqual(components.displayStatus.calls.length, 0, 'hidden display page not rendered before opening');
         assert.strictEqual(text('homeSub'), '手机热点：已连接 PhoneAP');
         assert.strictEqual(col('homePrimary', 'Text1stCol'), '连接 CarWith');
         assert.strictEqual(col('homePrimary', 'Text2ndCol'), '手机热点内发现并连接');
@@ -526,6 +529,20 @@ async function main() {
         await waitFor(() => components.debugQr.props.Visible === 0, 3000, 'QR hidden when debug off');
         await waitFor(() => !fs.existsSync(qrFile), 3000, 'QR file removed when debug off');
         assert.ok(resourceCalls.some((c) => c[0] === 'destroy' && c[1][0] === qrFile), 'resource handle destroyed');
+
+        // Concurrent entry taps share one openEntryState retry loop instead of
+        // spawning parallel loops that flood the HMI.
+        const realOpenEntryState = rhmi.openEntryState;
+        let retryCalls = 0;
+        rhmi.openEntryState = () => {
+            retryCalls++;
+            if (retryCalls <= 2) return Promise.reject(new Error("RemoteError: 'INVALID_UUID'"));
+            rhmi._show('main');
+            return Promise.resolve();
+        };
+        await Promise.all([app.openPanel('entry-1'), app.openPanel('entry-1'), app.openPanel('entry-1')]);
+        assert.strictEqual(retryCalls, 3, 'concurrent opens coalesce into one retry loop');
+        rhmi.openEntryState = realOpenEntryState;
 
         // Leaving all pages stops polling (no status requests while hidden).
         rhmi._show('wifi');
