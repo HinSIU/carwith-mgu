@@ -28,8 +28,7 @@ DEFAULT_CONFIG = {
     },
     "display": {
         "media": True,
-        "top": True,
-        "bc": True,
+        "panel": True,
     },
     "debug": {
         "capture": False,
@@ -57,10 +56,28 @@ def _merge(base, value):
     return result
 
 
+def _normalize_legacy_display(data):
+    """Map the old split display.top/display.bc fields to display.panel.
+
+    The top xView and BC card share one cluster-render panel target, so newer
+    configs have a single panel switch. Existing configs may still contain the
+    two legacy booleans; treat panel as on only when both were on.
+    """
+    if not isinstance(data, dict) or not isinstance(data.get("display"), dict):
+        return data
+    result = copy.deepcopy(data)
+    display = result["display"]
+    if "panel" not in display and ("top" in display or "bc" in display):
+        display["panel"] = display.get("top", True) is not False and display.get("bc", True) is not False
+    display.pop("top", None)
+    display.pop("bc", None)
+    return result
+
+
 def validate_config(data):
     if not isinstance(data, dict):
         raise ConfigError("config must be an object")
-    result = _merge(DEFAULT_CONFIG, data)
+    result = _merge(DEFAULT_CONFIG, _normalize_legacy_display(data))
     if result["version"] != 1:
         raise ConfigError("unsupported config version")
     if result["mode"] not in MODES:
@@ -88,7 +105,7 @@ def validate_config(data):
         raise ConfigError("direct.frequency must be 0 or 1")
     if not isinstance(result["hotspot"]["requireDirect"], bool):
         raise ConfigError("hotspot.requireDirect must be boolean")
-    for key in ("media", "top", "bc"):
+    for key in ("media", "panel"):
         if not isinstance(result["display"][key], bool):
             raise ConfigError("display." + key + " must be boolean")
     if not isinstance(result["debug"]["capture"], bool):

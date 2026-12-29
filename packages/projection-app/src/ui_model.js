@@ -28,25 +28,29 @@ function transportState(status) {
     };
 }
 
+function displayPanelOn(display) {
+    const d = display && typeof display === 'object' ? display : {};
+    if (d.panel !== undefined) return d.panel !== false;
+    return d.top !== false && d.bc !== false;
+}
+
 function displayLabel(display) {
     const d = display && typeof display === 'object' ? display : {};
-    const items = [['媒体', d.media !== false], ['顶部', d.top !== false], ['BC', d.bc !== false]];
+    const items = [['媒体', d.media !== false], ['顶部与BC', displayPanelOn(d)]];
     return items.map(function (item) { return item[0] + (item[1] ? '开' : '关'); }).join(' · ');
 }
 
 function displayView(status, note) {
     const d = (status && status.display && typeof status.display === 'object') ? status.display : {};
     const media = d.media !== false;
-    const top = d.top !== false;
-    const bc = d.bc !== false;
-    const count = (media ? 1 : 0) + (top ? 1 : 0) + (bc ? 1 : 0);
+    const panel = displayPanelOn(d);
+    const count = (media ? 1 : 0) + (panel ? 1 : 0);
     const row = function (on) { return on ? '开' : '关'; };
     return {
-        status: '显示区域 ' + count + '/3 已开启',
+        status: '显示区域 ' + count + '/2 已开启',
         note: note ? String(note) : '关闭后对应区域恢复原厂显示；设置会保存到车机配置',
         media: { left: '中央媒体区', right: row(media), on: media },
-        top: { left: '顶部 xView', right: row(top), on: top },
-        bc: { left: 'BC 功能卡', right: row(bc), on: bc },
+        panel: { left: '顶部 xView 与 BC 功能卡', right: row(panel), on: panel },
         label: displayLabel(d),
     };
 }
@@ -231,6 +235,7 @@ module.exports = {
     forgetView: forgetView,
     debugView: debugView,
     displayView: displayView,
+    displayPanelOn: displayPanelOn,
     displayLabel: displayLabel,
     transportState: transportState,
     networkLabel: networkLabel,

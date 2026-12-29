@@ -116,12 +116,11 @@ UI_STATES = [
         "groups": (501, 502),
         "components": [
             _title(60, "显示设置"),
-            _label(61, "displayStatus", "显示区域 3/3 已开启"),
+            _label(61, "displayStatus", "显示区域 2/2 已开启"),
             _text(62, "displayNote", "关闭后对应区域恢复原厂显示；设置会保存到车机配置"),
             _row(63, "displayMedia", "中央媒体区", "开"),
-            _row(64, "displayTop", "顶部 xView", "开"),
-            _row(65, "displayBc", "BC 功能卡", "开"),
-            _text(66, "displayHint", "可独立关闭中央媒体区、顶部 xView 或 BC 功能卡，关闭后立即恢复原厂对应区域，重新开启后恢复绘制"),
+            _row(64, "displayPanel", "顶部 xView 与 BC 功能卡", "开"),
+            _text(66, "displayHint", "顶部 xView 与 BC 功能卡共用同一 panel 区域，统一开启或关闭；关闭后该区域恢复原厂 BC 卡片显示"),
         ],
     },
 ]

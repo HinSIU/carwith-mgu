@@ -63,7 +63,7 @@ CarWith Receiver（root 工具组件，systemd 常驻服务）
 3. **顶部 xView 与中央媒体**：顶部改为 xView 样式：`[海拔图标] 10m  南184° [指南针图标]`（无日期/无中文字，36px 同字号矢量图标）；中央媒体封面模糊背景、无边框仅阴影封面、标题/歌手/专辑、居中可拆分两行单句歌词（不联网）、光效无圆点进度条与大号时间、播放时跳动/暂停静止的均衡条。
 4. **右侧多功能 BC 三页卡片**：`BC1 车辆状态`、`BC2 油耗里程`、`BC3 性能数据`（加大 G-force 仪表、Max G、功率、扭矩、涡轮压力）；无页点指示；方向盘左侧 BC 按键短按三页循环，不自动切页；快速数据 200ms/120ms 刷新。
 5. **单位跟随车机设置**：温度、压力、里程、油耗、功率、扭矩全部按车机单位设置换算显示；涡轮压力按 `0.01 bar × raw` 解码。
-6. **MGU 应用界面**：五页中文 ID7 RHMI 界面（CarWith 连接 / Wi-Fi 设置 / 忘记已保存网络 / 手机调试 / 显示设置），支持系统输入键盘、Wi-Fi 扫描/连接/忘记网络，以及独立开关中央媒体区/顶部 xView/BC 功能卡恢复原厂区域。
+6. **MGU 应用界面**：五页中文 ID7 RHMI 界面（CarWith 连接 / Wi-Fi 设置 / 忘记已保存网络 / 手机调试 / 显示设置），支持系统输入键盘、Wi-Fi 扫描/连接/忘记网络，以及开关中央媒体区与统一的 panel 区域（顶部 xView + BC 功能卡合并控制）恢复原厂区域。
 7. **手机调试能力**：只读调试 HTTP API + 中文 Web 页面（实时状态、调试数据、最近日志、`carwith-debug-*.tgz` 数据包下载），应用内显示访问地址二维码；状态落盘 `/run/carwith/debug-api.json`，显示开关镜像 `/run/carwith/display.json`。
 8. **诊断与工具**：`carwith-netd` 每 60 秒自动生成诊断包；`carwith-ui` 后台自动重扫/重连已保存手机热点；仓库提供协议解析、抓包回放、脱敏、离线测试和自动发布工具。
 
@@ -144,7 +144,7 @@ CarWith Receiver（root 工具组件，systemd 常驻服务）
 - **升级自动迁移旧配置**：`install.js activate` 会把旧版 `/var/opt/carwith/config.json` 的 `mode: auto/direct` 迁为 `phone_hotspot`，并将 `direct.enabled`、`hotspot.requireDirect` 设为 `false`（保留其他自定义配置，幂等），升级重启后 `carwith-transport` 不再运行蓝牙直连定时唤醒；新安装默认也关闭直连。
 - **自动蓝牙音频切换仍需实车复测**：`v0.10.0` 修复桥接 `route=4/announced` 导致 `nativeMusic` 粘滞停止重试的问题，并将重试窗口延长到 30 分钟、支持 CarWith 手机名后备匹配、日志记录目标不满足原因；若仍无声请提供新调试包查看 `carwith-mediasource` 日志。
 - **热点偶发搜不到/连不上**：`carwith-ui` 后台在 Wi-Fi 开启且有已保存网络时每 8 秒重扫、看到已保存网络后每 12 秒重连；用户手动关闭 Wi-Fi 时不会自动打开。仍待实车确认开机时序稳定。
-- **显示区域开关**：应用“显示设置”页可独立关闭中央媒体区/顶部 xView/BC 功能卡，设置保存在 `/var/opt/carwith/config.json` 并镜像到 `/run/carwith/display.json`；关闭后隐藏对应 `cluster-render` 图层。中央媒体关闭释放 `map` target，三项全关释放 `panel` target；若仅关 BC 而顶部仍开，原厂 `0x200` BC 卡片是否恢复取决于 `cluster-render` 的 `panel` target 占用策略，待实车确认。
+- **显示区域开关**：应用“显示设置”页提供两个开关：`中央媒体区` 与统一的 `顶部 xView 与 BC 功能卡`（直接控制 `panel` target）。设置保存在 `/var/opt/carwith/config.json` 的 `display`（`media` / `panel`）并镜像到 `/run/carwith/display.json`；中央媒体关闭释放 `map` target，panel 关闭同时隐藏顶部 xView 与 BC 图层并释放 `panel` target，约 3 秒后原厂 `0x200` BC 卡片恢复。旧配置中的 `display.top` / `display.bc` 会自动兼容：两者均开才视为 panel 开启，否则统一为关闭。
 - **海拔依赖 GPS/xView 高度信号**：优先 `GPSData.GPSPositionExtendedCAN.statusHeightGPSCAN`（`raw - 32768` 米），后备 `Positioning.currentLocation.height`；若车辆未广播有效高度或字段不可用则显示 `海拔 --`。当前固定以米显示，不随英制单位换算。
 - **顶部 xView 样式**：`v0.10.0` 起删除日期仅显示海拔图标/值、方向文字与指南针图标，36px 同字号并在 480px 内自动缩放；无海拔显示 `--`、无航向显示 `方向 --`。
 - **调试 API 默认自动开启且只读但不带 Token**：随 `carwith-ui.service` 启动并在手机热点上线后自动监听（默认端口 `8787`，可在应用内修改 `1024–65535`）；同一热点内的设备可直接访问状态/日志/调试数据包。只想在需要时开启时，请在应用“手机调试”页关闭，或在服务启动参数添加 `--no-auto-debug`；调试接口会临时修改 `inet mgu_uplink input` 与主机 `ip filter input` 的 nftables 规则，关闭/断网/停止服务时清理。
@@ -311,7 +311,7 @@ WLAN Direct 自 `v0.5.0` 起暂停调试，默认 `mode: "phone_hotspot"`；如�
 - **Wi-Fi 设置**：Wi-Fi 开关、允许 5 GHz、扫描网络、连接已保存/开放网络、系统密码键盘输入加密网络密码、忘记已保存网络；
 - **忘记已保存网络**：查看并移除已保存配置（点击即忘记，密码不保存、不写日志）；
 - **手机调试**：调试接口开关、端口修改（`1024–65535`）、访问地址、访问地址二维码、只读接口说明；仅调试页可见时更新二维码。
-- **显示设置**：独立开关 `中央媒体区`、`顶部 xView`、`BC 功能卡`（开/关），关闭后隐藏对应图层恢复原厂显示；设置写入 `/var/opt/carwith/config.json` 的 `display` 字段并镜像 `/run/carwith/display.json`。
+- **显示设置**：两个开关 `中央媒体区` 与 `顶部 xView 与 BC 功能卡`（统一控制 `panel` 区域）；中央媒体关闭释放 `map` target，panel 关闭后顶部 xView 与 BC 卡片一并隐藏并释放 `panel` target，恢复原厂 `0x200` BC 卡片；设置写入 `/var/opt/carwith/config.json` 的 `display`（`media`/`panel`）并镜像 `/run/carwith/display.json`。
 
 应用内二维码由离线 qrcodegen 生成（`debugQr` 图片控件），调试关闭/断开时清理临时文件。
 
@@ -346,7 +346,7 @@ http://<车机热点IP>:8787/
 - **BC3 性能数据**：半径 78 的 G-force 仪表（圆心 `196,122`）+ 左右外移 `纵向 G` / `横向 G` + 仪表上方留间距的 `Max G` + `功率`、`扭矩`、`涡轮压力`（`×0.01 bar`）；字号加大、无页点；
 - 快速数据刷新：`vehicle_bridge` 200ms 写入 + `cluster_media` 120ms 轮询；
 - `v0.8.0` 起取消自动切页；短按方向盘左侧 BC 按键按 `BC1 → BC2 → BC3 → BC1` 循环（长按不切页；信号来自 `de.bmw.body.Light` 的 `operationColumnStalks` bit `0x40`，`KombiIF.statusKombiSelection` 为后备）；
-- 所有数值单位跟随车机单位设置自动换算；`panel 0x203` 显示时原厂 `0x200` BC 卡片会被隐藏（用于替换）；应用“显示设置”可独立关闭三个区域恢复原厂图层。
+- 所有数值单位跟随车机单位设置自动换算；`panel 0x203` 显示时原厂 `0x200` BC 卡片会被隐藏（用于替换）；应用“显示设置”关闭统一的 panel 开关即可释放 `panel` 图层并恢复原厂 BC 卡片（顶部 xView 同时关闭）。
 
 **数据来源与绘制**
 

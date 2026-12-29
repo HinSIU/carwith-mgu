@@ -1365,11 +1365,11 @@ function readDisplaySettings(file) {
     const d = raw && typeof raw === 'object'
         ? (raw.display && typeof raw.display === 'object' ? raw.display : raw)
         : {};
-    return {
-        media: d.media !== false,
-        top: d.top !== false,
-        bc: d.bc !== false,
-    };
+    let panel;
+    if (typeof d.panel === 'boolean') panel = d.panel;
+    else if ('top' in d || 'bc' in d) panel = d.top !== false && d.bc !== false;
+    else panel = true;
+    return { media: d.media !== false, panel: panel };
 }
 
 const PAUSE_HOLD_MS = 2200;
@@ -1432,7 +1432,7 @@ function main() {
         vehicle: null, vehicleKey: '', bcPage: 1, bcClicks: 0, bcInit: false, bcVisualKey: '',
         display: readDisplaySettings(args.displaySettings), displayApplied: '',
     };
-    state.displayApplied = [state.display.media, state.display.top, state.display.bc].join('|');
+    state.displayApplied = [state.display.media, state.display.panel].join('|');
     let layer = { base: 0, eq: 0, knob: 0, top: 0, bc: 0 };
     let crReady = false;
     const cr = new ClusterRender('carwith_media', args.socket);
@@ -1500,34 +1500,34 @@ function main() {
         if (state.display.media && state.mediaVisible && state.media) showMedia();
         else hideMediaLayers();
         if (layer.top) {
-            if (state.display.top) showTop();
+            if (state.display.panel) showTop();
             else setVisible(layer.top, false);
         }
         if (layer.bc) {
-            if (state.display.bc) showBc();
+            if (state.display.panel) showBc();
             else setVisible(layer.bc, false);
         }
     }
 
     function applyDisplay(force) {
         const next = readDisplaySettings(args.displaySettings);
-        const key = [next.media, next.top, next.bc].join('|');
+        const key = [next.media, next.panel].join('|');
         if (!force && key === state.displayApplied) return;
         const prev = state.displayApplied;
         state.display = next;
         state.displayApplied = key;
         if (prev && prev !== key) {
-            log('display toggles media=' + next.media + ' top=' + next.top + ' bc=' + next.bc);
+            log('display toggles media=' + next.media + ' panel=' + next.panel);
         }
         if (!crReady) return;
         if (!next.media) hideMediaLayers();
         else if (state.mediaVisible && state.media) showMedia();
         if (layer.top) {
-            if (next.top) showTop();
+            if (next.panel) showTop();
             else setVisible(layer.top, false);
         }
         if (layer.bc) {
-            if (next.bc) showBc();
+            if (next.panel) showBc();
             else setVisible(layer.bc, false);
         }
     }
@@ -1638,7 +1638,7 @@ function main() {
         if (!force &&
             state.topAltitudeM === state.topDrawnAltitude &&
             state.topHeadingDeg === state.topDrawnHeading) return;
-        if (crReady && layer.top && state.display.top) showTop();
+        if (crReady && layer.top && state.display.panel) showTop();
     }
 
     function bcDataKey(v) {
@@ -1672,7 +1672,7 @@ function main() {
         state.vehicle = vehicle;
         const visualKey = page + '|' + bcDataKey(vehicle);
         if (!force && page === oldPage && visualKey === state.bcVisualKey) return;
-        if (crReady && layer.bc && state.display.bc) showBc();
+        if (crReady && layer.bc && state.display.panel) showBc();
     }
 
     refreshMedia(true);

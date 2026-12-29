@@ -250,13 +250,15 @@ class UplinkClient:
 
 
 class DisplaySettings:
-    """Persisted per-area display switches (media / top xView / BC card).
+    """Persisted display switches (media area / shared panel target).
 
-    The settings live in /var/opt/carwith/config.json under "display" and are
-    mirrored to /run/carwith/display.json for carwith-cluster to poll.
+    The top xView and BC card share one cluster-render panel target, so they
+    are a single on/off switch. The settings live in
+    /var/opt/carwith/config.json under "display" and are mirrored to
+    /run/carwith/display.json for carwith-cluster to poll.
     """
 
-    KEYS = ("media", "top", "bc")
+    KEYS = ("media", "panel")
 
     def __init__(self, runtime_dir, config_dir):
         self.runtime_path = Path(runtime_dir) / "display.json"
@@ -269,8 +271,14 @@ class DisplaySettings:
     def load(self):
         cfg = read_json(self.config_path) or {}
         raw = cfg.get("display") if isinstance(cfg.get("display"), dict) else {}
-        for key in self.KEYS:
-            self.state[key] = raw.get(key) is not False
+        media = raw.get("media") is not False
+        if "panel" in raw:
+            panel = raw.get("panel") is not False
+        elif "top" in raw or "bc" in raw:
+            panel = raw.get("top", True) is not False and raw.get("bc", True) is not False
+        else:
+            panel = True
+        self.state = {"media": media, "panel": panel}
 
     def snapshot(self):
         return dict(self.state)
@@ -285,6 +293,9 @@ class DisplaySettings:
             log("display settings runtime write failed: " + str(exc))
 
     def set(self, key, on):
+        # Accept old app builds that still send top/bc; both map to panel.
+        if key in ("top", "bc"):
+            key = "panel"
         if key not in self.KEYS:
             return {"ok": False, "error": "未知显示项目"}
         self.state[key] = bool(on)

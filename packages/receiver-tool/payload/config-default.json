@@ -14,8 +14,7 @@
   },
   "display": {
     "media": true,
-    "top": true,
-    "bc": true
+    "panel": true
   },
   "debug": {
     "capture": false,

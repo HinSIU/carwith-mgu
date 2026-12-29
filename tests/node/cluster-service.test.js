@@ -203,12 +203,12 @@ async function main() {
         await sleep(400);
         assert.strictEqual(frameCounts.get(top.ref), topFrameBefore + 2, 'same heading/altitude does not redraw the top layer');
 
-        // Independent display switches hide/release only the chosen OEM area.
-        fs.writeFileSync(displayPath, JSON.stringify({ media: true, top: false, bc: false }));
+        // Unified panel switch hides/releases top xView and BC card together.
+        fs.writeFileSync(displayPath, JSON.stringify({ media: true, panel: false }));
         await waitFor(() => visible.get(top.ref) === false && visible.get(bc.ref) === false,
-            3000, 'top and BC hidden by display switches');
-        assert.ok(mapLayers.every((l) => visible.get(l.ref) === true), 'media stays visible when only top/BC off');
-        fs.writeFileSync(displayPath, JSON.stringify({ media: false, top: false, bc: false }));
+            3000, 'top and BC hidden by panel switch');
+        assert.ok(mapLayers.every((l) => visible.get(l.ref) === true), 'media stays visible when panel off');
+        fs.writeFileSync(displayPath, JSON.stringify({ media: false, panel: false }));
         await waitFor(() => mapLayers.every((l) => visible.get(l.ref) === false),
             3000, 'media hidden by display switch while still active');
         assert.ok(visible.get(top.ref) === false && visible.get(bc.ref) === false);
@@ -216,10 +216,15 @@ async function main() {
         await sleep(400);
         assert.strictEqual(frameCounts.get(eqLayer.ref) || 0, hiddenEqCount,
             'hidden media equalizer stops animating');
-        fs.writeFileSync(displayPath, JSON.stringify({ media: true, top: true, bc: true }));
+        // Legacy top/bc display files still map to the unified panel switch.
+        fs.writeFileSync(displayPath, JSON.stringify({ media: true, top: true, bc: false }));
+        await waitFor(() => mapLayers.every((l) => visible.get(l.ref) === true) &&
+            visible.get(top.ref) === false && visible.get(bc.ref) === false,
+        3000, 'legacy mixed top/bc keeps panel off');
+        fs.writeFileSync(displayPath, JSON.stringify({ media: true, panel: true }));
         await waitFor(() => mapLayers.every((l) => visible.get(l.ref) === true) &&
             visible.get(top.ref) === true && visible.get(bc.ref) === true,
-        3000, 'display switches re-enable all areas');
+        3000, 'panel switch re-enables media/top/BC');
 
         // Media inactive: all three map layers hide and stop animating.
         await sleep(150);

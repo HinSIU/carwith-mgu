@@ -70,14 +70,19 @@ class ConfigAndStateTests(unittest.TestCase):
             validate_config({"direct": {"controlInterface": "eth0"}})
 
     def test_display_settings_accepted_by_config(self):
-        config = validate_config({"display": {"media": False, "top": True, "bc": True}})
-        self.assertEqual(config["display"], {"media": False, "top": True, "bc": True})
-        self.assertEqual(validate_config({})["display"], {"media": True, "top": True, "bc": True})
+        config = validate_config({"display": {"media": False, "panel": False}})
+        self.assertEqual(config["display"], {"media": False, "panel": False})
+        self.assertEqual(validate_config({})["display"], {"media": True, "panel": True})
+        # Legacy configs with separate top/bc switches are normalized to panel.
+        legacy = validate_config({"display": {"media": False, "top": True, "bc": False}})
+        self.assertEqual(legacy["display"], {"media": False, "panel": False})
+        legacy_on = validate_config({"display": {"media": True, "top": True, "bc": True}})
+        self.assertEqual(legacy_on["display"], {"media": True, "panel": True})
         for bad in (
             {"display": []},
             {"display": {"media": "yes"}},
-            {"display": {"top": 1}},
-            {"display": {"bc": None}},
+            {"display": {"panel": 1}},
+            {"display": {"panel": None}},
             {"display": {"unknown": True}},
         ):
             with self.assertRaises(ConfigError):

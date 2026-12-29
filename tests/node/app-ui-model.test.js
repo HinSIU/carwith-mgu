@@ -77,15 +77,19 @@ assert.strictEqual(model.homeView(baseStatus({
     uplink: { online: false, wifi: { link: 'online', ssid: 'PhoneAP', ip: '172.20.10.2' } },
 })).sub, '手机热点：已连接 PhoneAP');
 
-// Display settings page defaults and independent switches.
+// Display settings page defaults and unified media / panel switches.
 let display = model.displayView(baseStatus(), '');
-assert.strictEqual(display.status, '显示区域 3/3 已开启');
-assert.deepStrictEqual([display.media.right, display.top.right, display.bc.right], ['开', '开', '开']);
-display = model.displayView(baseStatus({ display: { media: false, top: true, bc: false } }), '');
-assert.strictEqual(display.status, '显示区域 1/3 已开启');
+assert.strictEqual(display.status, '显示区域 2/2 已开启');
+assert.deepStrictEqual([display.media.right, display.panel.right], ['开', '开']);
+display = model.displayView(baseStatus({ display: { media: false, panel: false } }), '');
+assert.strictEqual(display.status, '显示区域 0/2 已开启');
 assert.strictEqual(display.media.right, '关');
-assert.strictEqual(display.bc.right, '关');
-assert.strictEqual(display.label, '媒体关 · 顶部开 · BC关');
+assert.strictEqual(display.panel.right, '关');
+assert.strictEqual(display.label, '媒体关 · 顶部与BC关');
+// Legacy top/bc display objects still map to the unified panel switch.
+display = model.displayView(baseStatus({ display: { media: true, top: true, bc: false } }), '');
+assert.strictEqual(display.status, '显示区域 1/2 已开启');
+assert.strictEqual(display.panel.right, '关');
 
 // Handshake before first video or bridge active is still "connecting".
 home = model.homeView(baseStatus({

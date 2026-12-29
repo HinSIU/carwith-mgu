@@ -94,7 +94,7 @@ const COMPONENT_NAMES = [
     'forgetStatus', 'forgetNote', 'forgetList', 'forgetEmpty',
     'debugStatus', 'debugSub', 'debugNote', 'debugToggle', 'debugPort', 'debugAddress', 'debugQr',
     'debugApiHeader', 'debugApiStatus', 'debugApiDebug', 'debugApiLogs', 'debugHint',
-    'displayStatus', 'displayNote', 'displayMedia', 'displayTop', 'displayBc', 'displayHint',
+    'displayStatus', 'displayNote', 'displayMedia', 'displayPanel', 'displayHint',
 ];
 const QR_MAX_PX = 240;
 
@@ -490,15 +490,10 @@ class CarWithApplication extends OnlineApp {
             this._command('display-set', { key: 'media', on: !view.media.on }, 'display',
                 view.media.on ? '中央媒体区已关闭，恢复原厂显示' : '中央媒体区已开启');
         });
-        this._bind('displayTop', () => {
+        this._bind('displayPanel', () => {
             const view = model.displayView(this._status, '');
-            this._command('display-set', { key: 'top', on: !view.top.on }, 'display',
-                view.top.on ? '顶部 xView 已关闭，恢复原厂显示' : '顶部 xView 已开启');
-        });
-        this._bind('displayBc', () => {
-            const view = model.displayView(this._status, '');
-            this._command('display-set', { key: 'bc', on: !view.bc.on }, 'display',
-                view.bc.on ? 'BC 功能卡已关闭，恢复原厂显示' : 'BC 功能卡已开启');
+            this._command('display-set', { key: 'panel', on: !view.panel.on }, 'display',
+                view.panel.on ? '顶部 xView 与 BC 功能卡已关闭，原厂 BC 卡片将恢复' : '顶部 xView 与 BC 功能卡已开启');
         });
         this._bind('wifiPower', () => {
             const w = this._wifi();
@@ -927,9 +922,8 @@ class CarWithApplication extends OnlineApp {
             this._text('displayStatus', serviceDown && !this._status ? '显示设置不可用' : display.status);
             this._text('displayNote', noteText('display', display.note));
             this._pair('displayMedia', display.media.left, display.media.right);
-            this._pair('displayTop', display.top.left, display.top.right);
-            this._pair('displayBc', display.bc.left, display.bc.right);
-            this._text('displayHint', '可分别关闭中央媒体区、顶部 xView 或 BC 功能卡，关闭后恢复原厂对应区域');
+            this._pair('displayPanel', display.panel.left, display.panel.right);
+            this._text('displayHint', '顶部 xView 与 BC 功能卡共用同一 panel 区域，统一开启或关闭；关闭后该区域恢复原厂 BC 卡片显示');
         }
     }
 }
