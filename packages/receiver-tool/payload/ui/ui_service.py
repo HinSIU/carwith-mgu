@@ -263,20 +263,27 @@ class DisplaySettings:
     XVIEW_Y_MIN = 520
     XVIEW_Y_MAX = 642
     XVIEW_Y_DEFAULT = 600
+    ETA_Y_MIN = 8
+    ETA_Y_MAX = 120
+    ETA_Y_DEFAULT = 22
 
     def __init__(self, runtime_dir, config_dir):
         self.runtime_path = Path(runtime_dir) / "display.json"
         self.config_path = Path(config_dir) / "config.json"
-        self.state = {"media": True, "panel": True, "xviewY": self.XVIEW_Y_DEFAULT}
+        self.state = {
+            "media": True,
+            "panel": True,
+            "xviewY": self.XVIEW_Y_DEFAULT,
+            "etaY": self.ETA_Y_DEFAULT,
+        }
         self.load()
         if self.runtime_path.parent.exists():
             self.write_runtime()
 
-    def _xview_y(self, value):
-        number = int_or(value)
-        if number is None or isinstance(value, bool) or not (self.XVIEW_Y_MIN <= number <= self.XVIEW_Y_MAX):
-            return self.XVIEW_Y_DEFAULT
-        return number
+    def _position_value(self, value, low, high, default):
+        if isinstance(value, bool) or not isinstance(value, int):
+            return default
+        return value if low <= value <= high else default
 
     def load(self):
         cfg = read_json(self.config_path) or {}
@@ -291,7 +298,10 @@ class DisplaySettings:
         self.state = {
             "media": media,
             "panel": panel,
-            "xviewY": self._xview_y(raw.get("xviewY")),
+            "xviewY": self._position_value(raw.get("xviewY"), self.XVIEW_Y_MIN,
+                                             self.XVIEW_Y_MAX, self.XVIEW_Y_DEFAULT),
+            "etaY": self._position_value(raw.get("etaY"), self.ETA_Y_MIN,
+                                         self.ETA_Y_MAX, self.ETA_Y_DEFAULT),
         }
 
     def snapshot(self):
@@ -336,6 +346,16 @@ class DisplaySettings:
         if not (self.XVIEW_Y_MIN <= value <= self.XVIEW_Y_MAX):
             return {"ok": False, "error": "垂直位置范围应为 %d-%d" % (self.XVIEW_Y_MIN, self.XVIEW_Y_MAX)}
         self.state["xviewY"] = value
+        if not self._save():
+            return {"ok": False, "error": "显示设置保存失败，请稍后重试"}
+        return {"ok": True, "display": self.snapshot()}
+
+    def set_eta_y(self, value):
+        if isinstance(value, bool) or not isinstance(value, int):
+            return {"ok": False, "error": "垂直位置应为整数"}
+        if not (self.ETA_Y_MIN <= value <= self.ETA_Y_MAX):
+            return {"ok": False, "error": "垂直位置范围应为 %d-%d" % (self.ETA_Y_MIN, self.ETA_Y_MAX)}
+        self.state["etaY"] = value
         if not self._save():
             return {"ok": False, "error": "显示设置保存失败，请稍后重试"}
         return {"ok": True, "display": self.snapshot()}
@@ -1108,6 +1128,10 @@ class UiService:
             return result
         if cmd == "xview-y":
             result = self.display.set_xview_y(request.get("y"))
+            result["status"] = self.collect_status()
+            return result
+        if cmd == "eta-y":
+            result = self.display.set_eta_y(request.get("y"))
             result["status"] = self.collect_status()
             return result
         return {"ok": False, "error": "未知指令"}

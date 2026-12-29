@@ -14,6 +14,9 @@ PHONE_CONFIG_RE = re.compile(r"^(?:(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2})?$")
 XVIEW_Y_MIN = 520
 XVIEW_Y_MAX = 642
 XVIEW_Y_DEFAULT = 600
+ETA_Y_MIN = 8
+ETA_Y_MAX = 120
+ETA_Y_DEFAULT = 22
 
 DEFAULT_CONFIG = {
     "version": 1,
@@ -33,6 +36,7 @@ DEFAULT_CONFIG = {
         "media": True,
         "panel": True,
         "xviewY": XVIEW_Y_DEFAULT,
+        "etaY": ETA_Y_DEFAULT,
     },
     "debug": {
         "capture": False,
@@ -115,6 +119,9 @@ def validate_config(data):
     xview_y = result["display"]["xviewY"]
     if isinstance(xview_y, bool) or not isinstance(xview_y, int) or not (XVIEW_Y_MIN <= xview_y <= XVIEW_Y_MAX):
         raise ConfigError("display.xviewY must be an integer from %d to %d" % (XVIEW_Y_MIN, XVIEW_Y_MAX))
+    eta_y = result["display"]["etaY"]
+    if isinstance(eta_y, bool) or not isinstance(eta_y, int) or not (ETA_Y_MIN <= eta_y <= ETA_Y_MAX):
+        raise ConfigError("display.etaY must be an integer from %d to %d" % (ETA_Y_MIN, ETA_Y_MAX))
     if not isinstance(result["debug"]["capture"], bool):
         raise ConfigError("debug.capture must be boolean")
     if not isinstance(result["debug"]["logRawFrames"], bool):

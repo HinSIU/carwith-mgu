@@ -91,13 +91,18 @@ display = model.displayView(baseStatus({ display: { media: true, top: true, bc: 
 assert.strictEqual(display.status, '显示区域 1/2 已开启');
 assert.strictEqual(display.panel.right, '关');
 assert.strictEqual(display.xviewY.right, '600 · 修改');
-display = model.displayView(baseStatus({ display: { media: true, panel: true, xviewY: 560 } }), '');
+display = model.displayView(baseStatus({ display: { media: true, panel: true, xviewY: 560, etaY: 60 } }), '');
 assert.strictEqual(display.xviewY.right, '560 · 修改');
+assert.strictEqual(display.etaY.right, '60 · 修改');
 assert.strictEqual(model.parseXviewY('520'), 520);
 assert.strictEqual(model.parseXviewY('642'), 642);
 assert.strictEqual(model.parseXviewY('519'), null);
 assert.strictEqual(model.parseXviewY('643'), null);
 assert.strictEqual(model.parseXviewY('abc'), null);
+assert.strictEqual(model.parseEtaY('8'), 8);
+assert.strictEqual(model.parseEtaY('120'), 120);
+assert.strictEqual(model.parseEtaY('7'), null);
+assert.strictEqual(model.parseEtaY('121'), null);
 
 // Handshake before first video or bridge active is still "connecting".
 home = model.homeView(baseStatus({

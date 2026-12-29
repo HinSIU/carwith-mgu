@@ -61,7 +61,7 @@ payload/
 ## 仪表盘媒体卡片
 
 - `transport/media_state.py` 解析 `0x10035` 媒体信息和 `0x10036` 进度/歌词；`carwith-transport` 写入 `/run/carwith/media.json` 与 `media-cover.bin`；
-- `cluster/cluster_media.js` 通过 `cluster-render` 在 `map` target（1088x480）绘制封面/背景、歌名/歌手/专辑、居中可拆分两行单句歌词和光效进度条，并在 `panel` target 绘制底部中央极简 xView（默认 y=600，可配 xviewY 520–642）与 BC 三页卡片；支持 `--display-settings /run/carwith/display.json` 控制 `media`、`panel` 与 `xviewY`（兼容旧 `top`/`bc` 字段）；
+- `cluster/cluster_media.js` 通过 `cluster-render` 在 `map` target（1088x480）绘制封面/背景、歌名/歌手/专辑、居中可拆分两行单句歌词和光效进度条，并在 `panel` target 绘制底部中央极简 xView（默认 y=600，可配 xviewY 520–642）、顶部导航 ETA（默认 y=22，可配 etaY 8–120）与 BC 三页卡片；支持 `--display-settings /run/carwith/display.json` 控制 `media`、`panel`、`xviewY`、`etaY`（兼容旧 `top`/`bc` 字段）；
 - 依赖 `cluster-render >= 0.11.4`；字体图集来自 Noto Sans CJK（OFL 1.1），客户端/JPEG 解码器来源见 `payload/cluster/` 许可文件；
 - 风险与回滚见 `docs/v0.5.0-cluster-media.md`。
 

@@ -37,19 +37,38 @@ function displayPanelOn(display) {
 const XVIEW_Y_MIN = 520;
 const XVIEW_Y_MAX = 642;
 const XVIEW_Y_DEFAULT = 600;
+const ETA_Y_MIN = 8;
+const ETA_Y_MAX = 120;
+const ETA_Y_DEFAULT = 22;
+
+function positionValue(display, key, low, high, fallback) {
+    const d = display && typeof display === 'object' ? display : {};
+    const n = Number(d[key]);
+    if (!isFinite(n)) return fallback;
+    return Math.max(low, Math.min(high, Math.round(n)));
+}
 
 function xviewYValue(display) {
-    const d = display && typeof display === 'object' ? display : {};
-    const n = Number(d.xviewY);
-    if (!isFinite(n)) return XVIEW_Y_DEFAULT;
-    return Math.max(XVIEW_Y_MIN, Math.min(XVIEW_Y_MAX, Math.round(n)));
+    return positionValue(display, 'xviewY', XVIEW_Y_MIN, XVIEW_Y_MAX, XVIEW_Y_DEFAULT);
+}
+
+function etaYValue(display) {
+    return positionValue(display, 'etaY', ETA_Y_MIN, ETA_Y_MAX, ETA_Y_DEFAULT);
+}
+
+function parsePosition(text, low, high) {
+    const value = String(text == null ? '' : text).trim();
+    if (!/^[0-9]{1,3}$/.test(value)) return null;
+    const y = Number(value);
+    return y >= low && y <= high ? y : null;
 }
 
 function parseXviewY(text) {
-    const value = String(text == null ? '' : text).trim();
-    if (!/^[0-9]{3}$/.test(value)) return null;
-    const y = Number(value);
-    return y >= XVIEW_Y_MIN && y <= XVIEW_Y_MAX ? y : null;
+    return parsePosition(text, XVIEW_Y_MIN, XVIEW_Y_MAX);
+}
+
+function parseEtaY(text) {
+    return parsePosition(text, ETA_Y_MIN, ETA_Y_MAX);
 }
 
 function displayLabel(display) {
@@ -63,6 +82,7 @@ function displayView(status, note) {
     const media = d.media !== false;
     const panel = displayPanelOn(d);
     const xviewY = xviewYValue(d);
+    const etaY = etaYValue(d);
     const count = (media ? 1 : 0) + (panel ? 1 : 0);
     const row = function (on) { return on ? '开' : '关'; };
     return {
@@ -71,6 +91,7 @@ function displayView(status, note) {
         media: { left: '中央媒体区', right: row(media), on: media },
         panel: { left: '扩展区', right: row(panel), on: panel },
         xviewY: { left: 'xView 垂直位置', right: String(xviewY) + ' · 修改', y: xviewY },
+        etaY: { left: 'ETA 垂直位置', right: String(etaY) + ' · 修改', y: etaY },
         label: displayLabel(d),
     };
 }
@@ -257,10 +278,15 @@ module.exports = {
     displayView: displayView,
     displayPanelOn: displayPanelOn,
     xviewYValue: xviewYValue,
+    etaYValue: etaYValue,
     parseXviewY: parseXviewY,
+    parseEtaY: parseEtaY,
     XVIEW_Y_MIN: XVIEW_Y_MIN,
     XVIEW_Y_MAX: XVIEW_Y_MAX,
     XVIEW_Y_DEFAULT: XVIEW_Y_DEFAULT,
+    ETA_Y_MIN: ETA_Y_MIN,
+    ETA_Y_MAX: ETA_Y_MAX,
+    ETA_Y_DEFAULT: ETA_Y_DEFAULT,
     displayLabel: displayLabel,
     transportState: transportState,
     networkLabel: networkLabel,

@@ -45,6 +45,7 @@ async function main() {
     const mediaPath = path.join(tmp, 'media.json');
     const coverPath = path.join(tmp, 'media-cover.bin');
     const vehiclePath = path.join(tmp, 'vehicle.json');
+    const navPath = path.join(tmp, 'nav.json');
     const displayPath = path.join(tmp, 'display.json');
 
     fs.writeFileSync(mediaPath, JSON.stringify({
@@ -69,6 +70,13 @@ async function main() {
         }));
     }
     writeVehicle(0);
+    const navNow = Date.now();
+    fs.writeFileSync(navPath, JSON.stringify({
+        active: true, stale: false, timestamp: navNow,
+        remainingDistanceMeters: 12400, remainingTimeSeconds: 4800,
+        etaEpochSeconds: Math.floor(navNow / 1000) + 4800,
+        roadName: '测试路',
+    }));
 
     const layers = new Map();
     const visible = new Map();
@@ -129,27 +137,29 @@ async function main() {
         child = cp.spawn(process.execPath, [
             MEDIA_SCRIPT,
             '--media', mediaPath, '--cover', coverPath, '--socket', socketPath,
-            '--vehicle', vehiclePath, '--display-settings', displayPath,
+            '--vehicle', vehiclePath, '--nav', navPath, '--display-settings', displayPath,
             '--target', 'map',
         ], { stdio: ['ignore', 'ignore', 'pipe'] });
         child.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
 
-        await waitFor(() => layers.size >= 5 && Array.from(layers.keys()).every((r) => frameCounts.get(r) >= 1), 8000, 'all five layers with initial frames');
+        await waitFor(() => layers.size >= 6 && Array.from(layers.keys()).every((r) => frameCounts.get(r) >= 1), 8000, 'all six layers with initial frames');
         assert.strictEqual(badFrame, null, String(badFrame));
 
         const byTarget = (target) => Array.from(layers.values()).filter((l) => l.target === target);
         const mapLayers = byTarget('map');
         const panelLayers = byTarget('panel');
         assert.strictEqual(mapLayers.length, 3, 'map target: base + eq + knob (no cover halo)');
-        assert.strictEqual(panelLayers.length, 2, 'panel target: top + bc');
+        assert.strictEqual(panelLayers.length, 3, 'panel target: top + bc + ETA');
         assert.ok(mapLayers.some((l) => l.class === 'content' && l.contend === 1 && l.w === 1088 && l.h === 480));
         assert.ok(mapLayers.some((l) => l.class === 'overlay' && l.x === 520 && l.y === 232 && l.w === 288 && l.h === 56));
         assert.ok(mapLayers.some((l) => l.class === 'overlay' && l.x === 312 && l.y === 418 && l.w === 502 && l.h === 44));
         assert.ok(!mapLayers.some((l) => l.x === 296 && l.y === 62), 'cover halo layer was removed');
         const top = panelLayers.find((l) => l.x === 720 && l.y === 600);
         const bc = panelLayers.find((l) => l.x === 1268 && l.y === 186);
+        const eta = panelLayers.find((l) => l.x === 720 && l.y === 22);
         assert.ok(top && top.w === 480 && top.h === 78, 'xView layer at bottom centre');
         assert.ok(bc && bc.w === 392 && bc.h === 338, 'BC layer');
+        assert.ok(eta && eta.w === 480 && eta.h === 78, 'ETA layer at top centre');
         for (const l of layers.values()) {
             assert.ok(l.iw === l.w && l.ih === l.h, 'image buffer matches layer rect');
             assert.ok((frameCounts.get(l.ref) || 0) >= 1, 'every layer gets pixels');
@@ -203,15 +213,15 @@ async function main() {
         await sleep(400);
         assert.strictEqual(frameCounts.get(top.ref), topFrameBefore + 2, 'same heading/altitude does not redraw the top layer');
 
-        // Unified panel switch hides/releases top xView and BC card together.
+        // Unified panel switch hides/releases top xView, BC card and ETA together.
         fs.writeFileSync(displayPath, JSON.stringify({ media: true, panel: false }));
-        await waitFor(() => visible.get(top.ref) === false && visible.get(bc.ref) === false,
-            3000, 'top and BC hidden by panel switch');
+        await waitFor(() => visible.get(top.ref) === false && visible.get(bc.ref) === false && visible.get(eta.ref) === false,
+            3000, 'top, BC and ETA hidden by panel switch');
         assert.ok(mapLayers.every((l) => visible.get(l.ref) === true), 'media stays visible when panel off');
         fs.writeFileSync(displayPath, JSON.stringify({ media: false, panel: false }));
         await waitFor(() => mapLayers.every((l) => visible.get(l.ref) === false),
             3000, 'media hidden by display switch while still active');
-        assert.ok(visible.get(top.ref) === false && visible.get(bc.ref) === false);
+        assert.ok(visible.get(top.ref) === false && visible.get(bc.ref) === false && visible.get(eta.ref) === false);
         const hiddenEqCount = frameCounts.get(eqLayer.ref) || 0;
         await sleep(400);
         assert.strictEqual(frameCounts.get(eqLayer.ref) || 0, hiddenEqCount,
@@ -219,18 +229,26 @@ async function main() {
         // Legacy top/bc display files still map to the unified panel switch.
         fs.writeFileSync(displayPath, JSON.stringify({ media: true, top: true, bc: false }));
         await waitFor(() => mapLayers.every((l) => visible.get(l.ref) === true) &&
-            visible.get(top.ref) === false && visible.get(bc.ref) === false,
+            visible.get(top.ref) === false && visible.get(bc.ref) === false && visible.get(eta.ref) === false,
         3000, 'legacy mixed top/bc keeps panel off');
         fs.writeFileSync(displayPath, JSON.stringify({ media: true, panel: true, xviewY: 600 }));
         await waitFor(() => mapLayers.every((l) => visible.get(l.ref) === true) &&
-            visible.get(top.ref) === true && visible.get(bc.ref) === true,
-        3000, 'panel switch re-enables media/top/BC');
+            visible.get(top.ref) === true && visible.get(bc.ref) === true && visible.get(eta.ref) === true,
+        3000, 'panel switch re-enables media/top/BC/ETA');
         // App xView vertical fine-tune moves only the xView layer.
         fs.writeFileSync(displayPath, JSON.stringify({ media: true, panel: true, xviewY: 560 }));
         await waitFor(() => setOps.some((o) => o.ref === top.ref && o.y === 560), 3000, 'xView y moved to 560');
         const moved = setOps.filter((o) => o.ref === top.ref && o.y === 560).pop();
         assert.strictEqual(moved.y, 560);
         assert.ok(!setOps.some((o) => o.ref === bc.ref && o.y === 560), 'BC layer stays fixed');
+        // ETA vertical fine-tune moves only the ETA layer.
+        fs.writeFileSync(displayPath, JSON.stringify({ media: true, panel: true, xviewY: 560, etaY: 60 }));
+        await waitFor(() => setOps.some((o) => o.ref === eta.ref && o.y === 60), 3000, 'ETA y moved to 60');
+        assert.ok(!setOps.some((o) => o.ref === bc.ref && o.y === 60), 'BC layer stays fixed on ETA move');
+        // Navigation inactive hides only the ETA layer.
+        fs.writeFileSync(navPath, JSON.stringify({ active: false, stale: false, timestamp: Date.now() }));
+        await waitFor(() => visible.get(eta.ref) === false, 3000, 'ETA hidden when navigation inactive');
+        assert.ok(visible.get(top.ref) === true && visible.get(bc.ref) === true);
 
         // Media inactive: all three map layers hide and stop animating.
         await sleep(150);

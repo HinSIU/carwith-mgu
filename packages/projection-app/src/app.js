@@ -94,7 +94,7 @@ const COMPONENT_NAMES = [
     'forgetStatus', 'forgetNote', 'forgetList', 'forgetEmpty',
     'debugStatus', 'debugSub', 'debugNote', 'debugToggle', 'debugPort', 'debugAddress', 'debugQr',
     'debugApiHeader', 'debugApiStatus', 'debugApiDebug', 'debugApiLogs', 'debugHint',
-    'displayStatus', 'displayNote', 'displayMedia', 'displayPanel', 'displayXviewY', 'displayHint',
+    'displayStatus', 'displayNote', 'displayMedia', 'displayPanel', 'displayXviewY', 'displayEtaY', 'displayHint',
 ];
 const QR_MAX_PX = 240;
 
@@ -496,6 +496,7 @@ class CarWithApplication extends OnlineApp {
                 view.panel.on ? '扩展区已关闭，原厂 BC 卡片将恢复' : '扩展区已开启');
         });
         this._bind('displayXviewY', () => this._editXviewY());
+        this._bind('displayEtaY', () => this._editEtaY());
         this._bind('wifiPower', () => {
             const w = this._wifi();
             if (!w || !w.available) {
@@ -664,6 +665,21 @@ class CarWithApplication extends OnlineApp {
                 return;
             }
             this._command('xview-y', { y: y }, 'display', 'xView 垂直位置已设为 ' + y);
+        });
+    }
+
+    _editEtaY() {
+        this._setNote('display', '');
+        this._render();
+        this._spell('ETA 垂直位置', 'display').then((text) => {
+            if (text === null) return;
+            const y = model.parseEtaY(text);
+            if (y === null) {
+                this._setNote('display', '垂直位置范围应为 8-120');
+                this._render();
+                return;
+            }
+            this._command('eta-y', { y: y }, 'display', 'ETA 垂直位置已设为 ' + y);
         });
     }
 
@@ -940,7 +956,8 @@ class CarWithApplication extends OnlineApp {
             this._pair('displayMedia', display.media.left, display.media.right);
             this._pair('displayPanel', display.panel.left, display.panel.right);
             this._pair('displayXviewY', display.xviewY.left, display.xviewY.right);
-            this._text('displayHint', '扩展区（顶部 xView 与 BC 功能卡）共用同一 panel 区域，统一开启或关闭；xView 默认位于底部中央，垂直位置可输入 520-642 微调');
+            this._pair('displayEtaY', display.etaY.left, display.etaY.right);
+            this._text('displayHint', '扩展区（顶部 xView 与 BC 功能卡）共用同一 panel 区域；xView/ETA 垂直位置可分别输入 520-642 / 8-120 微调');
         }
     }
 }

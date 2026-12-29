@@ -23,7 +23,7 @@ const COMPONENT_NAMES = [
     'forgetStatus', 'forgetNote', 'forgetList', 'forgetEmpty',
     'debugStatus', 'debugSub', 'debugNote', 'debugToggle', 'debugPort', 'debugAddress', 'debugQr',
     'debugApiHeader', 'debugApiStatus', 'debugApiDebug', 'debugApiLogs', 'debugHint',
-    'displayStatus', 'displayNote', 'displayMedia', 'displayPanel', 'displayXviewY', 'displayHint',
+    'displayStatus', 'displayNote', 'displayMedia', 'displayPanel', 'displayXviewY', 'displayEtaY', 'displayHint',
 ];
 
 function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
@@ -67,7 +67,7 @@ async function main() {
             source: '', manualHold: false, manualSearching: false, lastAction: '', lastError: '', videoFrames: 0, bridge: {},
         },
         debug: { requested: false, listening: false, port: 8787, ip: '', url: '', error: '' },
-        display: { media: true, panel: true, xviewY: 600 },
+        display: { media: true, panel: true, xviewY: 600, etaY: 22 },
     };
     const requests = [];
     let occupiedPort = 8787;
@@ -158,7 +158,7 @@ async function main() {
                 response.message = '调试接口已关闭';
             }
         } else if (cmd === 'display-set') {
-            if (!state.display) state.display = { media: true, panel: true, xviewY: 600 };
+            if (!state.display) state.display = { media: true, panel: true, xviewY: 600, etaY: 22 };
             if (['media', 'panel'].indexOf(req.key) < 0) {
                 response = { ok: false, error: '未知显示项目' };
             } else {
@@ -171,6 +171,13 @@ async function main() {
             } else {
                 state.display.xviewY = req.y;
                 response.message = 'xView 垂直位置已设为 ' + req.y;
+            }
+        } else if (cmd === 'eta-y') {
+            if (!(req.y >= 8 && req.y <= 120)) {
+                response = { ok: false, error: '垂直位置范围应为 8-120' };
+            } else {
+                state.display.etaY = req.y;
+                response.message = 'ETA 垂直位置已设为 ' + req.y;
             }
         } else if (cmd === 'debug-port') {
             const d = state.debug;
@@ -459,6 +466,7 @@ async function main() {
         assert.strictEqual(col('displayMedia', 'Text2ndCol'), '开');
         assert.strictEqual(col('displayPanel', 'Text2ndCol'), '开');
         assert.strictEqual(col('displayXviewY', 'Text2ndCol'), '600 · 修改');
+        assert.strictEqual(col('displayEtaY', 'Text2ndCol'), '22 · 修改');
         await sleep(450);
         components.displayMedia.trigger(0);
         await waitFor(() => counts['display-set'] === 1, 3000, 'display media toggle request');
@@ -488,6 +496,17 @@ async function main() {
         components.displayXviewY.trigger(0);
         await waitFor(() => text('displayNote') === '垂直位置范围应为 520-642', 3000, 'xview-y range note');
         assert.strictEqual(counts['xview-y'], 1, 'out-of-range xview-y is not sent');
+        spellerText = '60';
+        await sleep(450);
+        components.displayEtaY.trigger(0);
+        await waitFor(() => counts['eta-y'] === 1, 3000, 'eta-y request');
+        assert.deepStrictEqual(requests.filter((r) => r.cmd === 'eta-y').pop(), { cmd: 'eta-y', y: 60 });
+        await waitFor(() => col('displayEtaY', 'Text2ndCol') === '60 · 修改', 3000, 'eta-y label');
+        spellerText = '121';
+        await sleep(450);
+        components.displayEtaY.trigger(0);
+        await waitFor(() => text('displayNote') === '垂直位置范围应为 8-120', 3000, 'eta-y range note');
+        assert.strictEqual(counts['eta-y'], 1, 'out-of-range eta-y is not sent');
 
         // Back to main then open debug page
         rhmi._show('main');

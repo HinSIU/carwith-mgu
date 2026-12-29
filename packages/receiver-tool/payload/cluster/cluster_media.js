@@ -29,9 +29,13 @@ const DEFAULT_MEDIA = '/run/carwith/media.json';
 const DEFAULT_COVER = '/run/carwith/media-cover.bin';
 const DEFAULT_SOCKET = '/dev/shm/cluster-render/render.sock';
 const DEFAULT_VEHICLE = '/run/carwith/vehicle.json';
+const DEFAULT_NAV = '/run/carwith/nav.json';
 const XVIEW_DEFAULT_Y = 600;
 const XVIEW_MIN_Y = 520;
 const XVIEW_MAX_Y = 642;
+const ETA_DEFAULT_Y = 22;
+const ETA_MIN_Y = 8;
+const ETA_MAX_Y = 120;
 
 function log(message) {
     process.stderr.write('carwith-cluster: ' + String(message) + '\n');
@@ -44,6 +48,7 @@ function parseArgs(argv) {
         socket: DEFAULT_SOCKET,
         target: 'map',
         vehicle: DEFAULT_VEHICLE,
+        nav: DEFAULT_NAV,
         displaySettings: process.env.CARWITH_DISPLAY_JSON || '/run/carwith/display.json',
         python: process.env.CARWITH_PYTHON || '/var/opt/mgu-python/current/bin/python3',
         noPanel: false,
@@ -56,6 +61,7 @@ function parseArgs(argv) {
         else if (a === '--socket' && i + 1 < argv.length) out.socket = argv[++i];
         else if (a === '--target' && i + 1 < argv.length) out.target = argv[++i];
         else if (a === '--vehicle' && i + 1 < argv.length) out.vehicle = argv[++i];
+        else if (a === '--nav' && i + 1 < argv.length) out.nav = argv[++i];
         else if (a === '--display-settings' && i + 1 < argv.length) out.displaySettings = argv[++i];
         else if (a === '--python' && i + 1 < argv.length) out.python = argv[++i];
         else if (a === '--no-panel') out.noPanel = true;
@@ -1049,6 +1055,105 @@ function renderTopCard(now, font, altitudeM, headingDeg) {
     drawPlainText(cv, f, compDeg, x + wDir + valueGap, baseline, Math.ceil(wDeg) + 4, size, white, 'left', true);
     return cv.data;
 }
+
+/* ---------- top navigation ETA (same visual family as bottom xView) ---------- */
+
+function drawEtaFlag(cv, cx, cy, size, color) {
+    const s = size / 30;
+    const pt = function (x, y) { return [cx + x * s, cy + y * s]; };
+    const line = function (x1, y1, x2, y2, width, c) {
+        const a = pt(x1, y1), b = pt(x2, y2);
+        cv.drawLine(a[0], a[1], b[0], b[1], Math.max(1.2, width * s), c);
+    };
+    line(-6, 13, -6, -12, 1.8, color);
+    const flag = [[-6, -10], [9, -10], [5, -5], [9, 0], [-6, 0]];
+    for (let i = 0; i < flag.length - 1; i++) {
+        line(flag[i][0], flag[i][1], flag[i + 1][0], flag[i + 1][1], 1.8, color);
+    }
+    const top = pt(-6, -12);
+    cv.fillCircle(top[0], top[1], Math.max(1.4, 1.7 * s), [255, 154, 74, 255]);
+}
+
+function drawEtaClock(cv, cx, cy, color) {
+    cv.strokeCircle(cx, cy, 9.8, 1.6, [color[0], color[1], color[2], 220]);
+    cv.drawLine(cx, cy - 5.4, cx, cy, 1.6, [color[0], color[1], color[2], 230]);
+    cv.drawLine(cx, cy, cx + 4.2, cy + 2.4, 1.6, [color[0], color[1], color[2], 230]);
+    cv.fillCircle(cx, cy, 1.7, [242, 246, 251, 255]);
+}
+
+function formatEtaData(nav, nowMs) {
+    if (!nav || typeof nav !== 'object' || nav.active !== true || nav.stale === true) return null;
+    const dist = finiteOrNull(nav.remainingDistanceMeters);
+    if (dist === null || dist < 0) return null;
+    const remSec = finiteOrNull(nav.remainingTimeSeconds);
+    const etaSec = finiteOrNull(nav.etaEpochSeconds);
+    let etaMs = null;
+    if (etaSec !== null && etaSec > 0) etaMs = etaSec * 1000;
+    else if (remSec !== null && remSec >= 0) {
+        const base = finiteOrNull(nav.timestamp) && nav.timestamp > 0 ? nav.timestamp : nowMs;
+        etaMs = base + remSec * 1000;
+    }
+    if (etaMs === null) return null;
+    const remainingSec = (remSec !== null && remSec >= 0) ? remSec : Math.max(0, (etaMs - nowMs) / 1000);
+    const minutes = Math.max(0, Math.round(remainingSec / 60));
+    const dt = new Date(etaMs);
+    const etaText = (dt.getHours() < 10 ? '0' : '') + dt.getHours() + ':' +
+        (dt.getMinutes() < 10 ? '0' : '') + dt.getMinutes();
+    let distanceText, unit;
+    if (dist >= 1000) {
+        distanceText = (dist / 1000).toFixed(1);
+        unit = 'km';
+    } else {
+        distanceText = String(Math.round(dist));
+        unit = 'm';
+    }
+    return {
+        distanceText: distanceText,
+        unit: unit,
+        etaText: etaText,
+        remainingText: minutes + ' min',
+        visualKey: [distanceText, unit, etaText, minutes].join('|'),
+    };
+}
+
+function renderEtaCard(data, font) {
+    const cv = new Canvas(480, 78);
+    const f = font || fontForTop;
+    const white = [242, 246, 251, 255];
+    const silver = [203, 216, 230, 255];
+    const muted = [142, 166, 191, 255];
+    const iconSize = 27;
+    const clockD = 20;
+    const valueSize = 22;
+    const unitSize = 14;
+    const gapIcon = 8;
+    const gapGroup = 22;
+    const gapClock = 8;
+    const gapRem = 20;
+    const gapUnit = 5;
+    const wDistNum = textWidth(f, data.distanceText, valueSize);
+    const wDistUnit = textWidth(f, data.unit, unitSize);
+    const wEta = textWidth(f, data.etaText, valueSize);
+    const wRem = textWidth(f, data.remainingText, unitSize);
+    const total = iconSize + gapIcon + wDistNum + gapUnit + wDistUnit + gapGroup +
+        clockD + gapClock + wEta + gapRem + wRem;
+    let x = (480 - total) / 2;
+    const cy = 39;
+    const baseline = 50;
+
+    drawEtaFlag(cv, x + iconSize / 2, cy, iconSize, silver);
+    x += iconSize + gapIcon;
+    drawPlainText(cv, f, data.distanceText, x, baseline, Math.ceil(wDistNum) + 4, valueSize, white, 'left', true);
+    x += wDistNum + gapUnit;
+    drawPlainText(cv, f, data.unit, x, baseline, Math.ceil(wDistUnit) + 4, unitSize, muted, 'left', false);
+    x += wDistUnit + gapGroup;
+    drawEtaClock(cv, x + clockD / 2, cy, silver);
+    x += clockD + gapClock;
+    drawPlainText(cv, f, data.etaText, x, baseline, Math.ceil(wEta) + 4, valueSize, white, 'left', true);
+    x += wEta + gapRem;
+    drawPlainText(cv, f, data.remainingText, x, baseline, Math.ceil(wRem) + 4, unitSize, muted, 'left', false);
+    return cv.data;
+}
 let fontForTop = null;
 
 /* ---------- drawing helpers for widgets ---------- */
@@ -1403,7 +1508,12 @@ function readDisplaySettings(file) {
         xviewY = Math.round(d.xviewY);
     }
     xviewY = Math.max(XVIEW_MIN_Y, Math.min(XVIEW_MAX_Y, xviewY));
-    return { media: d.media !== false, panel: panel, xviewY: xviewY };
+    let etaY = ETA_DEFAULT_Y;
+    if (typeof d.etaY === 'number' && isFinite(d.etaY)) {
+        etaY = Math.round(d.etaY);
+    }
+    etaY = Math.max(ETA_MIN_Y, Math.min(ETA_MAX_Y, etaY));
+    return { media: d.media !== false, panel: panel, xviewY: xviewY, etaY: etaY };
 }
 
 const PAUSE_HOLD_MS = 2200;
@@ -1464,10 +1574,12 @@ function main() {
         topVehicleKey: '', topAltitudeM: null, topHeadingDeg: null,
         topDrawnAltitude: undefined, topDrawnHeading: undefined,
         vehicle: null, vehicleKey: '', bcPage: 1, bcClicks: 0, bcInit: false, bcVisualKey: '',
+        etaKey: '', etaNav: null, etaVisualKey: '', etaVisible: false,
         display: readDisplaySettings(args.displaySettings), displayApplied: '',
     };
-    state.displayApplied = [state.display.media, state.display.panel, state.display.xviewY].join('|');
-    let layer = { base: 0, eq: 0, knob: 0, top: 0, bc: 0 };
+    state.displayApplied = [state.display.media, state.display.panel,
+        state.display.xviewY, state.display.etaY].join('|');
+    let layer = { base: 0, eq: 0, knob: 0, top: 0, bc: 0, eta: 0 };
     let crReady = false;
     const cr = new ClusterRender('carwith_media', args.socket);
 
@@ -1486,6 +1598,7 @@ function main() {
         if (!args.noPanel) {
             layer.top = cr.image({ target: 'panel', klass: 'overlay', z: 20, x: 720, y: state.display.xviewY, w: 480, h: 78, iw: 480, ih: 78, visible: true, contend: false });
             layer.bc = cr.image({ target: 'panel', klass: 'overlay', z: 21, x: 1268, y: 186, w: 392, h: 338, iw: 392, ih: 338, visible: true, contend: false });
+            layer.eta = cr.image({ target: 'panel', klass: 'overlay', z: 22, x: 720, y: state.display.etaY, w: 480, h: 78, iw: 480, ih: 78, visible: false, contend: false });
         }
     }
 
@@ -1541,17 +1654,26 @@ function main() {
             if (state.display.panel) showBc();
             else setVisible(layer.bc, false);
         }
+        if (layer.eta) {
+            if (!state.display.panel) {
+                setVisible(layer.eta, false);
+                state.etaVisible = false;
+            } else {
+                refreshEta(true);
+            }
+        }
     }
 
     function applyDisplay(force) {
         const next = readDisplaySettings(args.displaySettings);
-        const key = [next.media, next.panel, next.xviewY].join('|');
+        const key = [next.media, next.panel, next.xviewY, next.etaY].join('|');
         if (!force && key === state.displayApplied) return;
         const prev = state.displayApplied;
         state.display = next;
         state.displayApplied = key;
         if (prev && prev !== key) {
-            log('display toggles media=' + next.media + ' panel=' + next.panel + ' xviewY=' + next.xviewY);
+            log('display toggles media=' + next.media + ' panel=' + next.panel +
+                ' xviewY=' + next.xviewY + ' etaY=' + next.etaY);
         }
         if (!crReady) return;
         if (!next.media) hideMediaLayers();
@@ -1564,6 +1686,15 @@ function main() {
         if (layer.bc) {
             if (next.panel) showBc();
             else setVisible(layer.bc, false);
+        }
+        if (layer.eta) {
+            cr.set(layer.eta, { y: next.etaY });
+            if (!next.panel) {
+                setVisible(layer.eta, false);
+                state.etaVisible = false;
+            } else {
+                refreshEta(true);
+            }
         }
     }
 
@@ -1655,6 +1786,36 @@ function main() {
         }
     }
 
+    function refreshEta(force) {
+        if (!state.display.panel) {
+            if (layer.eta && state.etaVisible) {
+                setVisible(layer.eta, false);
+                state.etaVisible = false;
+            }
+            state.etaVisualKey = '';
+            return;
+        }
+        const nkey = fileKey(args.nav);
+        if (force || nkey !== state.etaKey) {
+            state.etaKey = nkey;
+            state.etaNav = nkey ? readJson(args.nav) : null;
+        }
+        const data = formatEtaData(state.etaNav, Date.now());
+        if (!crReady || !layer.eta || !data) {
+            if (layer.eta && state.etaVisible) {
+                setVisible(layer.eta, false);
+                state.etaVisible = false;
+            }
+            state.etaVisualKey = '';
+            return;
+        }
+        if (!force && data.visualKey === state.etaVisualKey && state.etaVisible) return;
+        state.etaVisualKey = data.visualKey;
+        sendLayer(layer.eta, renderEtaCard(data, font));
+        setVisible(layer.eta, true);
+        state.etaVisible = true;
+    }
+
     function refreshTop(force) {
         const vkey = fileKey(args.vehicle);
         if (force || vkey !== state.topVehicleKey) {
@@ -1719,6 +1880,7 @@ function main() {
         try { refreshMedia(false); } catch (e) { log('media refresh: ' + (e && e.message || e)); }
         try { refreshTop(false); } catch (e) { log('top refresh: ' + (e && e.message || e)); }
         try { refreshBC(false); } catch (e) { log('bc refresh: ' + (e && e.message || e)); }
+        try { refreshEta(false); } catch (e) { log('eta refresh: ' + (e && e.message || e)); }
     }, 120);
 
     const anim = setInterval(function () {
@@ -1763,6 +1925,8 @@ module.exports = {
     renderEq: renderEq,
     renderKnob: renderKnob,
     renderTopCard: renderTopCard,
+    renderEtaCard: renderEtaCard,
+    formatEtaData: formatEtaData,
     compassLabel: compassLabel,
     altitudeLabel: altitudeLabel,
     wrapLyricLines: wrapLyricLines,

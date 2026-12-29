@@ -109,6 +109,32 @@ assert.ok(changedPixels(topAlt, media.renderTopCard(new Date(2026, 11, 28), font
 assert.ok(changedPixels(topAlt, media.renderTopCard(new Date(2026, 11, 28), font, 45, 10)) > 50, 'heading change should redraw the top card');
 assert.strictEqual(changedPixels(topAlt, media.renderTopCard(new Date(2026, 11, 28), font, 45, 293)), 0, 'altitude/compass card is deterministic');
 
+// Top navigation ETA card: same visual family as xView; hidden when data is absent.
+const etaNow = new Date(2026, 11, 29, 14, 0, 0).getTime();
+const etaData = media.formatEtaData({
+    active: true, stale: false, timestamp: etaNow,
+    remainingDistanceMeters: 12400, remainingTimeSeconds: 4800,
+}, etaNow);
+assert.ok(etaData, 'active navigation with remaining distance/time yields ETA data');
+assert.strictEqual(etaData.distanceText, '12.4');
+assert.strictEqual(etaData.unit, 'km');
+assert.strictEqual(etaData.remainingText, '80 min');
+assert.ok(/^\d\d:\d\d$/.test(etaData.etaText), 'ETA is formatted as HH:MM');
+assert.strictEqual(media.formatEtaData({ active: false }, etaNow), null, 'inactive navigation hides ETA');
+assert.strictEqual(media.formatEtaData({
+    active: true, stale: false, remainingDistanceMeters: 12400, remainingTimeSeconds: null,
+}, etaNow), null, 'missing ETA time hides ETA');
+const etaCard = media.renderEtaCard(etaData, font);
+assert.strictEqual(etaCard.length, 480 * 78 * 4);
+assert.ok(countAlpha(etaCard, 20) > 300, 'ETA card draws flag/clock icons and values');
+assert.ok(changedPixels(etaCard, media.renderEtaCard(Object.assign({}, etaData, { remainingText: '79 min' }), font)) > 50);
+const etaMeters = media.formatEtaData({
+    active: true, stale: false, remainingDistanceMeters: 850, remainingTimeSeconds: 120,
+}, etaNow);
+assert.strictEqual(etaMeters.distanceText, '850');
+assert.strictEqual(etaMeters.unit, 'm');
+assert.strictEqual(etaMeters.remainingText, '2 min');
+
 const metricUnits = { tempUnit: 'C', pressUnit: 'bar', distUnit: 'km', fuelUnit: 'l_100km', powerUnit: 'kw', torqueUnit: 'nm' };
 const vehicle = {
     tpms: {
