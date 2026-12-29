@@ -34,6 +34,24 @@ function displayPanelOn(display) {
     return d.top !== false && d.bc !== false;
 }
 
+const XVIEW_Y_MIN = 520;
+const XVIEW_Y_MAX = 642;
+const XVIEW_Y_DEFAULT = 600;
+
+function xviewYValue(display) {
+    const d = display && typeof display === 'object' ? display : {};
+    const n = Number(d.xviewY);
+    if (!isFinite(n)) return XVIEW_Y_DEFAULT;
+    return Math.max(XVIEW_Y_MIN, Math.min(XVIEW_Y_MAX, Math.round(n)));
+}
+
+function parseXviewY(text) {
+    const value = String(text == null ? '' : text).trim();
+    if (!/^[0-9]{3}$/.test(value)) return null;
+    const y = Number(value);
+    return y >= XVIEW_Y_MIN && y <= XVIEW_Y_MAX ? y : null;
+}
+
 function displayLabel(display) {
     const d = display && typeof display === 'object' ? display : {};
     const items = [['媒体', d.media !== false], ['扩展区', displayPanelOn(d)]];
@@ -44,6 +62,7 @@ function displayView(status, note) {
     const d = (status && status.display && typeof status.display === 'object') ? status.display : {};
     const media = d.media !== false;
     const panel = displayPanelOn(d);
+    const xviewY = xviewYValue(d);
     const count = (media ? 1 : 0) + (panel ? 1 : 0);
     const row = function (on) { return on ? '开' : '关'; };
     return {
@@ -51,6 +70,7 @@ function displayView(status, note) {
         note: note ? String(note) : '关闭后对应区域恢复原厂显示；设置会保存到车机配置',
         media: { left: '中央媒体区', right: row(media), on: media },
         panel: { left: '扩展区', right: row(panel), on: panel },
+        xviewY: { left: 'xView 垂直位置', right: String(xviewY) + ' · 修改', y: xviewY },
         label: displayLabel(d),
     };
 }
@@ -236,6 +256,11 @@ module.exports = {
     debugView: debugView,
     displayView: displayView,
     displayPanelOn: displayPanelOn,
+    xviewYValue: xviewYValue,
+    parseXviewY: parseXviewY,
+    XVIEW_Y_MIN: XVIEW_Y_MIN,
+    XVIEW_Y_MAX: XVIEW_Y_MAX,
+    XVIEW_Y_DEFAULT: XVIEW_Y_DEFAULT,
     displayLabel: displayLabel,
     transportState: transportState,
     networkLabel: networkLabel,

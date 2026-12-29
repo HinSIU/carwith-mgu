@@ -146,9 +146,9 @@ async function main() {
         assert.ok(mapLayers.some((l) => l.class === 'overlay' && l.x === 520 && l.y === 232 && l.w === 288 && l.h === 56));
         assert.ok(mapLayers.some((l) => l.class === 'overlay' && l.x === 312 && l.y === 418 && l.w === 502 && l.h === 44));
         assert.ok(!mapLayers.some((l) => l.x === 296 && l.y === 62), 'cover halo layer was removed');
-        const top = panelLayers.find((l) => l.x === 720 && l.y === 22);
+        const top = panelLayers.find((l) => l.x === 720 && l.y === 600);
         const bc = panelLayers.find((l) => l.x === 1268 && l.y === 186);
-        assert.ok(top && top.w === 480 && top.h === 78, 'top date layer');
+        assert.ok(top && top.w === 480 && top.h === 78, 'xView layer at bottom centre');
         assert.ok(bc && bc.w === 392 && bc.h === 338, 'BC layer');
         for (const l of layers.values()) {
             assert.ok(l.iw === l.w && l.ih === l.h, 'image buffer matches layer rect');
@@ -221,10 +221,16 @@ async function main() {
         await waitFor(() => mapLayers.every((l) => visible.get(l.ref) === true) &&
             visible.get(top.ref) === false && visible.get(bc.ref) === false,
         3000, 'legacy mixed top/bc keeps panel off');
-        fs.writeFileSync(displayPath, JSON.stringify({ media: true, panel: true }));
+        fs.writeFileSync(displayPath, JSON.stringify({ media: true, panel: true, xviewY: 600 }));
         await waitFor(() => mapLayers.every((l) => visible.get(l.ref) === true) &&
             visible.get(top.ref) === true && visible.get(bc.ref) === true,
         3000, 'panel switch re-enables media/top/BC');
+        // App xView vertical fine-tune moves only the xView layer.
+        fs.writeFileSync(displayPath, JSON.stringify({ media: true, panel: true, xviewY: 560 }));
+        await waitFor(() => setOps.some((o) => o.ref === top.ref && o.y === 560), 3000, 'xView y moved to 560');
+        const moved = setOps.filter((o) => o.ref === top.ref && o.y === 560).pop();
+        assert.strictEqual(moved.y, 560);
+        assert.ok(!setOps.some((o) => o.ref === bc.ref && o.y === 560), 'BC layer stays fixed');
 
         // Media inactive: all three map layers hide and stop animating.
         await sleep(150);

@@ -292,31 +292,38 @@ class DisplayAndHotspotTests(unittest.TestCase):
             service = UiService(runtime, config, uplink=uplink, transport=FakeTransport(),
                                 debug=FakeDebug(), version="0.10.0")
             self.assertEqual(service.handle({"cmd": "status"})["status"]["display"],
-                             {"media": True, "panel": True})
+                             {"media": True, "panel": True, "xviewY": 600})
             res = service.handle({"cmd": "display-set", "key": "media", "on": False})
             self.assertTrue(res["ok"])
             self.assertEqual(service.handle({"cmd": "status"})["status"]["display"],
-                             {"media": False, "panel": True})
+                             {"media": False, "panel": True, "xviewY": 600})
             res = service.handle({"cmd": "display-set", "key": "panel", "on": False})
             self.assertTrue(res["ok"])
             self.assertEqual(service.handle({"cmd": "status"})["status"]["display"],
-                             {"media": False, "panel": False})
+                             {"media": False, "panel": False, "xviewY": 600})
+            res = service.handle({"cmd": "xview-y", "y": 560})
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["display"]["xviewY"], 560)
             disk = json.loads(cfg_path.read_text(encoding="utf-8"))
             self.assertEqual(disk["mode"], "phone_hotspot", "existing config keys preserved")
-            self.assertEqual(disk["display"], {"media": False, "panel": False})
+            self.assertEqual(disk["display"], {"media": False, "panel": False, "xviewY": 560})
             run_display = json.loads((runtime / "display.json").read_text(encoding="utf-8"))
             self.assertIs(run_display["media"], False)
             self.assertIs(run_display["panel"], False)
+            self.assertEqual(run_display["xviewY"], 560)
             # Legacy app command names still map to the unified panel switch.
             res = service.handle({"cmd": "display-set", "key": "top", "on": True})
             self.assertTrue(res["ok"])
-            self.assertEqual(res["display"], {"media": False, "panel": True})
+            self.assertEqual(res["display"], {"media": False, "panel": True, "xviewY": 560})
             res = service.handle({"cmd": "display-set", "key": "bc", "on": False})
             self.assertTrue(res["ok"])
-            self.assertEqual(res["display"], {"media": False, "panel": False})
+            self.assertEqual(res["display"], {"media": False, "panel": False, "xviewY": 560})
+            for bad_y in (519, 643, "560", True, None):
+                res = service.handle({"cmd": "xview-y", "y": bad_y})
+                self.assertFalse(res["ok"], bad_y)
             # A fresh service reloads persisted switches from config.json.
             again = DisplaySettings(runtime, config)
-            self.assertEqual(again.snapshot(), {"media": False, "panel": False})
+            self.assertEqual(again.snapshot(), {"media": False, "panel": False, "xviewY": 560})
             bad = service.handle({"cmd": "display-set", "key": "weather", "on": True})
             self.assertFalse(bad["ok"])
             self.assertIn("未知", bad["error"])
@@ -332,10 +339,11 @@ class DisplayAndHotspotTests(unittest.TestCase):
                 "display": {"media": False, "top": True, "bc": False},
             }), encoding="utf-8")
             settings = DisplaySettings(runtime, config)
-            self.assertEqual(settings.snapshot(), {"media": False, "panel": False})
+            self.assertEqual(settings.snapshot(), {"media": False, "panel": False, "xviewY": 600})
             runtime_display = json.loads((runtime / "display.json").read_text(encoding="utf-8"))
             self.assertIs(runtime_display["media"], False)
             self.assertIs(runtime_display["panel"], False)
+            self.assertEqual(runtime_display["xviewY"], 600)
 
     def test_hotspot_recovery_rescans_and_reconnects_saved_network(self):
         class Uplink:

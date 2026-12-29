@@ -23,7 +23,7 @@ const COMPONENT_NAMES = [
     'forgetStatus', 'forgetNote', 'forgetList', 'forgetEmpty',
     'debugStatus', 'debugSub', 'debugNote', 'debugToggle', 'debugPort', 'debugAddress', 'debugQr',
     'debugApiHeader', 'debugApiStatus', 'debugApiDebug', 'debugApiLogs', 'debugHint',
-    'displayStatus', 'displayNote', 'displayMedia', 'displayPanel', 'displayHint',
+    'displayStatus', 'displayNote', 'displayMedia', 'displayPanel', 'displayXviewY', 'displayHint',
 ];
 
 function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
@@ -67,7 +67,7 @@ async function main() {
             source: '', manualHold: false, manualSearching: false, lastAction: '', lastError: '', videoFrames: 0, bridge: {},
         },
         debug: { requested: false, listening: false, port: 8787, ip: '', url: '', error: '' },
-        display: { media: true, panel: true },
+        display: { media: true, panel: true, xviewY: 600 },
     };
     const requests = [];
     let occupiedPort = 8787;
@@ -158,12 +158,19 @@ async function main() {
                 response.message = '调试接口已关闭';
             }
         } else if (cmd === 'display-set') {
-            if (!state.display) state.display = { media: true, panel: true };
+            if (!state.display) state.display = { media: true, panel: true, xviewY: 600 };
             if (['media', 'panel'].indexOf(req.key) < 0) {
                 response = { ok: false, error: '未知显示项目' };
             } else {
                 state.display[req.key] = !!req.on;
                 response.message = '显示设置已更新';
+            }
+        } else if (cmd === 'xview-y') {
+            if (!(req.y >= 520 && req.y <= 642)) {
+                response = { ok: false, error: '垂直位置范围应为 520-642' };
+            } else {
+                state.display.xviewY = req.y;
+                response.message = 'xView 垂直位置已设为 ' + req.y;
             }
         } else if (cmd === 'debug-port') {
             const d = state.debug;
@@ -451,6 +458,7 @@ async function main() {
         await waitFor(() => text('displayStatus') === '显示区域 2/2 已开启', 3000, 'display status');
         assert.strictEqual(col('displayMedia', 'Text2ndCol'), '开');
         assert.strictEqual(col('displayPanel', 'Text2ndCol'), '开');
+        assert.strictEqual(col('displayXviewY', 'Text2ndCol'), '600 · 修改');
         await sleep(450);
         components.displayMedia.trigger(0);
         await waitFor(() => counts['display-set'] === 1, 3000, 'display media toggle request');
@@ -467,6 +475,19 @@ async function main() {
             3000, 'display panel off');
         assert.strictEqual(state.display.media, false);
         assert.strictEqual(state.display.panel, false);
+
+        // xView vertical position fine-tune via system speller
+        spellerText = '560';
+        await sleep(450);
+        components.displayXviewY.trigger(0);
+        await waitFor(() => counts['xview-y'] === 1, 3000, 'xview-y request');
+        assert.deepStrictEqual(requests.filter((r) => r.cmd === 'xview-y').pop(), { cmd: 'xview-y', y: 560 });
+        await waitFor(() => col('displayXviewY', 'Text2ndCol') === '560 · 修改', 3000, 'xview-y label');
+        spellerText = '643';
+        await sleep(450);
+        components.displayXviewY.trigger(0);
+        await waitFor(() => text('displayNote') === '垂直位置范围应为 520-642', 3000, 'xview-y range note');
+        assert.strictEqual(counts['xview-y'], 1, 'out-of-range xview-y is not sent');
 
         // Back to main then open debug page
         rhmi._show('main');

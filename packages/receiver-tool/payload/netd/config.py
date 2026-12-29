@@ -11,6 +11,9 @@ MODES = ("auto", "direct", "phone_hotspot", "car_hotspot")
 INTERFACE_CONFIG_RE = re.compile(r"^(?:auto|wlan[0-9]+)$")
 GROUP_PREFIX_RE = re.compile(r"^p2p$")
 PHONE_CONFIG_RE = re.compile(r"^(?:(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2})?$")
+XVIEW_Y_MIN = 520
+XVIEW_Y_MAX = 642
+XVIEW_Y_DEFAULT = 600
 
 DEFAULT_CONFIG = {
     "version": 1,
@@ -29,6 +32,7 @@ DEFAULT_CONFIG = {
     "display": {
         "media": True,
         "panel": True,
+        "xviewY": XVIEW_Y_DEFAULT,
     },
     "debug": {
         "capture": False,
@@ -108,6 +112,9 @@ def validate_config(data):
     for key in ("media", "panel"):
         if not isinstance(result["display"][key], bool):
             raise ConfigError("display." + key + " must be boolean")
+    xview_y = result["display"]["xviewY"]
+    if isinstance(xview_y, bool) or not isinstance(xview_y, int) or not (XVIEW_Y_MIN <= xview_y <= XVIEW_Y_MAX):
+        raise ConfigError("display.xviewY must be an integer from %d to %d" % (XVIEW_Y_MIN, XVIEW_Y_MAX))
     if not isinstance(result["debug"]["capture"], bool):
         raise ConfigError("debug.capture must be boolean")
     if not isinstance(result["debug"]["logRawFrames"], bool):

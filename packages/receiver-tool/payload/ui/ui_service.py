@@ -250,23 +250,33 @@ class UplinkClient:
 
 
 class DisplaySettings:
-    """Persisted display switches (media area / shared panel target).
+    """Persisted display switches (media area / shared panel target / xView Y).
 
     The top xView and BC card share one cluster-render panel target, so they
-    are a single on/off switch. The settings live in
-    /var/opt/carwith/config.json under "display" and are mirrored to
+    are a single on/off switch. xviewY is the vertical world coordinate of the
+    xView layer (default bottom-centre 600, adjustable 520-642). The settings
+    live in /var/opt/carwith/config.json under "display" and are mirrored to
     /run/carwith/display.json for carwith-cluster to poll.
     """
 
     KEYS = ("media", "panel")
+    XVIEW_Y_MIN = 520
+    XVIEW_Y_MAX = 642
+    XVIEW_Y_DEFAULT = 600
 
     def __init__(self, runtime_dir, config_dir):
         self.runtime_path = Path(runtime_dir) / "display.json"
         self.config_path = Path(config_dir) / "config.json"
-        self.state = {key: True for key in self.KEYS}
+        self.state = {"media": True, "panel": True, "xviewY": self.XVIEW_Y_DEFAULT}
         self.load()
         if self.runtime_path.parent.exists():
             self.write_runtime()
+
+    def _xview_y(self, value):
+        number = int_or(value)
+        if number is None or isinstance(value, bool) or not (self.XVIEW_Y_MIN <= number <= self.XVIEW_Y_MAX):
+            return self.XVIEW_Y_DEFAULT
+        return number
 
     def load(self):
         cfg = read_json(self.config_path) or {}
@@ -278,7 +288,11 @@ class DisplaySettings:
             panel = raw.get("top", True) is not False and raw.get("bc", True) is not False
         else:
             panel = True
-        self.state = {"media": media, "panel": panel}
+        self.state = {
+            "media": media,
+            "panel": panel,
+            "xviewY": self._xview_y(raw.get("xviewY")),
+        }
 
     def snapshot(self):
         return dict(self.state)
@@ -292,13 +306,7 @@ class DisplaySettings:
         except OSError as exc:
             log("display settings runtime write failed: " + str(exc))
 
-    def set(self, key, on):
-        # Accept old app builds that still send top/bc; both map to panel.
-        if key in ("top", "bc"):
-            key = "panel"
-        if key not in self.KEYS:
-            return {"ok": False, "error": "未知显示项目"}
-        self.state[key] = bool(on)
+    def _save(self):
         cfg = read_json(self.config_path)
         if not isinstance(cfg, dict):
             cfg = {"version": 1}
@@ -307,8 +315,29 @@ class DisplaySettings:
             write_json_atomic(self.config_path, cfg, mode=0o600)
         except OSError as exc:
             log("display settings save failed: " + str(exc))
-            return {"ok": False, "error": "显示设置保存失败，请稍后重试"}
+            return False
         self.write_runtime()
+        return True
+
+    def set(self, key, on):
+        # Accept old app builds that still send top/bc; both map to panel.
+        if key in ("top", "bc"):
+            key = "panel"
+        if key not in self.KEYS:
+            return {"ok": False, "error": "未知显示项目"}
+        self.state[key] = bool(on)
+        if not self._save():
+            return {"ok": False, "error": "显示设置保存失败，请稍后重试"}
+        return {"ok": True, "display": self.snapshot()}
+
+    def set_xview_y(self, value):
+        if isinstance(value, bool) or not isinstance(value, int):
+            return {"ok": False, "error": "垂直位置应为整数"}
+        if not (self.XVIEW_Y_MIN <= value <= self.XVIEW_Y_MAX):
+            return {"ok": False, "error": "垂直位置范围应为 %d-%d" % (self.XVIEW_Y_MIN, self.XVIEW_Y_MAX)}
+        self.state["xviewY"] = value
+        if not self._save():
+            return {"ok": False, "error": "显示设置保存失败，请稍后重试"}
         return {"ok": True, "display": self.snapshot()}
 
 
@@ -1075,6 +1104,10 @@ class UiService:
         if cmd == "display-set":
             key = clean_text(request.get("key"), 16)
             result = self.display.set(key, is_true(request.get("on")))
+            result["status"] = self.collect_status()
+            return result
+        if cmd == "xview-y":
+            result = self.display.set_xview_y(request.get("y"))
             result["status"] = self.collect_status()
             return result
         return {"ok": False, "error": "未知指令"}

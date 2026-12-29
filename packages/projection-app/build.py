@@ -120,7 +120,8 @@ UI_STATES = [
             _text(62, "displayNote", "关闭后对应区域恢复原厂显示；设置会保存到车机配置"),
             _row(63, "displayMedia", "中央媒体区", "开"),
             _row(64, "displayPanel", "扩展区", "开"),
-            _text(66, "displayHint", "扩展区（顶部 xView 与 BC 功能卡）共用同一 panel 区域，统一开启或关闭；关闭后该区域恢复原厂 BC 卡片显示"),
+            _row(65, "displayXviewY", "xView 垂直位置", "600 · 修改"),
+            _text(66, "displayHint", "扩展区（顶部 xView 与 BC 功能卡）共用同一 panel 区域，统一开启或关闭；xView 默认位于底部中央，垂直位置可输入 520-642 微调"),
         ],
     },
 ]

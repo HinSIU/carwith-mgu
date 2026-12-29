@@ -29,6 +29,9 @@ const DEFAULT_MEDIA = '/run/carwith/media.json';
 const DEFAULT_COVER = '/run/carwith/media-cover.bin';
 const DEFAULT_SOCKET = '/dev/shm/cluster-render/render.sock';
 const DEFAULT_VEHICLE = '/run/carwith/vehicle.json';
+const XVIEW_DEFAULT_Y = 600;
+const XVIEW_MIN_Y = 520;
+const XVIEW_MAX_Y = 642;
 
 function log(message) {
     process.stderr.write('carwith-cluster: ' + String(message) + '\n');
@@ -934,90 +937,116 @@ function textBottomOffset(font, text, size) {
     return lowest - size * 0.82;
 }
 
-/* Minimal xView-style altitude icon: 36px box, bottom-aligned with the text.
- * Two mountain peaks plus a small upward marker. */
-function drawAltitudeIcon(cv, x, bottom, size, color) {
-    const left = x + size * 0.06;
-    const right = x + size * 0.94;
-    const baseY = bottom - size * 0.05;
-    const topY = bottom - size;
-    const pts = [
-        [left, baseY],
-        [x + size * 0.32, bottom - size * 0.80],
-        [x + size * 0.46, bottom - size * 0.42],
-        [x + size * 0.65, bottom - size * 0.66],
-        [right, baseY],
-    ];
-    for (let i = 0; i < pts.length - 1; i++) {
-        cv.drawLine(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], 2.8, color);
+/* Thin-line mountain + amber elevation arrow (Option B), 30px design box. */
+function drawAltitudeIcon(cv, cx, cy, size, color) {
+    const s = size / 30;
+    const pt = function (x, y) { return [cx + x * s, cy + y * s]; };
+    const line = function (x1, y1, x2, y2, width, c) {
+        const a = pt(x1, y1), b = pt(x2, y2);
+        cv.drawLine(a[0], a[1], b[0], b[1], Math.max(1.2, width * s), c);
+    };
+    const ridge = [[-14, 12], [-4.5, -7], [0.5, 1], [6, -5], [14, 12]];
+    for (let i = 0; i < ridge.length - 1; i++) {
+        line(ridge[i][0], ridge[i][1], ridge[i + 1][0], ridge[i + 1][1], 1.9, color);
     }
-    cv.drawLine(left, bottom - size * 0.035, right, bottom - size * 0.035, 2.2, [color[0], color[1], color[2], 170]);
-    // small upward arrow at the right shoulder (xView altitude cue)
-    const ax = x + size * 0.82;
-    const arrowTop = topY + size * 0.04;
-    cv.drawLine(ax, baseY - size * 0.08, ax, arrowTop, 2.2, [color[0], color[1], color[2], 220]);
-    cv.drawLine(ax - size * 0.08, arrowTop + size * 0.09, ax, arrowTop, 2.2, [color[0], color[1], color[2], 220]);
-    cv.drawLine(ax + size * 0.08, arrowTop + size * 0.09, ax, arrowTop, 2.2, [color[0], color[1], color[2], 220]);
+    line(-7.5, 1.5, -4.5, 4.5, 1.4, color);
+    line(-4.5, 4.5, -1, 0, 1.4, color);
+    const amber = [255, 154, 74, 255];
+    line(11, -10, 11, -4, 1.9, amber);
+    line(8, -7, 11, -10, 1.9, amber);
+    line(11, -10, 14, -7, 1.9, amber);
 }
 
-/* Minimal compass icon: 36px box, bottom-aligned with the text. Ring +
- * cardinal ticks + needle aligned to heading. */
-function drawCompassIcon(cv, x, bottom, size, color, headingDeg) {
-    const cx = x + size / 2;
-    const r = size * 0.46;
-    const cy = bottom - r - size * 0.015;
-    cv.strokeCircle(cx, cy, r, 2.4, color);
+/* Thin-line compass ring + cardinal ticks + amber diamond needle. */
+function drawCompassIcon(cv, cx, cy, radius, color, headingDeg) {
+    const r = radius;
+    cv.strokeCircle(cx, cy, r, 1.55, [color[0], color[1], color[2], 220]);
+    cv.strokeCircle(cx, cy, r * 0.62, 1.0, [color[0], color[1], color[2], 42]);
     for (let k = 0; k < 4; k++) {
         const a = k * Math.PI / 2;
-        const r1 = r - 1.5;
-        const r2 = r - 4.5;
+        const r1 = r - 3.4;
+        const r2 = r - 0.9;
         cv.drawLine(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1,
-            cx + Math.cos(a) * r2, cy + Math.sin(a) * r2, 1.8,
-            [color[0], color[1], color[2], 190]);
+            cx + Math.cos(a) * r2, cy + Math.sin(a) * r2, 1.5,
+            [color[0], color[1], color[2], k === 0 ? 230 : 140]);
     }
     const heading = (typeof headingDeg === 'number' && isFinite(headingDeg)) ? headingDeg : 0;
     const rad = heading * Math.PI / 180;
     const nx = Math.sin(rad), ny = -Math.cos(rad);
-    const needle = r * 0.66;
-    cv.drawLine(cx - nx * needle, cy - ny * needle, cx + nx * needle, cy + ny * needle, 2.2,
-        [color[0], color[1], color[2], 130]);
-    cv.drawLine(cx, cy, cx + nx * needle, cy + ny * needle, 3.4, color);
-    cv.fillCircle(cx, cy, 2.6, [8, 14, 24, 255]);
-    cv.strokeCircle(cx, cy, 2.4, 1.8, color);
+    const amber = [255, 154, 74, 255];
+    cv.drawLine(cx, cy, cx + nx * r * 0.72, cy + ny * r * 0.72, Math.max(2.6, r * 0.14), amber);
+    cv.drawLine(cx, cy, cx - nx * r * 0.34, cy - ny * r * 0.34, Math.max(1.8, r * 0.09),
+        [255, 154, 74, 110]);
+    cv.fillCircle(cx, cy, 2.1, [242, 246, 251, 255]);
+}
+
+function drawTopSeparator(cv, x, y0, y1) {
+    const mid = Math.round(x);
+    for (let y = y0; y <= y1; y++) {
+        const t = (y - y0) / Math.max(1, y1 - y0);
+        const a = Math.sin(Math.PI * t) * 70;
+        if (a > 1) cv.blend(mid, y, 210, 224, 240, a / 255);
+    }
 }
 
 function renderTopCard(now, font, altitudeM, headingDeg) {
-    // xView-style top bar: altitude icon + value, then text compass + compass
-    // icon. Icons use the same size as the text and all segments share one
-    // bottom horizontal line. The date and weather are not displayed.
+    // Option B: refined single-line xView — thin-line icons, 28px values,
+    // fading hairline divider and Comfort-amber needle accents.
     const cv = new Canvas(480, 78);
     const f = font || fontForTop;
-    const altText = altitudeLabel(altitudeM);
-    const compText = compassLabel(headingDeg);
-    const iconGap = 10;
-    const segGap = 26;
-    let size = 36;
-    let wAlt = textWidth(f, altText, size);
-    let wComp = textWidth(f, compText, size);
-    let total = size + iconGap + wAlt + segGap + wComp + iconGap + size;
-    while (total > 464 && size > 20) {
-        size -= 1;
-        wAlt = textWidth(f, altText, size);
-        wComp = textWidth(f, compText, size);
-        total = size + iconGap + wAlt + segGap + wComp + iconGap + size;
+    const hasAlt = typeof altitudeM === 'number' && isFinite(altitudeM);
+    const altNum = hasAlt ? String(Math.round(altitudeM)) : '--';
+    const altUnit = hasAlt ? 'm' : '';
+    let compDir, compDeg;
+    if (typeof headingDeg === 'number' && isFinite(headingDeg)) {
+        const deg = ((headingDeg % 360) + 360) % 360;
+        compDir = COMPASS_DIRS[Math.round(deg / 45) % 8];
+        compDeg = Math.round(deg) + '\u00b0';
+    } else {
+        compDir = '\u65b9\u5411';
+        compDeg = '--';
     }
-    let x = Math.max(8, Math.round((480 - total) / 2));
-    const bottom = Math.round(39 + size * 0.70);
-    const ink = [242, 246, 251, 255];
-    drawAltitudeIcon(cv, x, bottom, size, ink);
-    x += size + iconGap;
-    const altBase = Math.round(bottom - textBottomOffset(f, altText, size));
-    drawOutlinedText(cv, f, altText, x, altBase, Math.ceil(wAlt) + 6, size, ink, 'left', false);
-    x += wAlt + segGap;
-    const compBase = Math.round(bottom - textBottomOffset(f, compText, size));
-    drawOutlinedText(cv, f, compText, x, compBase, Math.ceil(wComp) + 6, size, ink, 'left', false);
-    x += wComp + iconGap;
-    drawCompassIcon(cv, x, bottom, size, ink, headingDeg);
+    const white = [242, 246, 251, 255];
+    const silver = [203, 216, 230, 255];
+    const muted = [142, 166, 191, 255];
+    const iconGap = 9;
+    const sepGap = 20;
+    const sepW = 1;
+    const valueGap = 5;
+    let size = 28;
+    let iconSize, dirSize, compassR, wAlt, wDir, wDeg, altBlock, headingBlock, compassD, total;
+    for (;;) {
+        iconSize = Math.round(size * 0.96);
+        dirSize = Math.round(size * 0.89);
+        compassR = size * 0.54;
+        wAlt = textWidth(f, altNum, size) + (altUnit ? valueGap + textWidth(f, altUnit, 14) : 0);
+        altBlock = wAlt;
+        wDir = textWidth(f, compDir, dirSize);
+        wDeg = textWidth(f, compDeg, size);
+        headingBlock = wDir + valueGap + wDeg;
+        compassD = compassR * 2;
+        total = iconSize + iconGap + altBlock + sepGap + sepW + sepGap + compassD + iconGap + headingBlock;
+        if (total <= 452 || size <= 20) break;
+        size -= 1;
+    }
+    let x = (480 - total) / 2;
+    const baseline = Math.round(39 + size * 0.40);
+    const cy = 39;
+
+    drawAltitudeIcon(cv, x + iconSize / 2, cy, iconSize, silver);
+    x += iconSize + iconGap;
+    drawPlainText(cv, f, altNum, x, baseline, Math.ceil(textWidth(f, altNum, size)) + 4, size, white, 'left', true);
+    if (altUnit) {
+        drawPlainText(cv, f, altUnit, x + textWidth(f, altNum, size) + valueGap, baseline,
+            Math.ceil(textWidth(f, altUnit, 14)) + 4, 14, muted, 'left', false);
+    }
+    x += altBlock + sepGap;
+    drawTopSeparator(cv, x, 24, 54);
+    x += sepW + sepGap;
+    drawCompassIcon(cv, x + compassR, cy, compassR, silver, headingDeg);
+    x += compassD + iconGap;
+    drawPlainText(cv, f, compDir, x, baseline, Math.ceil(wDir) + 4, dirSize, silver, 'left', false);
+    drawPlainText(cv, f, compDeg, x + wDir + valueGap, baseline, Math.ceil(wDeg) + 4, size, white, 'left', true);
     return cv.data;
 }
 let fontForTop = null;
@@ -1369,7 +1398,12 @@ function readDisplaySettings(file) {
     if (typeof d.panel === 'boolean') panel = d.panel;
     else if ('top' in d || 'bc' in d) panel = d.top !== false && d.bc !== false;
     else panel = true;
-    return { media: d.media !== false, panel: panel };
+    let xviewY = XVIEW_DEFAULT_Y;
+    if (typeof d.xviewY === 'number' && isFinite(d.xviewY)) {
+        xviewY = Math.round(d.xviewY);
+    }
+    xviewY = Math.max(XVIEW_MIN_Y, Math.min(XVIEW_MAX_Y, xviewY));
+    return { media: d.media !== false, panel: panel, xviewY: xviewY };
 }
 
 const PAUSE_HOLD_MS = 2200;
@@ -1432,7 +1466,7 @@ function main() {
         vehicle: null, vehicleKey: '', bcPage: 1, bcClicks: 0, bcInit: false, bcVisualKey: '',
         display: readDisplaySettings(args.displaySettings), displayApplied: '',
     };
-    state.displayApplied = [state.display.media, state.display.panel].join('|');
+    state.displayApplied = [state.display.media, state.display.panel, state.display.xviewY].join('|');
     let layer = { base: 0, eq: 0, knob: 0, top: 0, bc: 0 };
     let crReady = false;
     const cr = new ClusterRender('carwith_media', args.socket);
@@ -1450,7 +1484,7 @@ function main() {
         layer.eq = cr.image({ target: args.target, klass: 'overlay', z: 2, x: 520, y: 232, w: EQ_W, h: EQ_H, iw: EQ_W, ih: EQ_H, visible: false, contend: false });
         layer.knob = cr.image({ target: args.target, klass: 'overlay', z: 3, x: 312, y: 418, w: 502, h: 44, iw: 502, ih: 44, visible: false, contend: false });
         if (!args.noPanel) {
-            layer.top = cr.image({ target: 'panel', klass: 'overlay', z: 20, x: 720, y: 22, w: 480, h: 78, iw: 480, ih: 78, visible: true, contend: false });
+            layer.top = cr.image({ target: 'panel', klass: 'overlay', z: 20, x: 720, y: state.display.xviewY, w: 480, h: 78, iw: 480, ih: 78, visible: true, contend: false });
             layer.bc = cr.image({ target: 'panel', klass: 'overlay', z: 21, x: 1268, y: 186, w: 392, h: 338, iw: 392, ih: 338, visible: true, contend: false });
         }
     }
@@ -1511,18 +1545,19 @@ function main() {
 
     function applyDisplay(force) {
         const next = readDisplaySettings(args.displaySettings);
-        const key = [next.media, next.panel].join('|');
+        const key = [next.media, next.panel, next.xviewY].join('|');
         if (!force && key === state.displayApplied) return;
         const prev = state.displayApplied;
         state.display = next;
         state.displayApplied = key;
         if (prev && prev !== key) {
-            log('display toggles media=' + next.media + ' panel=' + next.panel);
+            log('display toggles media=' + next.media + ' panel=' + next.panel + ' xviewY=' + next.xviewY);
         }
         if (!crReady) return;
         if (!next.media) hideMediaLayers();
         else if (state.mediaVisible && state.media) showMedia();
         if (layer.top) {
+            cr.set(layer.top, { y: next.xviewY });
             if (next.panel) showTop();
             else setVisible(layer.top, false);
         }
