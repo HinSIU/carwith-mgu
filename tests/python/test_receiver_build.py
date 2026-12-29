@@ -13,7 +13,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "packages" / "receiver-tool" / "payload"))
 
-from netd.config import DEFAULT_CONFIG  # noqa: E402
+from netd.config import DEFAULT_CONFIG, validate_config  # noqa: E402
 
 
 class ReceiverBuildTests(unittest.TestCase):
@@ -33,8 +33,8 @@ class ReceiverBuildTests(unittest.TestCase):
                 cwd=str(ROOT), capture_output=True, text=True, check=True,
             )
             summary = json.loads(result.stdout.strip().splitlines()[-1])
-            artifact = out / "carwith-receiver@0.10.1.tgz"
-            app_artifact = out / "carwith_projection@0.10.1.tgz"
+            artifact = out / "carwith-receiver@0.10.2.tgz"
+            app_artifact = out / "carwith_projection@0.10.2.tgz"
             self.assertTrue(artifact.is_file())
             self.assertTrue(app_artifact.is_file())
             self.assertEqual(summary["artifacts"], [app_artifact.name, artifact.name])
@@ -82,7 +82,7 @@ class ReceiverBuildTests(unittest.TestCase):
                     self.assertEqual(hashlib.sha256(data).hexdigest(), item["sha256"])
 
             self.assertEqual(component["id"], "carwith-receiver")
-            self.assertEqual(component["version"], "0.10.1")
+            self.assertEqual(component["version"], "0.10.2")
             self.assertEqual(component["requires"], {
                 "mgu-python": "1.0.2", "mgu-deploy": "0.8.2", "cluster-render": "0.11.4",
             })
@@ -119,7 +119,7 @@ class ReceiverBuildTests(unittest.TestCase):
                 self.assertIn("rhmiData/uiDescriptions/ID7/uiDescription.json", app_names)
                 self.assertIn("rhmiData/variantGroups/Common/images/carwith.png", app_names)
                 self.assertEqual(app_package["name"], "carwith_projection")
-                self.assertEqual(app_package["version"], "0.10.1")
+                self.assertEqual(app_package["version"], "0.10.2")
                 self.assertEqual(app_package["mguHmi"], ["ID7"])
                 application = json.loads(archive.extractfile("rhmiData/application.json").read().decode("utf-8"))
                 self.assertEqual(application["application"]["name"], "carwith_projection")
@@ -132,10 +132,10 @@ class ReceiverBuildTests(unittest.TestCase):
             entry = entries["carwith-receiver"]
             self.assertEqual(entry["artifact"]["sha256"], summary["receiver"]["sha256"])
             self.assertTrue(entry["artifact"]["url"].startswith(
-                "https://github.com/HinSIU/carwith-mgu/releases/download/v0.10.1/"
+                "https://github.com/HinSIU/carwith-mgu/releases/download/v0.10.2/"
             ))
             app_entry = entries["carwith_projection"]
-            self.assertEqual(app_entry["requires"], {"carwith-receiver": "0.10.1"})
+            self.assertEqual(app_entry["requires"], {"carwith-receiver": "0.10.2"})
             self.assertEqual(app_entry["artifact"]["sha256"], summary["app"]["sha256"])
             self.assertEqual(app_entry["artifact"]["name"], app_artifact.name)
 
@@ -147,13 +147,13 @@ class ReceiverBuildTests(unittest.TestCase):
             self.assertEqual(usb_catalog["schema"], 2)
             usb_entries = {item["id"]: item for item in usb_catalog["components"]}
             self.assertEqual(usb_entries["carwith_projection"]["artifact"]["url"], app_artifact.name)
-            self.assertEqual(usb_entries["carwith_projection"]["requires"], {"carwith-receiver": "0.10.1"})
+            self.assertEqual(usb_entries["carwith_projection"]["requires"], {"carwith-receiver": "0.10.2"})
             self.assertEqual(usb_entries["carwith-receiver"]["artifact"]["url"], artifact.name)
             self.assertEqual(
                 json.loads((usb_repo / "mgu-copy.json").read_text(encoding="utf-8")),
                 {"copyOf": "github:HinSIU/carwith-mgu"},
             )
-            usb_zip = out / "carwith-mgu-usb-0.10.1.zip"
+            usb_zip = out / "carwith-mgu-usb-0.10.2.zip"
             self.assertTrue(usb_zip.is_file())
             self.assertEqual(summary["usb"]["zip"]["name"], usb_zip.name)
             self.assertEqual(summary["usb"]["zip"]["sha256"], hashlib.sha256(usb_zip.read_bytes()).hexdigest())
@@ -218,6 +218,9 @@ class ReceiverBuildTests(unittest.TestCase):
             self.assertIs(migrated["hotspot"]["requireDirect"], False)
             self.assertIs(migrated["customKeep"], True)
             self.assertEqual(migrated["display"], {"media": False, "top": True, "bc": True})
+            # The migrated config keeps "display", so every Python service must accept it
+            # (customKeep is a test-only field that migration preserves untouched).
+            validate_config({k: v for k, v in migrated.items() if k != "customKeep"})
             # Migration is idempotent: a second activate leaves it untouched.
             self.assertEqual(run("activate").returncode, 0)
             self.assertEqual(config_path.read_text(encoding="utf-8"), migrated_text)

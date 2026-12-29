@@ -2,6 +2,13 @@
 
 本项目每次发布新版本都必须更新本文件和 GitHub Release 说明，写清改动内容、适用范围和已知限制。
 
+## 0.10.2 · 修复 CarWith/CarLife 无法连接（配置校验拒绝 `display`）
+
+- **根因**：调试包 `carwith-debug-20261229-060632.tgz` 显示 `carwith-netd`、`carwith-transport` 启动时持续报 `unknown config key: display` 并退出，systemd 重试进入 `Start request repeated too quickly`，连接链路完全未启动（上行 Wi-Fi 已在线）。`v0.10.0` 应用“显示设置”页会把 `display` 段写入 `/var/opt/carwith/config.json`，但 Python 配置校验 `payload/netd/config.py` 的 `DEFAULT_CONFIG` 无 `display` 字段，`_merge()` 严格拒绝未知 key；用户只要点过任意显示开关（含关闭再打开）即触发，`v0.10.1` 升级迁移保留该字段，因此重启后同样失败。此前怀疑的 `mode auto/direct → phone_hotspot`、`direct.enabled=false` 迁移不是本次原因。
+- **修复**：`netd/config.py` 的 `DEFAULT_CONFIG` 新增 `display: {media: true, top: true, bc: true}`，`validate_config()` 校验 `display` 为对象且 `media/top/bc` 为布尔值（未知子键仍拒绝）；`payload/config-default.json` 同步默认值。已有 `config.json` 无需手动删字段，升级修复版即可恢复连接。
+- **测试/文档**：新增 `test_netd_core.py` 显示配置接受/拒绝用例；`test_receiver_build.py` 迁移用例增加保留 `display` 的配置可通过 `validate_config()` 的回归断言；新增 `docs/v0.10.2-fixes.md`；`python tools/run-checks.py` 通过（84 Python + 8 Node）；版本号更新为 `0.10.2`。
+- **U盘离线包**：`carwith-mgu-usb-0.10.2.zip`（4,083,979 字节，SHA256 `bbb69a069498a1c91479dbe5984dfdf1a6ac343a13f9f4bc018e34e430db2f8c`），包含 `carwith-receiver@0.10.2.tgz`、`carwith_projection@0.10.2.tgz`、`cluster-render@0.11.4.tgz`。
+
 ## 0.10.1 · 修复切歌时封面/背景滞后一首歌
 
 - **根因**：调试包 `carwith-debug-20261228-141136.tgz` 显示 CarLife 切歌时 `0x10035` 元数据记录可能仍带上一首封面，新封面随后通过额外的 `0x10035` 歌词行记录携带；`MediaTracker.observe()` 原先对歌词行记录只更新歌词并直接返回，忽略其中的封面字段，导致封面一直滞后到下一首歌才更新。

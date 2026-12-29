@@ -69,6 +69,20 @@ class ConfigAndStateTests(unittest.TestCase):
         with self.assertRaises(ConfigError):
             validate_config({"direct": {"controlInterface": "eth0"}})
 
+    def test_display_settings_accepted_by_config(self):
+        config = validate_config({"display": {"media": False, "top": True, "bc": True}})
+        self.assertEqual(config["display"], {"media": False, "top": True, "bc": True})
+        self.assertEqual(validate_config({})["display"], {"media": True, "top": True, "bc": True})
+        for bad in (
+            {"display": []},
+            {"display": {"media": "yes"}},
+            {"display": {"top": 1}},
+            {"display": {"bc": None}},
+            {"display": {"unknown": True}},
+        ):
+            with self.assertRaises(ConfigError):
+                validate_config(bad)
+
     def test_config_save_and_load(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.json"

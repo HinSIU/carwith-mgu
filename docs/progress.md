@@ -1,8 +1,8 @@
 # 项目进度与后续主线
 
-更新时间：2026-12-28
+更新时间：2026-12-29
 
-当前发布版本：`v0.10.1`
+当前发布版本：`v0.10.2`
 
 完整路线、里程碑与验收原则见 [project-plan.md](project-plan.md)。v0.6.0 后产品主线只保留两块：**仪表盘展示（中央屏 + BC 多功能卡）** 和 **HUD 展示（导航相关数据，内容/布局待定）**。
 
@@ -54,7 +54,7 @@
 python tools/run-checks.py
 ```
 
-当前包含 83 个 Python 测试、8 个 Node 测试、JSON 校验与 JS 语法检查（以 `python tools/run-checks.py` 实际输出为准）。
+当前包含 84 个 Python 测试、8 个 Node 测试、JSON 校验与 JS 语法检查（以 `python tools/run-checks.py` 实际输出为准）。
 
 ## 当前限制与待确认
 

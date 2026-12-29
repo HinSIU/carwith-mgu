@@ -26,6 +26,11 @@ DEFAULT_CONFIG = {
     "hotspot": {
         "requireDirect": False,
     },
+    "display": {
+        "media": True,
+        "top": True,
+        "bc": True,
+    },
     "debug": {
         "capture": False,
         "logRawFrames": False,
@@ -60,7 +65,7 @@ def validate_config(data):
         raise ConfigError("unsupported config version")
     if result["mode"] not in MODES:
         raise ConfigError("invalid mode")
-    for section in ("direct", "hotspot", "debug"):
+    for section in ("direct", "hotspot", "display", "debug"):
         if not isinstance(result[section], dict):
             raise ConfigError(section + " must be an object")
     if not isinstance(result["direct"]["enabled"], bool):
@@ -83,6 +88,9 @@ def validate_config(data):
         raise ConfigError("direct.frequency must be 0 or 1")
     if not isinstance(result["hotspot"]["requireDirect"], bool):
         raise ConfigError("hotspot.requireDirect must be boolean")
+    for key in ("media", "top", "bc"):
+        if not isinstance(result["display"][key], bool):
+            raise ConfigError("display." + key + " must be boolean")
     if not isinstance(result["debug"]["capture"], bool):
         raise ConfigError("debug.capture must be boolean")
     if not isinstance(result["debug"]["logRawFrames"], bool):

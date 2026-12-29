@@ -12,6 +12,11 @@
   "hotspot": {
     "requireDirect": false
   },
+  "display": {
+    "media": true,
+    "top": true,
+    "bc": true
+  },
   "debug": {
     "capture": false,
     "logRawFrames": false
