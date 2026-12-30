@@ -166,6 +166,9 @@ class DiagCollector:
             self.config_dir / "layout.json",
             self.runtime_dir / "status.json",
             self.runtime_dir / "nav.json",
+            self.runtime_dir / "nav-icon.png",
+            self.runtime_dir / "nav-icon.jpg",
+            self.runtime_dir / "protocol.json",
             self.runtime_dir / "transport.json",
             self.runtime_dir / "media.json",
             self.runtime_dir / "media-cover.bin",
@@ -234,7 +237,7 @@ class DiagCollector:
         self._collect_commands()
         readme = (
             "CarWith diagnostics bundle\n"
-            "Contents: config/status/nav/discovery/media/vehicle files, network/firewall/systemd output and logs.\n"
+            "Contents: config/status/nav/protocol/discovery/media/vehicle files, network/firewall/systemd output and logs.\n"
             "May contain road names, media metadata, device addresses or MAC addresses.\n"
             "Treat as private and delete after debugging.\n"
         )

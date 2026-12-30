@@ -38,6 +38,9 @@ const ETA_MIN_Y = 8;
 const ETA_MAX_Y = 120;
 // Non-navigation xView returns to the top slot (same 480x78 box as ETA).
 const XVIEW_TOP_Y = 22;
+// Defensive stale cutoff when nav.json itself stops updating (e.g. navd crash):
+// CarWith nav updates arrive ~1 Hz, so a timestamp older than this is stale.
+const NAV_FRESH_MS = 7000;
 
 function log(message) {
     process.stderr.write('carwith-cluster: ' + String(message) + '\n');
@@ -1861,7 +1864,9 @@ function main() {
             state.etaKey = nkey;
             state.etaNav = nkey ? readJson(args.nav) : null;
         }
-        const active = !!(state.etaNav && state.etaNav.active === true && state.etaNav.stale !== true);
+        const navTs = finiteOrNull(state.etaNav && state.etaNav.timestamp);
+        const navFresh = navTs === null || navTs <= 0 || (Date.now() - navTs) <= NAV_FRESH_MS;
+        const active = !!(state.etaNav && state.etaNav.active === true && state.etaNav.stale !== true && navFresh);
         if (active !== state.navActive) {
             state.navActive = active;
             log('layout nav=' + (active ? 'active' : 'inactive') +

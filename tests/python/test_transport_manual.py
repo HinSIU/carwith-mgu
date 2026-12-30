@@ -56,6 +56,9 @@ class ManualControlTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             clock = [1000000]
             daemon = self.make_daemon(tmp, clock)
+            protocol = json.loads((Path(tmp) / "protocol.json").read_text(encoding="utf-8"))
+            self.assertEqual(protocol["state"], "idle")
+            self.assertEqual(protocol["services"], {})
             result = daemon.control_connect()
             self.assertTrue(result["ok"])
             self.assertFalse(daemon.manual_hold)

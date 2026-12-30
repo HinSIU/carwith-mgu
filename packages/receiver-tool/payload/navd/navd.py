@@ -25,6 +25,36 @@ def log(message):
     print("carwith-navd: " + str(message), file=sys.stderr, flush=True)
 
 
+def _json_default(value):
+    if isinstance(value, (bytes, bytearray)):
+        return {"bytes": len(value)}
+    return str(value)
+
+
+def _write_bytes_atomic(path, data, mode=0o644):
+    temporary = path.with_name(path.name + ".new")
+    try:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+        fd = os.open(str(temporary), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), mode)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(str(temporary), str(path))
+        except Exception:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+            raise
+    except OSError:
+        pass
+
+
 class NavStateService:
     def __init__(self, runtime_dir, stale_ms=6000, clock=None):
         self.runtime_dir = Path(runtime_dir)
@@ -37,31 +67,30 @@ class NavStateService:
         with self._lock:
             self._write_locked()
 
+    def _write_icon_locked(self):
+        icon = self.tracker.junction_image
+        mime = icon.get("mime") if isinstance(icon, dict) else None
+        targets = {"image/png": "nav-icon.png", "image/jpeg": "nav-icon.jpg"}
+        current = targets.get(mime)
+        for name in targets.values():
+            if name == current:
+                continue
+            try:
+                (self.runtime_dir / name).unlink()
+            except OSError:
+                pass
+        if current and isinstance(icon, dict) and isinstance(icon.get("bytes"), (bytes, bytearray)):
+            _write_bytes_atomic(self.runtime_dir / current, bytes(icon["bytes"]))
+
     def _write_locked(self):
         state = self.tracker.snapshot()
-        data = (json.dumps(state, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
-        temporary = self.state_path.with_name(self.state_path.name + ".new")
-        try:
-            try:
-                os.unlink(temporary)
-            except FileNotFoundError:
-                pass
-            fd = os.open(str(temporary), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o644)
-            try:
-                with os.fdopen(fd, "wb") as stream:
-                    stream.write(data)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                os.replace(str(temporary), str(self.state_path))
-            except Exception:
-                try:
-                    os.unlink(temporary)
-                except OSError:
-                    pass
-                raise
-        except OSError:
-            # State persistence failures must not take the daemon down.
-            pass
+        # State must be JSON-safe (bytes never belong in nav.json); the default
+        # handler is a last-resort guard so a malformed provider value cannot
+        # crash the daemon's observe path again.
+        data = (json.dumps(state, ensure_ascii=False, separators=(",", ":"),
+                           default=_json_default) + "\n").encode("utf-8")
+        _write_bytes_atomic(self.state_path, data)
+        self._write_icon_locked()
 
     def snapshot(self):
         with self._lock:

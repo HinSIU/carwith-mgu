@@ -2,6 +2,15 @@
 
 本项目每次发布新版本都必须更新本文件和 GitHub Release 说明，写清改动内容、适用范围和已知限制。
 
+## 0.10.5 · 修复 navd 图标字节崩溃、增加协议调试数据、确认车道/ETA 视觉数据来源
+
+- **修复 `navd` 崩溃与 `nav.json` 停止更新**：`0x10030` 携带 PNG/JPEG `turnIconData` 字节，旧代码把 bytes 放入 `state["junctionImage"]` 导致 `json.dumps` 抛 `TypeError: Object of type bytes is not JSON serializable`，每次导航更新都失败。现 `junctionImage` 只保存 JSON 安全的 `{mime, bytes}` 元数据，原始图标写入 `/run/carwith/nav-icon.png|jpg`（停止/过期/切换时清理），`navd` 增加 bytes 兜底；`cluster_media.js` 增加 `nav.json` 时间戳 7 秒新鲜度兜底，避免旧文件让布局卡在导航状态。
+- **协议调试增强**：`transportd` 新增 `/run/carwith/protocol.json`，按服务汇总计数、长度范围、最近一次 JSON 安全 protobuf 字段摘要（字段名/wire/varint/文本/二进制长度/MIME/hex 预览/嵌套）及 `0x10026`/`0x10030` 语义字段；保留最近 32 条非噪声控制帧样本；媒体 0x10035/0x10036 仅计数省略大包；新增 `GET /api/protocol`、`/api/debug` 的 `files.protocol`、调试 Web “协议调试 JSON”按钮；调试数据包与诊断包新增 `protocol.json` 和 `nav-icon.*`。
+- **车道选择数据确认**：Cockpit+ 的 CarWith 全屏导航车道选择并非来自 CarLife `0x10030`，而是通过 `/usr/bin/winston-grabber -s center -n 1` 抓取中控画面后用 `vision_core` 提取车道 cutout 与结构化 `lanes`（高亮/方向枚举/位置）；CarLife 0x10030 只有 action、nextTurn、路段总长、到下一动作距离、路名、转向图标字节。
+- **ETA 视频识别评估**：CarWith 0x10030 无全程 ETA，保留“下一动作距离 + 车速估算 + 失败清理”；如后续需要真实全程 ETA，可复用中控抓帧路径做低频离线 OCR/数字模板识别，需按真实 CarWith 全屏导航标定 ROI 与置信度回退（尚未实现）。
+- 测试：新增 `test_protocol_debug.py`，更新 `test_nav_state.py`、`test_navd.py`、`test_ui_service.py`、`test_diag.py`、`test_transport_manual.py`、`cluster-service.test.js`；89 Python + 8 Node。
+- 文档：新增 `docs/v0.10.5-changes.md`；开发预发布 tag `v0.10.5-dev`。
+
 ## 0.10.4 · 字体可读性、顶部 ETA 回退与导航布局、媒体大括号背景、重启诊断
 
 - **字体可读性**：v0.10.3 的 GBK 字体图集误用 Noto Sans SC 变量字体默认 Thin (100) 实例，实车文字变细；生成脚本改为默认 Medium (500) 并记录 `weight`，重新生成 21,914 字形图集；xView 主读数/单位 28/14→32/16px，ETA 主读数/单位 22/14→26/16px。

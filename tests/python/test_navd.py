@@ -62,6 +62,39 @@ class NavdServiceTests(unittest.TestCase):
             self.assertEqual(service.handle({"cmd": "observe", "service": 1, "payloadHex": "zz"})["error"],
                              "INVALID_OBSERVE_REQUEST")
 
+    def test_turn_icon_bytes_do_not_break_nav_json(self):
+        png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 8
+        payload = turn(120) + bytes([50, len(png)]) + png
+        with tempfile.TemporaryDirectory() as tmp:
+            service = NavStateService(Path(tmp), stale_ms=6000, clock=lambda: 1000)
+            state_path = Path(tmp) / "nav.json"
+            icon_path = Path(tmp) / "nav-icon.png"
+            observed = service.handle({
+                "cmd": "observe",
+                "service": 0x10030,
+                "payloadHex": payload.hex(),
+                "now": 1100,
+            })
+            self.assertTrue(observed["ok"])
+            self.assertEqual(observed["state"]["junctionImage"],
+                             {"mime": "image/png", "bytes": len(png)})
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertTrue(state["active"])
+            self.assertEqual(state["distanceToManeuverMeters"], 120)
+            self.assertEqual(state["junctionImage"], {"mime": "image/png", "bytes": len(png)})
+            self.assertTrue(icon_path.is_file())
+            self.assertEqual(icon_path.read_bytes(), png)
+
+            stopped = service.handle({
+                "cmd": "observe",
+                "service": 0x10030,
+                "payloadHex": bytes([8, 3, 16, 2, 40, 0]).hex(),
+                "now": 1200,
+            })
+            self.assertEqual(stopped["events"][0]["reason"], "nav_stopped")
+            self.assertIsNone(stopped["state"]["junctionImage"])
+            self.assertFalse(icon_path.exists(), "stale turn icon is removed on nav stop")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -868,8 +868,10 @@ class DebugApi:
 
             add_bytes("README.txt", (
                 "CarWith 调试数据包\n"
-                "包含当前状态、transport/nav/media/vehicle 快照、媒体封面（如有）、应用日志、最近日志，\n"
-                "以及 system.json（开机时长、内核/内存摘要、上电与上次启动的 systemd/内核告警，用于分析重启）。\n"
+                "包含当前状态、transport/nav/media/vehicle/protocol 快照、媒体封面与导航图标（如有）、\n"
+                "应用日志、最近日志，以及 system.json（开机时长、内核/内存摘要、上电与上次启动的 systemd/内核告警，用于分析重启）。\n"
+                "protocol.json 记录当前会话收到的各控制服务计数、最近一次 JSON 安全 protobuf 字段摘要与短 hex 预览；\n"
+                "可用于分析导航/车道等协议字段，二进制大字段仅记录长度与 MIME。\n"
                 "可能包含路名、媒体信息、设备地址等隐私数据，调试结束后请删除。\n"
             ).encode("utf-8"))
             try:
@@ -886,10 +888,17 @@ class DebugApi:
             netd = read_json(self.runtime_dir / "status.json")
             if netd is not None:
                 add_bytes("netd-status.json", (json.dumps(netd, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
-            for name in ("transport", "nav", "media", "vehicle", "vehicle-extra", "debug-api", "display"):
+            for name in ("transport", "nav", "media", "vehicle", "vehicle-extra", "debug-api", "display", "protocol"):
                 value = read_json(self.runtime_dir / (name + ".json"))
                 if value is not None:
                     add_bytes(name + ".json", (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+            for icon_name in ("nav-icon.png", "nav-icon.jpg"):
+                icon = self.runtime_dir / icon_name
+                try:
+                    if icon.is_file() and icon.stat().st_size <= 512 * 1024:
+                        add_bytes(icon_name, icon.read_bytes())
+                except OSError:
+                    pass
             generator = read_json(self.runtime_dir / "someip" / "generator.json")
             if generator is not None:
                 add_bytes("someip-generator.json", (json.dumps(generator, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
@@ -954,11 +963,19 @@ class DebugApi:
                 log("debug status failed: " + str(exc))
                 payload["statusError"] = "状态读取失败"
             files = {}
-            for name in ("status", "transport", "nav", "media", "vehicle", "display"):
+            for name in ("status", "transport", "nav", "media", "vehicle", "display", "protocol"):
                 files[name] = read_json(self.runtime_dir / (name + ".json"))
             payload["files"] = files
             payload["debug"] = self.snapshot()
             self._send_json(handler, 200, payload, head)
+            return
+        if path == "/api/protocol":
+            value = read_json(self.runtime_dir / "protocol.json")
+            self._send_json(handler, 200, {
+                "ok": True,
+                "time": int(time.time() * 1000),
+                "protocol": value,
+            }, head)
             return
         if path == "/api/logs":
             query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)

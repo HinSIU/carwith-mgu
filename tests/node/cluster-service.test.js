@@ -264,6 +264,21 @@ async function main() {
         fs.writeFileSync(navPath, JSON.stringify({ active: false, stale: false, timestamp: Date.now() }));
         await waitFor(() => visible.get(eta.ref) === false &&
             setOps.some((o) => o.ref === top.ref && o.y === 22), 3000, 'xView back at top after navigation stops');
+        // Defensive freshness: an old nav.json timestamp is treated as inactive
+        // even if navd stopped updating and left stale=false in the file.
+        fs.writeFileSync(navPath, JSON.stringify({
+            active: true, stale: false, timestamp: Date.now(),
+            distanceToManeuverMeters: 482,
+        }));
+        await waitFor(() => visible.get(eta.ref) === true &&
+            setOps.some((o) => o.ref === top.ref && o.y === 560), 3000, 'fresh nav active before stale check');
+        fs.writeFileSync(navPath, JSON.stringify({
+            active: true, stale: false, timestamp: Date.now() - 60000,
+            distanceToManeuverMeters: 482,
+        }));
+        await waitFor(() => visible.get(eta.ref) === false &&
+            setOps.some((o) => o.ref === top.ref && o.y === 22), 3000, 'stale timestamp treated as inactive');
+        fs.writeFileSync(navPath, JSON.stringify({ active: false, stale: false, timestamp: Date.now() }));
 
         // Media inactive: all three map layers hide and stop animating.
         await sleep(150);

@@ -255,3 +255,54 @@ def protobuf_tree(data, depth=0, max_depth=2):
             entry["value"] = item.value
         out.append(entry)
     return out
+
+
+def _binary_mime(raw):
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if raw.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if raw[:2] == b"\x1f\x8b":
+        return "application/gzip"
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def protobuf_summary(data, depth=0, max_depth=2, max_fields=64, max_hex_bytes=128, max_text=128):
+    """Bounded, JSON-safe protobuf tree for debug capture (no raw bytes objects).
+
+    Binary values are described by length/mime/prefix hex instead of the full
+    payload, so turn-icon or media blobs cannot bloat debug bundles or break
+    JSON serialization.
+    """
+    fields = decode_protobuf(data, max_fields=max_fields)
+    out = []
+    for item in fields:
+        entry = {"field": item.field, "wire": item.wire}
+        if item.wire == 2:
+            raw = bytes(item.value)
+            entry["length"] = len(raw)
+            mime = _binary_mime(raw)
+            if mime:
+                entry["mime"] = mime
+            text = printable_text(raw, limit=max_text)
+            if text is not None and len(raw) <= max_text:
+                entry["text"] = text
+            preview = raw[:max_hex_bytes]
+            if preview:
+                entry["hexPreview"] = preview.hex()
+            if len(raw) > max_hex_bytes:
+                entry["hexTruncated"] = True
+            if depth < max_depth and raw and not mime and len(raw) <= 4096:
+                try:
+                    nested = decode_protobuf(raw, max_fields=max_fields)
+                except ProtobufError:
+                    nested = None
+                if nested:
+                    entry["nested"] = protobuf_summary(
+                        raw, depth + 1, max_depth, max_fields, max_hex_bytes, max_text)
+        else:
+            entry["value"] = item.value
+        out.append(entry)
+    return out

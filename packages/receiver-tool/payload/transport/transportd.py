@@ -33,6 +33,7 @@ from netd.discovery import DiscoveryTable, parse_broadcast_frame, write_snapshot
 from netd.firewall import FirewallError, FirewallGuard  # noqa: E402
 from navd.nav_state import decode_module_states, extract_turn_candidate  # noqa: E402
 from transport.direct_handoff import DirectError, DirectHandoff, resolve_control_interface  # noqa: E402
+from transport.protocol_debug import ProtocolTracker  # noqa: E402
 
 TTL_MS = 8500
 NETWORK_INTERFACE_RE = re.compile(r"^(?:wlan[0-9]+|wlan_bridge|p2p[-a-z0-9]{1,12})$")
@@ -298,6 +299,9 @@ class TransportDaemon:
         self.interfaces_reader = interfaces_reader or read_ipv4_interfaces
         self.arp_reader = arp_reader or read_arp
         self.direct_handoff_factory = direct_handoff_factory or DirectHandoff
+        self.protocol_path = self.runtime_dir / "protocol.json"
+        self.protocol = ProtocolTracker()
+        self._write_protocol()
         self.direct_enabled = bool(config["direct"]["enabled"]) and config["mode"] in ("auto", "direct")
         self.discovery_enabled = config["mode"] != "direct"
         self.discovery = DiscoveryTable()
@@ -330,6 +334,12 @@ class TransportDaemon:
         self.manual_search_until = 0
         self.last_action = ""
         self._pending_disconnect = False
+
+    def _write_protocol(self):
+        try:
+            write_json_atomic(self.protocol_path, self.protocol.snapshot(), mode=0o600)
+        except OSError:
+            pass
 
     def _write_media_state(self, state, cover_bytes=None):
         try:
@@ -710,6 +720,8 @@ class TransportDaemon:
             self.last_action = "connecting"
         if source == "direct":
             self._set_direct_state("connected", phone=candidate.get("bluetoothAddress"))
+        self.protocol.reset(session_id, "", self.clock(), state="running")
+        self._write_protocol()
         self._write_media_inactive()
         log("session {} starting {} -> {} via {} source={} transport={}".format(
             session_id, candidate["local"], candidate["peer"], interface, source,
@@ -765,6 +777,8 @@ class TransportDaemon:
             self._capture_frame(active, event)
             payload_hex = event.get("payloadHex") or ""
             payload_bytes = bytes.fromhex(payload_hex) if payload_hex else b""
+            self.protocol.observe(service, payload_bytes, now, event.get("timestamp") or 0)
+            self._write_protocol()
             if service in NAV_FORWARD_SERVICES and payload_hex:
                 self.nav_client.observe(service, payload_hex, now)
                 if service == 0x10026:
@@ -836,6 +850,8 @@ class TransportDaemon:
         elif kind == "phone":
             active["phoneName"] = event.get("name") or active.get("phoneName", "")
             active["bluetoothAddress"] = event.get("bluetoothAddress") or active.get("bluetoothAddress", "")
+            self.protocol.set_phone_name(active["phoneName"], now)
+            self._write_protocol()
             if active["phoneName"] or active["bluetoothAddress"]:
                 log("session {} phone name={!r} bluetooth={}".format(
                     active["session"], active["phoneName"], active["bluetoothAddress"]))
@@ -894,6 +910,8 @@ class TransportDaemon:
         with self.lock:
             if self.active is active:
                 self.active = None
+                self.protocol.set_state("ended", self.clock())
+                self._write_protocol()
             self.retry_at = self.clock() + 5000
             if not self.manual_hold:
                 self.last_action = "session_ended"
@@ -1050,6 +1068,8 @@ class TransportDaemon:
                 with self.lock:
                     if self.active is active:
                         self.active = None
+                self.protocol.set_state("stopped", self.clock())
+                self._write_protocol()
             self._write_status(state="stopped", message="stopped")
         return 0
 

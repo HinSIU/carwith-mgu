@@ -36,6 +36,10 @@ class DiagCollectorTests(unittest.TestCase):
             arp.write_text("header\n", encoding="utf-8")
             vehicle = root / "run/carwith/vehicle.json"
             vehicle.write_text('{"tpms":{"FL":{"pressureBar":2.4}}}\n', encoding="utf-8")
+            protocol = root / "run/carwith/protocol.json"
+            protocol.write_text('{"services":{"0x10030":{"count":1}}}\n', encoding="utf-8")
+            nav_icon = root / "run/carwith/nav-icon.png"
+            nav_icon.write_bytes(b"\x89PNG\r\n\x1a\n")
             output = base / "out/carwith-diag-latest.tgz"
 
             collector = DiagCollector(
@@ -59,6 +63,8 @@ class DiagCollectorTests(unittest.TestCase):
                 self.assertIn("files/run/carwith/status.json", names)
                 self.assertIn("files/run/carwith/discovery/phones-wlan1.json", names)
                 self.assertIn("files/run/carwith/vehicle.json", names)
+                self.assertIn("files/run/carwith/protocol.json", names)
+                self.assertIn("files/run/carwith/nav-icon.png", names)
                 self.assertNotIn("files/run/carwith/weather.json", names)
                 self.assertNotIn("files/var/opt/carwith/weather.json", names)
                 self.assertIn("files/var/opt/mgu-uplink/uids.d/carwith-receiver", names)

@@ -97,6 +97,27 @@ class NavStateTests(unittest.TestCase):
         self.assertIsNone(tracker.snapshot()["distanceToManeuverMeters"])
         self.assertIsNone(tracker.snapshot()["segmentTotalMeters"])
 
+    def test_icon_bytes_stay_out_of_json_state(self):
+        import json
+        png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 8
+        icon_payload = turn(2, 42) + bytes([50, len(png)]) + png
+        tracker = NavTracker()
+        events = tracker.observe(0x10030, icon_payload, 1000)
+        state = events[-1]["state"]
+        self.assertTrue(state["active"])
+        self.assertEqual(state["junctionImage"], {"mime": "image/png", "bytes": len(png)})
+        self.assertEqual(state["raw"]["imagePresent"], True)
+        self.assertEqual(state["raw"]["imageMime"], "image/png")
+        self.assertEqual(state["raw"]["imageBytes"], len(png))
+        self.assertEqual(tracker.junction_image["mime"], "image/png")
+        self.assertEqual(tracker.junction_image["bytes"], png)
+        # state must always be JSON serializable (navd writes it to nav.json).
+        json.dumps(state)
+        events = tracker.observe(0x10030, bytes([8, 3, 16, 2, 40, 0]), 1100)
+        self.assertEqual(events[0]["event"], "clear")
+        self.assertIsNone(tracker.snapshot()["junctionImage"])
+        self.assertIsNone(tracker.junction_image)
+
     def test_session_end_and_decode_record(self):
         tracker = NavTracker()
         tracker.observe(0x10026, nav_status(1), 1000)

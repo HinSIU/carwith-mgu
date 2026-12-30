@@ -86,13 +86,22 @@ def _last_bytes(fields, number):
     return value
 
 
+def image_mime(raw):
+    """Return image MIME type for supported turn-icon bytes, else None."""
+    if not raw:
+        return None
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if raw.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    return None
+
+
 def _image_bytes(fields, number):
     raw = _last_bytes(fields, number)
     if not raw:
         return None
-    if raw.startswith(b"\x89PNG\r\n\x1a\n") or raw.startswith(b"\xff\xd8\xff"):
-        return raw
-    return None
+    return raw if image_mime(raw) else None
 
 
 def extract_turn_candidate(payload):
@@ -195,6 +204,9 @@ class NavTracker:
         self.source = source
         self.state = _empty_state(source)
         self.last_update_ms = None
+        # Raw icon bytes are kept out of the JSON state; navd persists them to
+        # a separate nav-icon.png/jpg runtime file.
+        self.junction_image = None
 
     def snapshot(self):
         return copy.deepcopy(self.state)
@@ -219,6 +231,7 @@ class NavTracker:
         state["junctionImage"] = None
         state["raw"] = {}
         self.last_update_ms = None
+        self.junction_image = None
 
     def observe(self, service, payload, now_ms):
         now_ms = int(now_ms)
@@ -264,12 +277,21 @@ class NavTracker:
             if candidate["remainingTimeSeconds"] is not None:
                 self.state["remainingTimeSeconds"] = candidate["remainingTimeSeconds"]
             self.state["roadName"] = candidate["roadName"]
-            self.state["junctionImage"] = candidate["junctionImage"]
+            icon = candidate["junctionImage"]
+            mime = image_mime(icon)
+            if icon and mime:
+                self.junction_image = {"mime": mime, "bytes": bytes(icon)}
+                self.state["junctionImage"] = {"mime": mime, "bytes": len(icon)}
+            else:
+                self.junction_image = None
+                self.state["junctionImage"] = None
             self.state["raw"] = {
                 "service": 0x10030,
                 "field4": candidate["field4"],
                 "totalDistanceMeters": candidate["totalDistanceMeters"],
-                "imagePresent": candidate["junctionImage"] is not None,
+                "imagePresent": icon is not None,
+                "imageMime": mime,
+                "imageBytes": len(icon) if icon else 0,
             }
             self.last_update_ms = now_ms
             events.append({"event": "nav", "state": self.snapshot()})

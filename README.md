@@ -3,10 +3,10 @@
 BMW MGU / iDrive 7 的 CarWith / CarLife 无线接收、仪表盘扩展显示、车辆数据与手机调试项目，采用 **GPL-3.0-only**。不修改原厂固件或原厂二进制文件。
 
 - 正式发布：**v0.10.2**（MGU Store catalog）
-- 开发预发布：**v0.10.4-dev**（`dev` 分支，不进入 catalog）
-- 开发版 Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.10.4-dev>
+- 开发预发布：**v0.10.5-dev**（`dev` 分支，不进入 catalog）
+- 开发版 Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.10.5-dev>
 - MGU Store 目录：<https://github.com/HinSIU/carwith-mgu/releases/tag/catalog>
-- 测试 U 盘包：`dist/carwith-mgu-usb-0.10.4.zip`（10,111,272 字节，SHA256 `dc5b50d987a1dfe1b2a0022812c39422c744eb9da5891691f936ff095fd03349`）
+- 测试 U 盘包：`dist/carwith-mgu-usb-0.10.5.zip`（大小与 SHA256 见 Release 说明）
 
 ## 最新设计图
 
@@ -75,7 +75,7 @@ BMW MGU / iDrive 7 的 CarWith / CarLife 无线接收、仪表盘扩展显示、
 
 - **CarWith / CarLife 连接**：手机热点模式自动发现连接、中控投屏、蓝牙媒体源自动切换；断连或视频停止 12 秒自动清理会话。
 - **应用界面**：五页中文 ID7 RHMI 原生界面（CarWith 连接 / Wi-Fi 设置 / 忘记已保存网络 / 手机调试 / 显示设置），支持系统输入键盘与离线二维码。
-- **手机调试**：只读调试 Web/API（默认 8787）、状态快照、日志、调试数据包/诊断包；调试数据包新增 `system.json`（开机时长、内核/内存摘要、上次启动/内核告警与 failed units），用于分析偶发重启。
+- **手机调试**：只读调试 Web/API（默认 8787）、状态快照、日志、调试数据包/诊断包；调试数据包新增 `system.json`（开机时长、内核/内存摘要、上次启动/内核告警与 failed units）与 `protocol.json`（控制服务字段摘要/图标元数据与 `nav-icon.*`），便于后续协议与导航功能开发。
 - **车辆数据**：SOME/IP 车辆信号 + 只读 TASU/UDS，单位跟随车机设置自动换算。
 
 ## 安装与使用
@@ -110,9 +110,10 @@ http://<车机热点IP>:8787/
 ```
 
 - `/api/status`：服务/连接/热点状态
-- `/api/debug`：状态、transport/nav/media/vehicle 等快照
+- `/api/debug`：状态、transport/nav/media/vehicle/protocol 等快照
+- `/api/protocol`：当前会话控制服务协议摘要（`protocol.json`）
 - `/api/logs?lines=100`：最近服务日志与应用日志
-- `/api/bundle`：下载 `carwith-debug-*.tgz` 调试数据包
+- `/api/bundle`：下载 `carwith-debug-*.tgz` 调试数据包（含 `protocol.json`、`nav-icon.*`）
 
 `carwith-netd` 每 60 秒还会在 `/var/opt/carwith/diagnostics/` 生成诊断包；分享前请脱敏。
 
@@ -123,7 +124,7 @@ http://<车机热点IP>:8787/
 python tools/run-checks.py
 
 # 本地构建
-python tools/build-release.py --out dist --tag v0.10.4 --repo HinSIU/carwith-mgu
+python tools/build-release.py --out dist --tag v0.10.5-dev --repo HinSIU/carwith-mgu
 ```
 
 - `dev` 推送自动运行 Checks；开发测试使用 `v*-dev` tag（预发布，不更新 Store catalog）。
@@ -142,7 +143,7 @@ python tools/build-release.py --out dist --tag v0.10.4 --repo HinSIU/carwith-mgu
 
 ## 文档与许可
 
-- [CHANGELOG.md](CHANGELOG.md) · [docs/v0.10.4-changes.md](docs/v0.10.4-changes.md) · [docs/v0.10.3-changes.md](docs/v0.10.3-changes.md)
+- [CHANGELOG.md](CHANGELOG.md) · [docs/v0.10.5-changes.md](docs/v0.10.5-changes.md) · [docs/v0.10.2-fixes.md](docs/v0.10.2-fixes.md)
 - [docs/project-plan.md](docs/project-plan.md) · [docs/progress.md](docs/progress.md)
 - [docs/v0.10.2-fixes.md](docs/v0.10.2-fixes.md) · [docs/v0.10.0-fixes.md](docs/v0.10.0-fixes.md)
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)

@@ -577,6 +577,7 @@ class DebugApiTests(unittest.TestCase):
     def test_http_endpoints_and_read_only(self):
         (self.runtime / "nav.json").write_text(json.dumps({"active": True, "road": "测试路"}), encoding="utf-8")
         (self.runtime / "transport.json").write_text(json.dumps({"state": "idle"}), encoding="utf-8")
+        (self.runtime / "protocol.json").write_text(json.dumps({"session": "s1", "services": {"0x10030": {"count": 2}}}), encoding="utf-8")
         self.api.port = 0
         self.assertTrue(self.api.enable(True)["ok"])
         port = self.api.snapshot()["port"]
@@ -588,8 +589,13 @@ class DebugApiTests(unittest.TestCase):
         code, debug = self._get_json(port, "/api/debug")
         self.assertEqual(code, 200)
         self.assertEqual(debug["files"]["nav"]["road"], "测试路")
+        self.assertEqual(debug["files"]["protocol"]["services"]["0x10030"]["count"], 2)
         self.assertNotIn("weather", debug["files"])
         self.assertTrue(debug["debug"]["listening"])
+
+        code, protocol = self._get_json(port, "/api/protocol")
+        self.assertEqual(code, 200)
+        self.assertEqual(protocol["protocol"]["session"], "s1")
 
         code, logs = self._get_json(port, "/api/logs?lines=500")
         self.assertEqual(code, 200)
@@ -610,6 +616,8 @@ class DebugApiTests(unittest.TestCase):
         (self.runtime / "nav.json").write_text(json.dumps({"active": True, "roadName": "测试路"}), encoding="utf-8")
         (self.runtime / "transport.json").write_text(json.dumps({"state": "idle"}), encoding="utf-8")
         (self.runtime / "media-cover.bin").write_bytes(b"\x89PNG\r\n")
+        (self.runtime / "protocol.json").write_text(json.dumps({"session": "s1", "services": {"0x10030": {"count": 2}}}), encoding="utf-8")
+        (self.runtime / "nav-icon.png").write_bytes(b"\x89PNG\r\n\x1a\nicon")
         self.api.port = 0
         self.assertTrue(self.api.enable(True)["ok"])
         port = self.api.snapshot()["port"]
@@ -621,6 +629,7 @@ class DebugApiTests(unittest.TestCase):
         self.assertIn("下载调试数据包", html)
         self.assertIn("/api/status", html)
         self.assertIn("/api/debug", html)
+        self.assertIn("/api/protocol", html)
         self.assertIn("setInterval(refreshStatus, 2000)", html)
         self.assertNotIn("http://", html.replace("http://www.w3.org", ""))  # no external assets
 
@@ -640,6 +649,8 @@ class DebugApiTests(unittest.TestCase):
             self.assertIn("nav.json", names)
             self.assertIn("transport.json", names)
             self.assertIn("media-cover.bin", names)
+            self.assertIn("protocol.json", names)
+            self.assertIn("nav-icon.png", names)
             self.assertIn("logs.txt", names)
             self.assertNotIn("weather.json", names)  # missing file omitted
             status = json.loads(archive.extractfile("status.json").read().decode("utf-8"))
@@ -649,6 +660,9 @@ class DebugApiTests(unittest.TestCase):
             self.assertIn("collectedAt", system)
             nav = json.loads(archive.extractfile("nav.json").read().decode("utf-8"))
             self.assertEqual(nav["roadName"], "测试路")
+            protocol = json.loads(archive.extractfile("protocol.json").read().decode("utf-8"))
+            self.assertEqual(protocol["services"]["0x10030"]["count"], 2)
+            self.assertEqual(archive.extractfile("nav-icon.png").read(), b"\x89PNG\r\n\x1a\nicon")
             logs = archive.extractfile("logs.txt").read().decode("utf-8")
             self.assertIn("line1-300", logs)
 
