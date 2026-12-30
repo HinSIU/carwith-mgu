@@ -776,9 +776,10 @@ class TransportDaemon:
                 elif service == 0x10030:
                     candidate = extract_turn_candidate(payload_bytes)
                     if candidate is not None:
-                        log("session {} nav 0x10030 action={} modifier={} distance={} road={!r}".format(
+                        log("session {} nav 0x10030 action={} modifier={} distance={} total={} road={!r}".format(
                             active["session"], candidate["actionCode"], candidate["modifierCode"],
-                            candidate["distanceToManeuverMeters"], candidate["roadName"]))
+                            candidate["distanceToManeuverMeters"], candidate["totalDistanceMeters"],
+                            candidate["roadName"]))
             elif service not in NOISY_CAPTURE_SERVICES:
                 log("session {} control service 0x{:x} length={}".format(
                     active["session"], service, event.get("length")))

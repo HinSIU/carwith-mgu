@@ -509,6 +509,64 @@ def carwith_app_logs(lines=100):
     return out
 
 
+def _read_bounded(path, limit=8192):
+    try:
+        data = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return data[:limit]
+
+
+def _run_bounded(args, timeout=2.0, limit=65536):
+    try:
+        result = subprocess.run(
+            args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=timeout, text=True, encoding="utf-8", errors="replace")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    text = (result.stdout or "").strip()
+    return text[:limit] if text else None
+
+
+def boot_diagnostics():
+    """Best-effort reboot diagnostics for the debug bundle.
+
+    A debug download taken after an unexpected head-unit reboot needs evidence
+    about the previous boot (kernel errors, OOM/watchdog, systemd failures).
+    The regular service log only shows the current boot, so collect a compact
+    system summary here.
+    """
+    info = {"collectedAt": int(time.time() * 1000)}
+    uptime = _read_bounded("/proc/uptime", 256)
+    if uptime:
+        try:
+            info["uptimeSeconds"] = round(float(uptime.split()[0]), 3)
+        except (ValueError, IndexError):
+            info["uptimeRaw"] = uptime.strip()
+    for key, path in (
+        ("kernelVersion", "/proc/sys/kernel/osrelease"),
+        ("loadavg", "/proc/loadavg"),
+        ("meminfo", "/proc/meminfo"),
+    ):
+        value = _read_bounded(path)
+        if value:
+            info[key] = value.strip() if key != "meminfo" else value
+    commands = (
+        ("boots", ["journalctl", "--list-boots", "--no-pager"]),
+        ("previousBootWarnings", ["journalctl", "-b", "-1", "-p", "warning", "-n", "120", "--no-pager", "-o", "short-iso"]),
+        ("currentBootErrors", ["journalctl", "-b", "0", "-p", "err", "-n", "80", "--no-pager", "-o", "short-iso"]),
+        ("kernelWarnings", ["journalctl", "-k", "-p", "warning", "-n", "80", "--no-pager", "-o", "short-iso"]),
+        ("failedUnits", ["systemctl", "--failed", "--no-pager"]),
+    )
+    for key, command in commands:
+        output = _run_bounded(command)
+        if output:
+            info[key] = output
+    return info
+
+
 def default_logs_provider(lines):
     command = ["journalctl"]
     for service in LOG_SERVICES:
@@ -810,7 +868,8 @@ class DebugApi:
 
             add_bytes("README.txt", (
                 "CarWith 调试数据包\n"
-                "包含当前状态、transport/nav/media/vehicle 快照、媒体封面（如有）、应用日志与最近日志。\n"
+                "包含当前状态、transport/nav/media/vehicle 快照、媒体封面（如有）、应用日志、最近日志，\n"
+                "以及 system.json（开机时长、内核/内存摘要、上电与上次启动的 systemd/内核告警，用于分析重启）。\n"
                 "可能包含路名、媒体信息、设备地址等隐私数据，调试结束后请删除。\n"
             ).encode("utf-8"))
             try:
@@ -819,6 +878,11 @@ class DebugApi:
             except Exception as exc:
                 snapshot = {"ok": False, "error": "状态读取失败", "detail": str(exc)}
             add_bytes("status.json", (json.dumps(snapshot, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+            try:
+                system = boot_diagnostics()
+            except Exception as exc:
+                system = {"error": str(exc)}
+            add_bytes("system.json", (json.dumps(system, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
             netd = read_json(self.runtime_dir / "status.json")
             if netd is not None:
                 add_bytes("netd-status.json", (json.dumps(netd, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))

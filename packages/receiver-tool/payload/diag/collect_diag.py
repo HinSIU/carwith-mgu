@@ -49,6 +49,11 @@ DEFAULT_COMMANDS = (
                          "-u", "carwith-ui", "-n", "1200", "--no-pager", "-o", "short-iso"]),
     ("journal-carlife", ["journalctl", "-u", "carlife.service", "-n", "300", "--no-pager", "-o", "short-iso"]),
     ("journal-uplink", ["journalctl", "-u", "mgu-uplink", "-n", "200", "--no-pager", "-o", "short-iso"]),
+    ("journal-boots", ["journalctl", "--list-boots", "--no-pager"]),
+    ("journal-previous-boot-warnings", ["journalctl", "-b", "-1", "-p", "warning", "-n", "160", "--no-pager", "-o", "short-iso"]),
+    ("journal-current-errors", ["journalctl", "-b", "0", "-p", "err", "-n", "120", "--no-pager", "-o", "short-iso"]),
+    ("journal-kernel-warnings", ["journalctl", "-k", "-p", "warning", "-n", "120", "--no-pager", "-o", "short-iso"]),
+    ("systemctl-failed", ["systemctl", "--failed", "--no-pager"]),
 )
 
 

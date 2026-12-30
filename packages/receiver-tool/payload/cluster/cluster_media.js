@@ -36,6 +36,8 @@ const XVIEW_MAX_Y = 642;
 const ETA_DEFAULT_Y = 22;
 const ETA_MIN_Y = 8;
 const ETA_MAX_Y = 120;
+// Non-navigation xView returns to the top slot (same 480x78 box as ETA).
+const XVIEW_TOP_Y = 22;
 
 function log(message) {
     process.stderr.write('carwith-cluster: ' + String(message) + '\n');
@@ -642,55 +644,121 @@ function boxBlurCanvas(cv, passes) {
     src.copy(cv.data);
 }
 
-function renderBackground(cover) {
-    const cv = new Canvas(WIDTH, HEIGHT);
-    if (cover) {
-        const small = new Canvas(68, 30);
-        small.drawRgba(cover.rgba, cover.w, cover.h, 0, 0, 68, 30, 0);
-        boxBlurCanvas(small, 2);
-        cv.drawRgba(small.data, 68, 30, 0, 0, WIDTH, HEIGHT, 0);
-    } else {
-        cv.fillGradient('#05080f', '#080d15');
-    }
-    // Wide lens mask: the blurred cover fills almost the whole media area with
-    // a soft edge, slightly wider in the middle, plus warm/cool glow. The
-    // top/bottom feather is deliberately broad so the blurred cover blends
-    // into the dark backdrop instead of ending on a hard edge.
-    for (let y = 0; y < HEIGHT; y++) {
-        const t = clamp((y - 8) / (472 - 8), 0, 1);
-        const bulge = Math.sin(Math.PI * t);
-        const xL = 76 - 42 * bulge;
-        const xR = WIDTH - 76 + 42 * bulge;
-        const fy = smoothstep(y / 64) * smoothstep((HEIGHT - y) / 64);
-        for (let x = 0; x < WIDTH; x++) {
-            const a = smoothstep((x - xL) / 52) * smoothstep((xR - x) / 52) * fy;
-            const i = (y * WIDTH + x) * 4;
-            const bgR = cv.data[i], bgG = cv.data[i + 1], bgB = cv.data[i + 2];
-            // darken cover, then blend with dark background by the soft mask
-            let r = bgR * 0.66 + 4 * 0.34;
-            let g = bgG * 0.66 + 7 * 0.34;
-            let b = bgB * 0.66 + 12 * 0.34;
-            // warm glow left, cool glow right
-            const wdx = (x - 410) / 230, wdy = (y - 170) / 160;
-            const wg = Math.exp(-(wdx * wdx + wdy * wdy)) * 30 * a;
-            const cdx = (x - 760) / 230, cdy = (y - 340) / 160;
-            const cg = Math.exp(-(cdx * cdx + cdy * cdy)) * 24 * a;
-            r = r * a + 4 * (1 - a) + wg + cg * 0.15;
-            g = g * a + 7 * (1 - a) + wg * 0.42 + cg * 0.35;
-            b = b * a + 12 * (1 - a) + wg * 0.10 + cg * 0.75;
-            cv.data[i] = clamp(Math.round(r), 0, 255);
-            cv.data[i + 1] = clamp(Math.round(g), 0, 255);
-            cv.data[i + 2] = clamp(Math.round(b), 0, 255);
-            cv.data[i + 3] = 255;
+function drawCoverFill(cv, cover, dx, dy, dw, dh, brightness) {
+    // Aspect-fill the cover sharply (no blur): the factory central media panel
+    // keeps the artwork legible in the middle and feathers all four edges to
+    // dark.  Sampling is bilinear to avoid nearest-neighbour jaggies.
+    const srcAspect = cover.w / cover.h;
+    const dstAspect = dw / dh;
+    let cropW = cover.w, cropH = cover.h;
+    if (srcAspect > dstAspect) cropW = cover.h * dstAspect;
+    else cropH = cover.w / dstAspect;
+    const cropX = (cover.w - cropW) / 2;
+    const cropY = (cover.h - cropH) / 2;
+    const bright = brightness === undefined ? 1 : brightness;
+    for (let py = 0; py < dh; py++) {
+        const syf = cropY + ((py + 0.5) / dh) * cropH - 0.5;
+        const y0 = clamp(Math.floor(syf), 0, cover.h - 1);
+        const y1 = Math.min(cover.h - 1, y0 + 1);
+        const fy = clamp(syf - Math.floor(syf), 0, 1);
+        for (let px = 0; px < dw; px++) {
+            const sxf = cropX + ((px + 0.5) / dw) * cropW - 0.5;
+            const x0 = clamp(Math.floor(sxf), 0, cover.w - 1);
+            const x1 = Math.min(cover.w - 1, x0 + 1);
+            const fx = clamp(sxf - Math.floor(sxf), 0, 1);
+            const i00 = (y0 * cover.w + x0) * 4;
+            const i10 = (y0 * cover.w + x1) * 4;
+            const i01 = (y1 * cover.w + x0) * 4;
+            const i11 = (y1 * cover.w + x1) * 4;
+            const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+            const o = ((dy + py) * cv.w + dx + px) * 4;
+            cv.data[o] = clamp(Math.round((cover.rgba[i00] * w00 + cover.rgba[i10] * w10 +
+                cover.rgba[i01] * w01 + cover.rgba[i11] * w11) * bright), 0, 255);
+            cv.data[o + 1] = clamp(Math.round((cover.rgba[i00 + 1] * w00 + cover.rgba[i10 + 1] * w10 +
+                cover.rgba[i01 + 1] * w01 + cover.rgba[i11 + 1] * w11) * bright), 0, 255);
+            cv.data[o + 2] = clamp(Math.round((cover.rgba[i00 + 2] * w00 + cover.rgba[i10 + 2] * w10 +
+                cover.rgba[i01 + 2] * w01 + cover.rgba[i11 + 2] * w11) * bright), 0, 255);
+            cv.data[o + 3] = 255;
         }
     }
-    // soft center scrim (cached together with the cover background)
-    for (let sy = 0; sy < HEIGHT; sy++) {
-        for (let sx = 0; sx < WIDTH; sx++) {
-            const dx = (sx - 544) / 330, dy = (sy - 240) / 250;
-            const d = Math.sqrt(dx * dx + dy * dy);
-            const a = Math.max(0, 1 - d) * 0.34;
-            if (a > 0.005) cv.blend(sx, sy, 4, 8, 14, a);
+}
+
+function cubicPoint(p0, p1, p2, p3, t) {
+    const u = 1 - t;
+    const a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
+    return [a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0],
+        a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1]];
+}
+
+/* Left boundary of the factory centre "lens / curly-bracket" mask:
+ *   top:    (230,8) -> (88,240)
+ *   bottom: (88,240) -> (230,472)
+ * The right side is mirrored around the 1088-wide slot. */
+const BRACKET_TOP = [[230, 8], [146, 70], [88, 146], [88, 240]];
+const BRACKET_BOTTOM = [[88, 240], [88, 334], [146, 410], [230, 472]];
+function bracketLeftX(y) {
+    const curve = y <= 240 ? BRACKET_TOP : BRACKET_BOTTOM;
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 22; i++) {
+        const mid = (lo + hi) / 2;
+        const py = cubicPoint(curve[0], curve[1], curve[2], curve[3], mid)[1];
+        if (py < y) lo = mid; else hi = mid;
+    }
+    return cubicPoint(curve[0], curve[1], curve[2], curve[3], (lo + hi) / 2)[0];
+}
+
+function renderBackground(cover) {
+    const cv = new Canvas(WIDTH, HEIGHT);
+    cv.fillGradient('#05080f', '#080d15');
+    if (!cover) return cv;
+
+    // Factory-style central media bracket: cover stays sharp (not blurred)
+    // and is clipped to the same lens/bracket contour as the native central
+    // map, with all four sides feathered and darkened into the black surround.
+    const fill = new Canvas(WIDTH, HEIGHT);
+    drawCoverFill(fill, cover, 0, 0, WIDTH, HEIGHT, 1);
+    const yMin = 8, yMax = 472;
+    const feather = 46;
+    const cx = 544, cy = 240;
+    const leftX = new Array(HEIGHT);
+    for (let y = 0; y < HEIGHT; y++) leftX[y] = y < yMin || y > yMax ? null : bracketLeftX(y + 0.5);
+    for (let y = yMin; y <= yMax; y++) {
+        const xl = leftX[y];
+        if (xl === null) continue;
+        const xr = WIDTH - xl;
+        const depthY = Math.min(y - yMin, yMax - y);
+        const fy = smoothstep(depthY / feather);
+        if (fy <= 0) continue;
+        for (let x = Math.floor(xl); x <= Math.ceil(xr); x++) {
+            const depthX = Math.min(x + 0.5 - xl, xr - (x + 0.5));
+            if (depthX <= 0) continue;
+            const featherMask = smoothstep(depthX / feather) * fy;
+            if (featherMask <= 0.001) continue;
+            const deep = smoothstep(Math.min(depthX, depthY) / 170);
+            // Darken strongly; centre keeps more colour than the feathered rim.
+            const lum = 0.28 + 0.16 * deep;
+            const ci = (y * WIDTH + x) * 4;
+            const sr = fill.data[ci], sg = fill.data[ci + 1], sb = fill.data[ci + 2];
+            const dr = cv.data[ci], dg = cv.data[ci + 1], db = cv.data[ci + 2];
+            const nx = Math.abs((x + 0.5 - cx) / 500);
+            const ny = Math.abs((y + 0.5 - cy) / 232);
+            const vignette = smoothstep(clamp((Math.max(nx, ny) - 0.42) / 0.58, 0, 1));
+            const a = featherMask * (0.94 - 0.30 * vignette);
+            let r = sr * lum + 5 * (1 - lum);
+            let g = sg * lum + 8 * (1 - lum);
+            let b = sb * lum + 14 * (1 - lum);
+            // subtle warm left / cool right glow inside the bracket
+            const wdx = (x - 420) / 240, wdy = (y - 180) / 170;
+            const wg = Math.exp(-(wdx * wdx + wdy * wdy)) * 16 * featherMask;
+            const cdx = (x - 760) / 240, cdy = (y - 340) / 170;
+            const cg = Math.exp(-(cdx * cdx + cdy * cdy)) * 14 * featherMask;
+            r += wg + cg * 0.12;
+            g += wg * 0.42 + cg * 0.36;
+            b += wg * 0.10 + cg * 0.78;
+            cv.data[ci] = clamp(Math.round(dr * (1 - a) + r * a), 0, 255);
+            cv.data[ci + 1] = clamp(Math.round(dg * (1 - a) + g * a), 0, 255);
+            cv.data[ci + 2] = clamp(Math.round(db * (1 - a) + b * a), 0, 255);
+            cv.data[ci + 3] = 255;
         }
     }
     return cv;
@@ -1016,23 +1084,24 @@ function renderTopCard(now, font, altitudeM, headingDeg) {
     const silver = [203, 216, 230, 255];
     const muted = [142, 166, 191, 255];
     const iconGap = 9;
-    const sepGap = 20;
+    const sepGap = 18;
     const sepW = 1;
     const valueGap = 5;
-    let size = 28;
+    const unitSize = 16;
+    let size = 32;
     let iconSize, dirSize, compassR, wAlt, wDir, wDeg, altBlock, headingBlock, compassD, total;
     for (;;) {
         iconSize = Math.round(size * 0.96);
-        dirSize = Math.round(size * 0.89);
+        dirSize = Math.round(size * 0.86);
         compassR = size * 0.54;
-        wAlt = textWidth(f, altNum, size) + (altUnit ? valueGap + textWidth(f, altUnit, 14) : 0);
+        wAlt = textWidth(f, altNum, size) + (altUnit ? valueGap + textWidth(f, altUnit, unitSize) : 0);
         altBlock = wAlt;
         wDir = textWidth(f, compDir, dirSize);
         wDeg = textWidth(f, compDeg, size);
         headingBlock = wDir + valueGap + wDeg;
         compassD = compassR * 2;
         total = iconSize + iconGap + altBlock + sepGap + sepW + sepGap + compassD + iconGap + headingBlock;
-        if (total <= 452 || size <= 20) break;
+        if (total <= 456 || size <= 22) break;
         size -= 1;
     }
     let x = (480 - total) / 2;
@@ -1044,10 +1113,10 @@ function renderTopCard(now, font, altitudeM, headingDeg) {
     drawPlainText(cv, f, altNum, x, baseline, Math.ceil(textWidth(f, altNum, size)) + 4, size, white, 'left', true);
     if (altUnit) {
         drawPlainText(cv, f, altUnit, x + textWidth(f, altNum, size) + valueGap, baseline,
-            Math.ceil(textWidth(f, altUnit, 14)) + 4, 14, muted, 'left', false);
+            Math.ceil(textWidth(f, altUnit, unitSize)) + 4, unitSize, muted, 'left', false);
     }
     x += altBlock + sepGap;
-    drawTopSeparator(cv, x, 24, 54);
+    drawTopSeparator(cv, x, 23, 55);
     x += sepW + sepGap;
     drawCompassIcon(cv, x + compassR, cy, compassR, silver, headingDeg);
     x += compassD + iconGap;
@@ -1081,17 +1150,32 @@ function drawEtaClock(cv, cx, cy, color) {
     cv.fillCircle(cx, cy, 1.7, [242, 246, 251, 255]);
 }
 
-function formatEtaData(nav, nowMs) {
+function formatEtaData(nav, nowMs, speedKmh) {
     if (!nav || typeof nav !== 'object' || nav.active !== true || nav.stale === true) return null;
-    const dist = finiteOrNull(nav.remainingDistanceMeters);
+    // CarWith 0x10030 only supplies the current segment's remainDistance and
+    // totalDistance, not the whole-route remaining distance/time.  Prefer the
+    // full-route fields when present, then fall back to the next-turn distance
+    // and estimate arrival/minutes from the live vehicle speed.
+    let dist = finiteOrNull(nav.remainingDistanceMeters);
+    let estimated = false;
+    if (dist === null || dist < 0) {
+        dist = finiteOrNull(nav.distanceToManeuverMeters);
+        estimated = true;
+    }
     if (dist === null || dist < 0) return null;
-    const remSec = finiteOrNull(nav.remainingTimeSeconds);
+    let remSec = finiteOrNull(nav.remainingTimeSeconds);
     const etaSec = finiteOrNull(nav.etaEpochSeconds);
     let etaMs = null;
     if (etaSec !== null && etaSec > 0) etaMs = etaSec * 1000;
     else if (remSec !== null && remSec >= 0) {
         const base = finiteOrNull(nav.timestamp) && nav.timestamp > 0 ? nav.timestamp : nowMs;
         etaMs = base + remSec * 1000;
+    } else {
+        const liveSpeed = finiteOrNull(speedKmh);
+        const kph = liveSpeed !== null && liveSpeed > 0 ? clamp(liveSpeed, 8, 160) : 30;
+        remSec = Math.max(1, dist / (kph / 3.6));
+        etaMs = nowMs + remSec * 1000;
+        estimated = true;
     }
     if (etaMs === null) return null;
     const remainingSec = (remSec !== null && remSec >= 0) ? remSec : Math.max(0, (etaMs - nowMs) / 1000);
@@ -1112,6 +1196,7 @@ function formatEtaData(nav, nowMs) {
         unit: unit,
         etaText: etaText,
         remainingText: minutes + ' min',
+        estimated: estimated,
         visualKey: [distanceText, unit, etaText, minutes].join('|'),
     };
 }
@@ -1122,14 +1207,14 @@ function renderEtaCard(data, font) {
     const white = [242, 246, 251, 255];
     const silver = [203, 216, 230, 255];
     const muted = [142, 166, 191, 255];
-    const iconSize = 27;
-    const clockD = 20;
-    const valueSize = 22;
-    const unitSize = 14;
+    const iconSize = 30;
+    const clockD = 22;
+    const valueSize = 26;
+    const unitSize = 16;
     const gapIcon = 8;
-    const gapGroup = 22;
+    const gapGroup = 18;
     const gapClock = 8;
-    const gapRem = 20;
+    const gapRem = 16;
     const gapUnit = 5;
     const wDistNum = textWidth(f, data.distanceText, valueSize);
     const wDistUnit = textWidth(f, data.unit, unitSize);
@@ -1575,6 +1660,7 @@ function main() {
         topDrawnAltitude: undefined, topDrawnHeading: undefined,
         vehicle: null, vehicleKey: '', bcPage: 1, bcClicks: 0, bcInit: false, bcVisualKey: '',
         etaKey: '', etaNav: null, etaVisualKey: '', etaVisible: false,
+        navActive: false, topVisible: false, topLayerY: null, etaLayerY: null,
         display: readDisplaySettings(args.displaySettings), displayApplied: '',
     };
     state.displayApplied = [state.display.media, state.display.panel,
@@ -1596,8 +1682,8 @@ function main() {
         layer.eq = cr.image({ target: args.target, klass: 'overlay', z: 2, x: 520, y: 232, w: EQ_W, h: EQ_H, iw: EQ_W, ih: EQ_H, visible: false, contend: false });
         layer.knob = cr.image({ target: args.target, klass: 'overlay', z: 3, x: 312, y: 418, w: 502, h: 44, iw: 502, ih: 44, visible: false, contend: false });
         if (!args.noPanel) {
-            layer.top = cr.image({ target: 'panel', klass: 'overlay', z: 20, x: 720, y: state.display.xviewY, w: 480, h: 78, iw: 480, ih: 78, visible: true, contend: false });
-            layer.bc = cr.image({ target: 'panel', klass: 'overlay', z: 21, x: 1268, y: 186, w: 392, h: 338, iw: 392, ih: 338, visible: true, contend: false });
+            layer.top = cr.image({ target: 'panel', klass: 'overlay', z: 20, x: 720, y: state.display.xviewY, w: 480, h: 78, iw: 480, ih: 78, visible: false, contend: false });
+            layer.bc = cr.image({ target: 'panel', klass: 'overlay', z: 21, x: 1268, y: 186, w: 392, h: 338, iw: 392, ih: 338, visible: false, contend: false });
             layer.eta = cr.image({ target: 'panel', klass: 'overlay', z: 22, x: 720, y: state.display.etaY, w: 480, h: 78, iw: 480, ih: 78, visible: false, contend: false });
         }
     }
@@ -1629,6 +1715,7 @@ function main() {
         if (!crReady || !layer.top) return;
         sendLayer(layer.top, renderTopCard(new Date(), font, state.topAltitudeM, state.topHeadingDeg));
         setVisible(layer.top, true);
+        state.topVisible = true;
         state.topDrawnAltitude = state.topAltitudeM;
         state.topDrawnHeading = state.topHeadingDeg;
     }
@@ -1640,28 +1727,6 @@ function main() {
         sendLayer(layer.bc, page === 3 ? renderBC3(vehicle, font) : (page === 2 ? renderBC2(vehicle, font) : renderBC1(vehicle, font)));
         setVisible(layer.bc, true);
         state.bcVisualKey = page + '|' + bcDataKey(vehicle);
-    }
-
-    function sendAll() {
-        if (!crReady) return;
-        if (state.display.media && state.mediaVisible && state.media) showMedia();
-        else hideMediaLayers();
-        if (layer.top) {
-            if (state.display.panel) showTop();
-            else setVisible(layer.top, false);
-        }
-        if (layer.bc) {
-            if (state.display.panel) showBc();
-            else setVisible(layer.bc, false);
-        }
-        if (layer.eta) {
-            if (!state.display.panel) {
-                setVisible(layer.eta, false);
-                state.etaVisible = false;
-            } else {
-                refreshEta(true);
-            }
-        }
     }
 
     function applyDisplay(force) {
@@ -1679,23 +1744,18 @@ function main() {
         if (!next.media) hideMediaLayers();
         else if (state.mediaVisible && state.media) showMedia();
         if (layer.top) {
-            cr.set(layer.top, { y: next.xviewY });
             if (next.panel) showTop();
-            else setVisible(layer.top, false);
+            else {
+                setVisible(layer.top, false);
+                state.topVisible = false;
+            }
         }
         if (layer.bc) {
             if (next.panel) showBc();
             else setVisible(layer.bc, false);
         }
-        if (layer.eta) {
-            cr.set(layer.eta, { y: next.etaY });
-            if (!next.panel) {
-                setVisible(layer.eta, false);
-                state.etaVisible = false;
-            } else {
-                refreshEta(true);
-            }
-        }
+        // Navigation state drives the xView/ETA positions and visibility.
+        refreshEta(true);
     }
 
     cr.on('ready', function () {
@@ -1703,7 +1763,6 @@ function main() {
         log('cluster-render ready; target=' + args.target + ' panel=' + (!args.noPanel));
         if (!layer.base) createLayers();
         applyDisplay(true);
-        sendAll();
     });
     cr.on('refused', function (op, ref, reason) { log('cluster-render refused ' + op + ' ref=' + ref + ': ' + reason); });
     cr.on('layer', function (ref, st, reason) { if (st === 'error') log('layer error: ' + reason); });
@@ -1787,7 +1846,9 @@ function main() {
     }
 
     function refreshEta(force) {
+        if (!crReady) return;
         if (!state.display.panel) {
+            if (layer.top && state.topVisible) { setVisible(layer.top, false); state.topVisible = false; }
             if (layer.eta && state.etaVisible) {
                 setVisible(layer.eta, false);
                 state.etaVisible = false;
@@ -1800,9 +1861,31 @@ function main() {
             state.etaKey = nkey;
             state.etaNav = nkey ? readJson(args.nav) : null;
         }
-        const data = formatEtaData(state.etaNav, Date.now());
-        if (!crReady || !layer.eta || !data) {
-            if (layer.eta && state.etaVisible) {
+        const active = !!(state.etaNav && state.etaNav.active === true && state.etaNav.stale !== true);
+        if (active !== state.navActive) {
+            state.navActive = active;
+            log('layout nav=' + (active ? 'active' : 'inactive') +
+                ' xviewY=' + (active ? state.display.xviewY : XVIEW_TOP_Y));
+        }
+        if (layer.top) {
+            // Non-navigation: xView sits at the top and ETA is hidden.
+            // Navigation: xView returns to its bottom slot and ETA takes the top.
+            const targetY = active ? state.display.xviewY : XVIEW_TOP_Y;
+            if (state.topLayerY !== targetY) {
+                cr.set(layer.top, { y: targetY });
+                state.topLayerY = targetY;
+            }
+            if (!state.topVisible) { setVisible(layer.top, true); state.topVisible = true; }
+        }
+        if (!layer.eta) return;
+        if (state.etaLayerY !== state.display.etaY) {
+            cr.set(layer.eta, { y: state.display.etaY });
+            state.etaLayerY = state.display.etaY;
+        }
+        const speed = finiteOrNull(state.vehicle && state.vehicle.speedKmh);
+        const data = active ? formatEtaData(state.etaNav, Date.now(), speed) : null;
+        if (!data) {
+            if (state.etaVisible) {
                 setVisible(layer.eta, false);
                 state.etaVisible = false;
             }
@@ -1812,8 +1895,7 @@ function main() {
         if (!force && data.visualKey === state.etaVisualKey && state.etaVisible) return;
         state.etaVisualKey = data.visualKey;
         sendLayer(layer.eta, renderEtaCard(data, font));
-        setVisible(layer.eta, true);
-        state.etaVisible = true;
+        if (!state.etaVisible) { setVisible(layer.eta, true); state.etaVisible = true; }
     }
 
     function refreshTop(force) {

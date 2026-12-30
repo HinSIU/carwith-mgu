@@ -50,8 +50,36 @@ def charset():
     return sorted(chars)
 
 
-def build(ttf_path, size=22, atlas_width=4096, atlas_height=8192):
+def apply_weight(font, weight):
+    """Select a variable-font weight; leave static fonts untouched.
+
+    Noto Sans SC Variable defaults to Thin (100), which renders the small
+    cluster text too faint on the real head unit.  We bake a Medium (500)
+    instance into the atlas instead of relying on synthetic bold only.
+    """
+    if weight is None:
+        return
+    try:
+        axes = font.get_variation_axes()
+    except (AttributeError, OSError):
+        return
+    if not axes:
+        return
+    values = []
+    for axis in axes:
+        low = axis.get("minimum")
+        high = axis.get("maximum")
+        if low is not None and high is not None:
+            values.append(max(low, min(high, int(weight))))
+        else:
+            values.append(axis.get("default", int(weight)))
+    if values:
+        font.set_variation_by_axes(values)
+
+
+def build(ttf_path, size=22, atlas_width=4096, atlas_height=8192, weight=500):
     font = ImageFont.truetype(str(ttf_path), size)
+    apply_weight(font, weight)
     ascent, descent = font.getmetrics()
     chars = charset()
     atlas = bytearray(atlas_width * atlas_height)
@@ -89,6 +117,7 @@ def build(ttf_path, size=22, atlas_width=4096, atlas_height=8192):
         "version": 1,
         "source": "Noto Sans SC / Noto Sans CJK (SIL OFL 1.1)",
         "size": size,
+        "weight": int(weight) if weight is not None else None,
         "ascent": ascent,
         "descent": descent,
         "lineHeight": ascent + descent,
@@ -103,9 +132,12 @@ def main():
     parser.add_argument("ttf", type=Path)
     parser.add_argument("--out", type=Path, default=OUT_DIR)
     parser.add_argument("--size", type=int, default=36)
+    parser.add_argument("--weight", type=int, default=500,
+                        help="variable-font weight (default 500 Medium; 0 keeps font default)")
     parser.add_argument("--preview", type=Path)
     args = parser.parse_args()
-    meta, atlas = build(args.ttf, size=args.size)
+    weight = args.weight if args.weight and args.weight > 0 else None
+    meta, atlas = build(args.ttf, size=args.size, weight=weight)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "font-meta.json").write_text(
         json.dumps(meta, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
@@ -114,6 +146,7 @@ def main():
         image = Image.new("L", (1024, 180), 0)
         draw = ImageDraw.Draw(image)
         font = ImageFont.truetype(str(args.ttf), args.size)
+        apply_weight(font, weight)
         draw.text((12, 12), "CarWith Cluster  \u6674\u5929 - \u5468\u6770\u4f26", font=font, fill=255)
         draw.text((12, 54), "\u7b2c\u4e00\u884c\u6b4c\u8bcd\uff1a\u4e58\u7740\u98ce\u4e00\u76f4\u5f80\u524d", font=font, fill=255)
         draw.text((12, 96), "\u7b2c\u4e8c\u884c\u6b4c\u8bcd\uff1a\u770b\u5230\u4e86\u592a\u9633\u7684\u65b9\u5411", font=font, fill=255)

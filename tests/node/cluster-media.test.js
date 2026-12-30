@@ -9,6 +9,15 @@ const font = media.loadFont(dir);
 assert.strictEqual(font.meta.width * font.meta.height, font.atlas.length);
 assert.ok(Object.keys(font.meta.glyphs).length > 20000);
 assert.ok(font.meta.size >= 30, 'font atlas should be large enough for 42px cluster text');
+assert.ok(font.meta.weight >= 500, 'font atlas must be Medium or heavier (not Thin)');
+const sampleGlyph = font.meta.glyphs[String(0x6570)];
+let sampleInk = 0;
+for (let y = 0; y < sampleGlyph[3]; y++) {
+    for (let x = 0; x < sampleGlyph[2]; x++) {
+        sampleInk += font.atlas[(sampleGlyph[1] + y) * font.meta.width + sampleGlyph[0] + x];
+    }
+}
+assert.ok(sampleInk / (sampleGlyph[2] * sampleGlyph[3]) > 65, 'glyph strokes should be readable weight');
 // Previously missing traditional / Cantonese / rare-name glyphs must have real masks.
 for (const code of [0x5F35, 0x5B78, 0x5605, 0x55BA, 0x35CE, 0x5586]) {
     const glyph = font.meta.glyphs[String(code)];
@@ -60,6 +69,25 @@ assert.ok(base[trackIdx] < 80 && base[trackIdx + 1] < 80 && base[trackIdx + 2] <
 const bg = media.renderBackground(null).data;
 assert.strictEqual(bg.length, media.WIDTH * media.HEIGHT * 4);
 assert.ok(changedPixels(base, media.renderMediaBase(active, null, font, bg)) === 0, 'cached background matches');
+// Cover background keeps the artwork sharp in the centre and feathers all
+// four sides to dark instead of blurring the whole screen.
+const checksSide = 64;
+const checks = Buffer.alloc(checksSide * checksSide * 4);
+for (let y = 0; y < checksSide; y++) {
+    for (let x = 0; x < checksSide; x++) {
+        const i = (y * checksSide + x) * 4;
+        const v = x < checksSide / 2 ? 230 : 20;
+        checks[i] = v; checks[i + 1] = v; checks[i + 2] = v; checks[i + 3] = 255;
+    }
+}
+const coverBg = media.renderBackground({ w: checksSide, h: checksSide, rgba: checks });
+const corner = coverBg.data[(20 * media.WIDTH + 20) * 4];
+const centre = coverBg.data[(240 * media.WIDTH + 540) * 4];
+assert.ok(corner < 24 && coverBg.data[(20 * media.WIDTH + 20) * 4 + 1] < 24, 'background corners feather to dark');
+assert.ok(centre > corner + 25, 'central cover panel stays visible');
+const leftEdge = coverBg.data[(240 * media.WIDTH + 534) * 4];
+const rightEdge = coverBg.data[(240 * media.WIDTH + 554) * 4];
+assert.ok(Math.abs(leftEdge - rightEdge) > 40, 'central background keeps a sharp cover edge (not fully blurred)');
 // Cover shadow stays soft on bright backgrounds instead of forming a dark halo.
 const brightBg = Buffer.alloc(media.WIDTH * media.HEIGHT * 4);
 for (let i = 0; i < brightBg.length; i += 4) {
@@ -121,9 +149,25 @@ assert.strictEqual(etaData.unit, 'km');
 assert.strictEqual(etaData.remainingText, '80 min');
 assert.ok(/^\d\d:\d\d$/.test(etaData.etaText), 'ETA is formatted as HH:MM');
 assert.strictEqual(media.formatEtaData({ active: false }, etaNow), null, 'inactive navigation hides ETA');
-assert.strictEqual(media.formatEtaData({
+const etaNoTime = media.formatEtaData({
     active: true, stale: false, remainingDistanceMeters: 12400, remainingTimeSeconds: null,
-}, etaNow), null, 'missing ETA time hides ETA');
+}, etaNow);
+assert.ok(etaNoTime && etaNoTime.estimated === true, 'remaining distance without time/speed uses a safe speed estimate');
+assert.strictEqual(media.formatEtaData({
+    active: true, stale: false, remainingDistanceMeters: null, remainingTimeSeconds: null,
+}, etaNow), null, 'missing all distance data hides ETA');
+// Real CarWith 0x10030 only provides next-turn distance; estimate ETA from
+// vehicle speed instead of hiding the whole layer.
+const etaFallback = media.formatEtaData({
+    active: true, stale: false, timestamp: etaNow,
+    distanceToManeuverMeters: 482, remainingDistanceMeters: null,
+    remainingTimeSeconds: null, etaEpochSeconds: null,
+}, etaNow, 42.5);
+assert.ok(etaFallback, 'next-turn distance + speed yields an ETA fallback');
+assert.strictEqual(etaFallback.distanceText, '482');
+assert.strictEqual(etaFallback.unit, 'm');
+assert.strictEqual(etaFallback.remainingText, '1 min');
+assert.strictEqual(etaFallback.estimated, true);
 const etaCard = media.renderEtaCard(etaData, font);
 assert.strictEqual(etaCard.length, 480 * 78 * 4);
 assert.ok(countAlpha(etaCard, 20) > 300, 'ETA card draws flag/clock icons and values');

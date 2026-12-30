@@ -98,13 +98,14 @@ def _image_bytes(fields, number):
 def extract_turn_candidate(payload):
     """Extract candidate 0x10030 navigation fields.
 
-    Observed candidate fields:
-      1: action/type code (varint)
-      2: modifier/type code (varint)
-      3: road name (string bytes)
-      4: unknown constant/field (varint)
-      5: distance in metres (varint, candidate)
-      7: optional JPEG/PNG junction image
+    Confirmed CarWith/Amap CarlifeNaviNextTurnInfo layout:
+      1: action code (1 start, 2 update, 3 stop/hide)
+      2: nextTurn/modifier code
+      3: road name (UTF-8 string)
+      4: totalDistance of the current segment in metres
+      5: remainDistance to the next turn in metres
+      6: turnIconData image bytes (newer CarWith) or legacy int32 time
+      7: optional PNG/JPEG junction image (older candidate capture)
     """
     if not isinstance(payload, (bytes, bytearray)) or not payload or len(payload) > 65535:
         return None
@@ -119,15 +120,26 @@ def extract_turn_candidate(payload):
     distance = _last_varint(fields, 5)
     if distance is not None and distance > MAX_DISTANCE:
         distance = None
-    field4 = _last_varint(fields, 4)
+    total = _last_varint(fields, 4)
+    if total is not None and total > MAX_DISTANCE:
+        total = None
+    # Field 6 is the turn icon in current CarWith builds, but the older
+    # CarlifeNaviNextTurnInfo proto declares it as an int32 time.  Only treat
+    # it as time when it is a varint (not image/message bytes) and plausible.
+    legacy_time = _last_varint(fields, 6)
+    if legacy_time is not None and (legacy_time < 0 or legacy_time > 7 * 24 * 3600):
+        legacy_time = None
+    icon = _image_bytes(fields, 6) or _image_bytes(fields, 7)
     road = _last_string(fields, 3)
     return {
         "actionCode": action,
         "modifierCode": modifier,
-        "field4": field4,
+        "field4": total,
+        "totalDistanceMeters": total,
         "distanceToManeuverMeters": distance,
+        "remainingTimeSeconds": legacy_time,
         "roadName": road,
-        "junctionImage": _image_bytes(fields, 7),
+        "junctionImage": icon,
     }
 
 
@@ -160,6 +172,7 @@ def _empty_state(source):
             "exitNumber": "",
         },
         "distanceToManeuverMeters": None,
+        "segmentTotalMeters": None,
         "remainingDistanceMeters": None,
         "remainingTimeSeconds": None,
         "etaEpochSeconds": None,
@@ -193,6 +206,7 @@ class NavTracker:
         state["timestamp"] = int(now_ms)
         state["maneuver"] = _empty_state(self.source)["maneuver"]
         state["distanceToManeuverMeters"] = None
+        state["segmentTotalMeters"] = None
         state["remainingDistanceMeters"] = None
         state["remainingTimeSeconds"] = None
         state["etaEpochSeconds"] = None
@@ -232,17 +246,29 @@ class NavTracker:
             candidate = extract_turn_candidate(payload)
             if candidate is None:
                 return events
+            # action 3 explicitly stops/hides navigation (e.g. route ended or
+            # the phone dismissed the HUD).  Do not keep showing stale guidance.
+            if candidate["actionCode"] == 3:
+                was_active = self.state["active"]
+                self._clear_fields(now_ms, stale=False)
+                if was_active:
+                    events.append({"event": "clear", "reason": "nav_stopped", "state": self.snapshot()})
+                return events
             self.state["active"] = True
             self.state["stale"] = False
             self.state["timestamp"] = now_ms
             self.state["maneuver"]["actionCode"] = candidate["actionCode"]
             self.state["maneuver"]["modifierCode"] = candidate["modifierCode"]
             self.state["distanceToManeuverMeters"] = candidate["distanceToManeuverMeters"]
+            self.state["segmentTotalMeters"] = candidate["totalDistanceMeters"]
+            if candidate["remainingTimeSeconds"] is not None:
+                self.state["remainingTimeSeconds"] = candidate["remainingTimeSeconds"]
             self.state["roadName"] = candidate["roadName"]
             self.state["junctionImage"] = candidate["junctionImage"]
             self.state["raw"] = {
                 "service": 0x10030,
                 "field4": candidate["field4"],
+                "totalDistanceMeters": candidate["totalDistanceMeters"],
                 "imagePresent": candidate["junctionImage"] is not None,
             }
             self.last_update_ms = now_ms

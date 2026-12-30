@@ -3,16 +3,16 @@
 BMW MGU / iDrive 7 的 CarWith / CarLife 无线接收、仪表盘扩展显示、车辆数据与手机调试项目，采用 **GPL-3.0-only**。不修改原厂固件或原厂二进制文件。
 
 - 正式发布：**v0.10.2**（MGU Store catalog）
-- 开发预发布：**v0.10.3-dev**（`dev` 分支，不进入 catalog）
-- 开发版 Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.10.3-dev>
+- 开发预发布：**v0.10.4-dev**（`dev` 分支，不进入 catalog）
+- 开发版 Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.10.4-dev>
 - MGU Store 目录：<https://github.com/HinSIU/carwith-mgu/releases/tag/catalog>
-- 测试 U 盘包：`dist/carwith-mgu-usb-0.10.3.zip`（8,929,203 字节）
+- 测试 U 盘包：`dist/carwith-mgu-usb-0.10.4.zip`（10,111,272 字节，SHA256 `dc5b50d987a1dfe1b2a0022812c39422c744eb9da5891691f936ff095fd03349`）
 
 ## 最新设计图
 
-![CarWith 仪表盘与扩展区当前实现](docs/cluster-v0.10.3-preview.png)
+![CarWith 仪表盘与扩展区当前实现](docs/cluster-v0.10.4-preview.png)
 
-展示内容为当前实际渲染实现：中央媒体区 + 顶部导航 ETA + 底部 xView + 右侧 BC 三页卡片。
+展示内容为当前实际渲染实现：中央媒体区 + 导航时顶部 ETA / 非导航顶部 xView + 右侧 BC 三页卡片；导航时 xView 回到底部。
 
 ## 展示设计详解
 
@@ -21,32 +21,33 @@ BMW MGU / iDrive 7 的 CarWith / CarLife 无线接收、仪表盘扩展显示、
 ![中央媒体区设计示意](docs/design-central-media.svg)
 
 - **位置**：`map` target（slot `0x100`），`1088×480 @ 416,120`，图层顺序：内容层 z0、均衡条 z2、进度/时间 z3。
-- **背景**：封面放大模糊铺底，上下羽化 64px、左右羽化 52px，叠加暖/冷微光与暗色渐隐；不显示硬边框。
+- **背景**：封面按原厂中央大括号（透镜）轮廓清晰裁切（不再整体模糊），四周 46px 羽化并压暗，叠加暖/冷微光与暗色渐隐；不显示硬边框。
 - **封面**：`184×184 @ (316,82)`，圆角 20，无描边/缝线，仅保留两层自适应柔和冷色阴影（亮背景自动减弱约 58%）。
 - **文字**：歌名 42px 白色粗体，歌手 24px，专辑 18px；`y=226` 细分隔线。
 - **歌词**：只显示 CarLife 最新推送的一句，34px 居中（超宽自动 28px 均衡拆成两行），不联网、不显示上一句/下一句。
 - **进度与均衡**：6px 深色玻璃底轨 + 白蓝渐变亮芯与柔和泛光（无圆点，时间 16px）；24 根均衡条 `288×56`，播放时跳动、暂停时冻结。
 - **显示/释放**：媒体不活跃时隐藏 `map` 三个图层并释放中央槽位，恢复原厂中央地图。
 
-### 2. 顶部导航 ETA（`panel` target）
+### 2. 顶部导航 ETA（`panel` target，仅导航中）
 
 ![顶部导航 ETA 设计示意](docs/design-top-eta.svg)
 
 - **位置**：`panel` target（slot `0x203`），默认 `480×78 @ 720,22`，层级 z22；2× 预览见设计图。
 - **样式**：透明无底卡，`[细线旗帜] 12.4 km  [细线时钟] 14:35  80 min`；无竖线。
-- **字号/配色**：主读数 `12.4`、`14:35` 为 22px 白色粗体；单位 `km` 与剩余时长 `80 min` 为 14px 蓝灰 `#8EA6BF`；旗杆橙点 `#FF9A4A`。
-- **数据来源**：`nav.json` 的 `remainingDistanceMeters`、`remainingTimeSeconds`、`etaEpochSeconds`；距离 ≥1000m 显示 `km`，否则显示 `m`；缺少剩余数据或导航未激活/stale 时整层隐藏。
+- **字号/配色**：主读数 `12.4`、`14:35` 为 26px 白色粗体；单位 `km` 与剩余时长 `80 min` 为 16px 蓝灰 `#8EA6BF`；旗杆橙点 `#FF9A4A`；字体图集使用 Medium (500) 字重。
+- **导航状态驱动布局**：`nav.json` 中 `active=true` 且 `stale!==true` 时显示顶部 ETA，同时 xView 回到底部；非导航时隐藏 ETA，xView 显示在顶部。`0x10030 action=3`、`0x10026` 导航停止或 stale 自动退出导航状态。
+- **数据来源**：优先读取 `nav.json` 的全程字段 `remainingDistanceMeters`、`remainingTimeSeconds`、`etaEpochSeconds`。实测 CarWith `0x10030` 只提供当前路段 `totalDistance` 与 `distanceToManeuverMeters`（下一路口距离），没有全程时间/ETA；缺失全程字段时改用下一路口距离 + 实车车速估算到达时间与剩余分钟，从而实车导航时能显示顶部 ETA。距离 ≥1000m 显示 `km`，否则显示 `m`。
 - **位置微调**：应用“显示设置” → `ETA 垂直位置`，默认 `22`，可调 `8–120`，写入 `display.etaY`。
 
-### 3. 底部 xView（`panel` target）
+### 3. xView（`panel` target：非导航顶部 / 导航底部）
 
 ![底部 xView 设计示意](docs/design-bottom-xview.svg)
 
-- **位置**：`panel` target（slot `0x203`），默认 `480×78 @ 720,600`（底部中央），层级 z20。
+- **位置**：`panel` target（slot `0x203`），`480×78`，层级 z20。非导航时在顶部 `@ 720,22`；导航激活时回到底部 `@ 720,xviewY`（默认 `600`）。
 - **样式**：透明无底卡极简单行 `[细线海拔图标] 45 m | [细线指南针] 南 184°`。
-- **字号/配色**：主读数 28px 白色；单位 `m` 为 14px 蓝灰；方向 25px；细线山峰图标 27px + 橙色上升箭头；细线指南针环 + 橙色菱形指针随航向旋转；中间渐隐细竖线。
+- **字号/配色**：主读数 32px 白色；单位 `m` 为 16px 蓝灰；方向 28px；细线山峰图标 31px + 橙色上升箭头；细线指南针环 + 橙色菱形指针随航向旋转；中间渐隐细竖线。
 - **缺失状态**：海拔缺失显示 `--`；航向缺失显示 `方向 --`；不显示日期/天气、不联网。
-- **位置微调**：应用“显示设置” → `xView 垂直位置`，默认 `600`，可调 `520–642`，写入 `display.xviewY`。
+- **位置微调**：应用“显示设置” → `xView 垂直位置`，调整导航时底部 xView 的 `y`，默认 `600`，可调 `520–642`，写入 `display.xviewY`。
 
 ### 4. 右侧 BC 三页卡片（`panel` target）
 
@@ -63,8 +64,8 @@ BMW MGU / iDrive 7 的 CarWith / CarLife 无线接收、仪表盘扩展显示、
 | 控制项 | 作用 | 说明 |
 |---|---|---|
 | `中央媒体区` | 控制 `map` target | 关闭隐藏媒体图层并释放 `map`，恢复原厂中央地图 |
-| `扩展区` | 控制 `panel` target | 统一控制顶部 ETA、底部 xView、右侧 BC 卡；关闭全部隐藏并释放 `panel 0x203`，约 3 秒后恢复原厂 `0x200` BC 卡片 |
-| `xView 垂直位置` | 调整底部 xView 的 `y` | 默认 600，可调 520–642 |
+| `扩展区` | 控制 `panel` target | 统一控制顶部 ETA、xView、右侧 BC 卡；关闭全部隐藏并释放 `panel 0x203`，约 3 秒后恢复原厂 `0x200` BC 卡片 |
+| `xView 垂直位置` | 调整导航时底部 xView 的 `y` | 默认 600，可调 520–642；非导航顶部固定 y=22 |
 | `ETA 垂直位置` | 调整顶部 ETA 的 `y` | 默认 22，可调 8–120 |
 
 - 旧配置 `display.top` / `display.bc` 自动兼容为统一 `panel` 开关（两者均开才视为扩展区开启，否则统一关闭）。
@@ -74,7 +75,7 @@ BMW MGU / iDrive 7 的 CarWith / CarLife 无线接收、仪表盘扩展显示、
 
 - **CarWith / CarLife 连接**：手机热点模式自动发现连接、中控投屏、蓝牙媒体源自动切换；断连或视频停止 12 秒自动清理会话。
 - **应用界面**：五页中文 ID7 RHMI 原生界面（CarWith 连接 / Wi-Fi 设置 / 忘记已保存网络 / 手机调试 / 显示设置），支持系统输入键盘与离线二维码。
-- **手机调试**：只读调试 Web/API（默认 8787）、状态快照、日志、调试数据包/诊断包。
+- **手机调试**：只读调试 Web/API（默认 8787）、状态快照、日志、调试数据包/诊断包；调试数据包新增 `system.json`（开机时长、内核/内存摘要、上次启动/内核告警与 failed units），用于分析偶发重启。
 - **车辆数据**：SOME/IP 车辆信号 + 只读 TASU/UDS，单位跟随车机设置自动换算。
 
 ## 安装与使用
@@ -122,7 +123,7 @@ http://<车机热点IP>:8787/
 python tools/run-checks.py
 
 # 本地构建
-python tools/build-release.py --out dist --tag v0.10.3 --repo HinSIU/carwith-mgu
+python tools/build-release.py --out dist --tag v0.10.4 --repo HinSIU/carwith-mgu
 ```
 
 - `dev` 推送自动运行 Checks；开发测试使用 `v*-dev` tag（预发布，不更新 Store catalog）。
@@ -134,14 +135,14 @@ python tools/build-release.py --out dist --tag v0.10.3 --repo HinSIU/carwith-mgu
 - HUD 独立渲染尚未实现；当前仅规划导航数据接入。
 - WLAN Direct / P2P 直连暂停调试，默认使用手机热点模式。
 - 应用界面仍需更多实车验证；调试接口默认自动开启且只读但不带 Token，注意网络环境。
-- 顶部 ETA 依赖 `nav.json` 的剩余里程/剩余时间/ETA 字段，缺失时自动隐藏；实车导航协议可能暂不提供这些字段。
+- 顶部 ETA 在 CarWith `0x10030` 不提供全程里程/时间/ETA 时，按下一路口距离与当前车速估算，可能随车速/路况变化并在停车时使用保守默认速度；仅作为参考，不替代导航原界面。
 - BC 数值依赖车型/固件 SOME/IP 与 TASU/UDS 应答，缺失时显示 `--`；G-force、功率、扭矩等为只读参考数据。
 - 字体图集覆盖 GBK 与常用符号，Emoji 及极生僻 Ext-B 字符仍可能回退为 `?`。
 - 调试数据包/诊断包含路名、媒体、车辆与网络等隐私信息，分享前请自行脱敏。
 
 ## 文档与许可
 
-- [CHANGELOG.md](CHANGELOG.md) · [docs/v0.10.3-changes.md](docs/v0.10.3-changes.md)
+- [CHANGELOG.md](CHANGELOG.md) · [docs/v0.10.4-changes.md](docs/v0.10.4-changes.md) · [docs/v0.10.3-changes.md](docs/v0.10.3-changes.md)
 - [docs/project-plan.md](docs/project-plan.md) · [docs/progress.md](docs/progress.md)
 - [docs/v0.10.2-fixes.md](docs/v0.10.2-fixes.md) · [docs/v0.10.0-fixes.md](docs/v0.10.0-fixes.md)
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)

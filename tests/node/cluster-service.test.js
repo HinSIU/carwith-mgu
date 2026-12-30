@@ -245,10 +245,25 @@ async function main() {
         fs.writeFileSync(displayPath, JSON.stringify({ media: true, panel: true, xviewY: 560, etaY: 60 }));
         await waitFor(() => setOps.some((o) => o.ref === eta.ref && o.y === 60), 3000, 'ETA y moved to 60');
         assert.ok(!setOps.some((o) => o.ref === bc.ref && o.y === 60), 'BC layer stays fixed on ETA move');
-        // Navigation inactive hides only the ETA layer.
+        // Navigation inactive hides ETA and returns xView to the top slot.
         fs.writeFileSync(navPath, JSON.stringify({ active: false, stale: false, timestamp: Date.now() }));
         await waitFor(() => visible.get(eta.ref) === false, 3000, 'ETA hidden when navigation inactive');
+        await waitFor(() => setOps.some((o) => o.ref === top.ref && o.y === 22), 3000, 'xView returned to top when navigation inactive');
         assert.ok(visible.get(top.ref) === true && visible.get(bc.ref) === true);
+        // Entering navigation again moves xView back to the bottom slot and
+        // shows the top ETA (with live speed-derived fallback).
+        const navNow = Date.now();
+        fs.writeFileSync(navPath, JSON.stringify({
+            active: true, stale: false, timestamp: navNow,
+            distanceToManeuverMeters: 482,
+            remainingDistanceMeters: null, remainingTimeSeconds: null, etaEpochSeconds: null,
+            roadName: '测试路',
+        }));
+        await waitFor(() => setOps.some((o) => o.ref === top.ref && o.y === 560), 3000, 'xView back at bottom in navigation');
+        await waitFor(() => visible.get(eta.ref) === true, 3000, 'ETA shown with speed fallback in navigation');
+        fs.writeFileSync(navPath, JSON.stringify({ active: false, stale: false, timestamp: Date.now() }));
+        await waitFor(() => visible.get(eta.ref) === false &&
+            setOps.some((o) => o.ref === top.ref && o.y === 22), 3000, 'xView back at top after navigation stops');
 
         // Media inactive: all three map layers hide and stop animating.
         await sleep(150);

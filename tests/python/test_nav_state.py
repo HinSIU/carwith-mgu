@@ -47,11 +47,20 @@ class NavStateTests(unittest.TestCase):
         candidate = extract_turn_candidate(turn(1, 100, "中环路"))
         self.assertEqual(candidate["actionCode"], 1)
         self.assertEqual(candidate["modifierCode"], 4)
+        self.assertEqual(candidate["totalDistanceMeters"], 110)
         self.assertEqual(candidate["distanceToManeuverMeters"], 100)
         self.assertEqual(candidate["roadName"], "中环路")
+        self.assertIsNone(candidate["remainingTimeSeconds"])
         self.assertIsNone(candidate["junctionImage"])
         self.assertIsNone(extract_turn_candidate(b"\x08\x01"))
         self.assertIsNone(extract_turn_candidate(b"\x0a\x01x\x10\x01"))
+        # Legacy CarlifeNaviNextTurnInfo field 6 is an int32 time.
+        legacy = turn(2, 42) + bytes([48, 7])
+        self.assertEqual(extract_turn_candidate(legacy)["remainingTimeSeconds"], 7)
+        # Current CarWith field 6 is a PNG/JPEG turn icon.
+        png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 8
+        icon = turn(2, 42) + bytes([50, len(png)]) + png
+        self.assertEqual(extract_turn_candidate(icon)["junctionImage"], png)
 
     def test_tracker_lifecycle_and_stale(self):
         tracker = NavTracker()
@@ -71,11 +80,22 @@ class NavStateTests(unittest.TestCase):
         self.assertEqual(tracker.snapshot()["roadName"], "")
 
         tracker.observe(0x10026, nav_status(1), 20000)
-        tracker.observe(0x10030, turn(3, 10), 20010)
+        tracker.observe(0x10030, turn(2, 10), 20010)
+        self.assertEqual(tracker.snapshot()["segmentTotalMeters"], 110)
         events = tracker.observe(0x10026, nav_status(0), 20020)
         self.assertEqual([item["event"] for item in events], ["clear"])
         self.assertEqual(events[0]["reason"], "nav_stopped")
         self.assertFalse(tracker.snapshot()["active"])
+
+        # 0x10030 action=3 explicitly stops/hides navigation.
+        tracker.observe(0x10030, turn(1, 20), 30000)
+        self.assertTrue(tracker.snapshot()["active"])
+        events = tracker.observe(0x10030, bytes([8, 3, 16, 2, 40, 0]), 30100)
+        self.assertEqual(events[0]["event"], "clear")
+        self.assertEqual(events[0]["reason"], "nav_stopped")
+        self.assertFalse(tracker.snapshot()["active"])
+        self.assertIsNone(tracker.snapshot()["distanceToManeuverMeters"])
+        self.assertIsNone(tracker.snapshot()["segmentTotalMeters"])
 
     def test_session_end_and_decode_record(self):
         tracker = NavTracker()

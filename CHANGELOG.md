@@ -2,6 +2,16 @@
 
 本项目每次发布新版本都必须更新本文件和 GitHub Release 说明，写清改动内容、适用范围和已知限制。
 
+## 0.10.4 · 字体可读性、顶部 ETA 回退与导航布局、媒体大括号背景、重启诊断
+
+- **字体可读性**：v0.10.3 的 GBK 字体图集误用 Noto Sans SC 变量字体默认 Thin (100) 实例，实车文字变细；生成脚本改为默认 Medium (500) 并记录 `weight`，重新生成 21,914 字形图集；xView 主读数/单位 28/14→32/16px，ETA 主读数/单位 22/14→26/16px。
+- **顶部 ETA 不显示根因与修复**：调试包 `nav.json` 的全程剩余字段均为 null；CarWith `0x10030` 实际只有当前路段 `totalDistance=4` 与 `remainDistance=5`，无全程时间/ETA。`nav_state.py` 正确解析字段 4/5，字段 6 兼容图标 bytes 与旧协议 time；`action=3` 清理导航；`formatEtaData()` 优先全程字段，缺失时用下一路口距离 + 实车车速估算 ETA/剩余分钟。
+- **导航状态驱动布局**：非导航时 xView 在顶部 `(720,22)` 且不显示 ETA；导航中 xView 回到底部 `(720,xviewY)`，顶部 `(720,etaY)` 显示 ETA；保留统一 `扩展区` 开关与两个垂直位置微调。
+- **媒体背景**：移除全屏模糊，改为清晰封面按原厂中央大括号/透镜轮廓裁切，四周 46px 羽化并压暗，叠加暖/冷微光。
+- **偶发车机重启诊断**：两个调试包显示服务 PID 与会话在 04:09:23–04:11:25 之间更换，但现有 300 行服务日志无 OOM/看门狗/崩溃记录，无法定因；调试包与诊断包新增 `system.json`（上电/上次启动 warning、内核告警、failed units、uptime/meminfo）以便下次定位。
+- **测试/文档**：`python tools/run-checks.py` 通过（85 Python + 8 Node）；新增 `docs/v0.10.4-changes.md`，更新 README/设计 SVG/预览图与版本号 `0.10.4`；Release workflow 对 `v*-dev` tag 自动 prerelease 且跳过 Store catalog 更新。
+- **U盘离线包**：`carwith-mgu-usb-0.10.4.zip`（10,111,272 字节，SHA256 `dc5b50d987a1dfe1b2a0022812c39422c744eb9da5891691f936ff095fd03349`），包含 `carwith-receiver@0.10.4.tgz`、`carwith_projection@0.10.4.tgz`、`cluster-render@0.11.4.tgz`。
+
 ## 0.10.3 · 应用启动优化、GBK 字体、统一扩展区、底部 xView、顶部导航 ETA
 
 - **应用启动与界面优化**：启动时并行加载入口与主页面资源、`rhmi.flush()` 等待上限 1500ms；并发 `openEntryState` 重试合并为单循环（150/300/500/800/1200/1600ms）；只渲染主页面与当前可见页面，子页打开时才渲染，减少启动卡顿与 HMI 写入。
