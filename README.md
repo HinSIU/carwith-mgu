@@ -6,7 +6,7 @@ BMW MGU / iDrive 7 的 CarWith / CarLife 无线接收、仪表盘扩展显示、
 - 开发预发布：**v0.10.5-dev**（`dev` 分支，不进入 catalog）
 - 开发版 Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.10.5-dev>
 - MGU Store 目录：<https://github.com/HinSIU/carwith-mgu/releases/tag/catalog>
-- 测试 U 盘包：`dist/carwith-mgu-usb-0.10.5.zip`（大小与 SHA256 见 Release 说明）
+- 测试 U 盘包：`dist/carwith-mgu-usb-0.10.5.zip`（10,114,308 字节，SHA256 `8758b67e0be76c692d5a032b7e5d4d50ce3dad5aaa086a3b12a34d2931ae8bc2`）
 
 ## 最新设计图
 

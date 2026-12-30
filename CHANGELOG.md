@@ -10,6 +10,7 @@
 - **ETA 视频识别评估**：CarWith 0x10030 无全程 ETA，保留“下一动作距离 + 车速估算 + 失败清理”；如后续需要真实全程 ETA，可复用中控抓帧路径做低频离线 OCR/数字模板识别，需按真实 CarWith 全屏导航标定 ROI 与置信度回退（尚未实现）。
 - 测试：新增 `test_protocol_debug.py`，更新 `test_nav_state.py`、`test_navd.py`、`test_ui_service.py`、`test_diag.py`、`test_transport_manual.py`、`cluster-service.test.js`；89 Python + 8 Node。
 - 文档：新增 `docs/v0.10.5-changes.md`；开发预发布 tag `v0.10.5-dev`。
+- U盘离线包：`carwith-mgu-usb-0.10.5.zip`（10,114,308 字节，SHA256 `8758b67e0be76c692d5a032b7e5d4d50ce3dad5aaa086a3b12a34d2931ae8bc2`），包含 `carwith-receiver@0.10.5.tgz`、`carwith_projection@0.10.5.tgz`、`cluster-render@0.11.4.tgz`。
 
 ## 0.10.4 · 字体可读性、顶部 ETA 回退与导航布局、媒体大括号背景、重启诊断
 
