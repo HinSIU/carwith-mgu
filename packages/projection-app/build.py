@@ -120,9 +120,9 @@ UI_STATES = [
             _text(62, "displayNote", "关闭后对应区域恢复原厂显示；设置会保存到车机配置"),
             _row(63, "displayMedia", "中央媒体区", "开"),
             _row(64, "displayPanel", "扩展区", "开"),
-            _row(65, "displayXviewY", "xView 垂直位置", "600 · 修改"),
-            _row(66, "displayEtaY", "ETA 垂直位置", "22 · 修改"),
-            _text(67, "displayHint", "扩展区（顶部 xView 与 BC 功能卡）共用同一 panel 区域；xView/ETA 垂直位置可分别输入 520-642 / 8-120 微调"),
+            _row(65, "displayXviewY", "xView 垂直位置", "22 · 旋钮调整"),
+            _row(66, "displayXviewInput", "xView 精确输入", "22 · 输入"),
+            _text(67, "displayHint", "扩展区（顶部 xView 与 BC 功能卡）共用同一 panel 区域；xView 固定在仪表顶部，可调 8-120（默认 22），用旋钮调整或精确输入"),
         ],
     },
 ]

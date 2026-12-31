@@ -51,6 +51,9 @@
     "de.bmw.infotainment.navigation.positioning.Positioning": {
       "currentLocation": "rs"
     },
+    "de.bmw.infotainment.controlelements.FrontCCU": {
+      "statusRotaryEncoderState": "s"
+    },
     "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {
       "sendTasuRequest": "m",
       "sendTasuResponse": "b"

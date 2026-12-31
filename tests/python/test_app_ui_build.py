@@ -59,7 +59,7 @@ class AppUiBuildTests(unittest.TestCase):
             "forgetStatus", "forgetNote", "forgetList", "forgetEmpty",
             "debugStatus", "debugSub", "debugNote", "debugToggle", "debugPort", "debugAddress", "debugQr",
             "debugApiHeader", "debugApiStatus", "debugApiDebug", "debugApiLogs", "debugHint",
-            "displayStatus", "displayNote", "displayMedia", "displayPanel", "displayXviewY", "displayEtaY", "displayHint",
+            "displayStatus", "displayNote", "displayMedia", "displayPanel", "displayXviewY", "displayXviewInput", "displayHint",
         }
         self.assertTrue(expected.issubset(names), sorted(expected - names))
         comps = {}

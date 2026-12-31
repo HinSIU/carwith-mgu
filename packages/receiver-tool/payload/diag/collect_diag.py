@@ -46,7 +46,15 @@ DEFAULT_COMMANDS = (
     ("systemctl-status-carlife", ["systemctl", "status", "--no-pager", "carlife.service"]),
     ("journal-carwith", ["journalctl", "-u", "carwith-netd", "-u", "carwith-navd", "-u", "carwith-transport",
                          "-u", "carwith-mediasource", "-u", "carwith-cluster", "-u", "carwith-vehicle",
-                         "-u", "carwith-ui", "-n", "1200", "--no-pager", "-o", "short-iso"]),
+                         "-u", "carwith-ui", "__SINCE__", "--no-pager", "-o", "short-iso"]),
+    ("journal-mediasource", ["journalctl", "-u", "carwith-mediasource", "-b", "0", "__SINCE__",
+                             "--no-pager", "-o", "short-iso"]),
+    ("journal-mediasource-boot", ["journalctl", "-u", "carwith-mediasource", "-b", "0", "-n", "800",
+                                  "--no-pager", "-o", "short-iso"]),
+    ("systemctl-mediasource", ["systemctl", "status", "--no-pager", "carwith-mediasource"]),
+    ("systemctl-show-mediasource", ["systemctl", "show", "--no-pager", "-p",
+                                    "ActiveState,SubState,NRestarts,ExecMainStartTimestamp,ExecMainStatus,Result,MainPID",
+                                    "carwith-mediasource"]),
     ("journal-carlife", ["journalctl", "-u", "carlife.service", "-n", "300", "--no-pager", "-o", "short-iso"]),
     ("journal-uplink", ["journalctl", "-u", "mgu-uplink", "-n", "200", "--no-pager", "-o", "short-iso"]),
     ("journal-boots", ["journalctl", "--list-boots", "--no-pager"]),
@@ -81,6 +89,33 @@ def _run_command(args, timeout=6):
         return -2, "command timed out: " + " ".join(args)
     except OSError as exc:
         return -3, "command failed: " + str(exc)
+
+
+def journal_since_for_file(transport_path):
+    """Prefer the current CarWith session start, then a relative window.
+
+    journalctl's --since @epoch is far cheaper than dumping thousands of
+    boot-time lines, but old journalctl versions may reject it, so the
+    collector retries without --since when needed.
+    """
+    try:
+        data = json.loads(Path(transport_path).read_text(encoding="utf-8"))
+        started = data.get("startedAt")
+        if isinstance(started, (int, float)) and not isinstance(started, bool) and started > 0:
+            return "@%d" % int(started / 1000 - 120)
+    except (OSError, ValueError, TypeError):
+        pass
+    return "-800s"
+
+
+def expand_journal_since(args, since):
+    expanded = []
+    for arg in args:
+        if arg == "__SINCE__":
+            expanded.extend(["--since", since])
+        else:
+            expanded.append(arg)
+    return expanded
 
 
 class DiagCollector:
@@ -162,9 +197,11 @@ class DiagCollector:
     def _collect_files(self):
         single = [
             self.config_dir / "config.json",
+            self.config_dir / "media-config.json",
             self.config_dir / "auto-connect.json",
             self.config_dir / "layout.json",
             self.runtime_dir / "status.json",
+            self.runtime_dir / "knob.json",
             self.runtime_dir / "nav.json",
             self.runtime_dir / "nav-icon.png",
             self.runtime_dir / "nav-icon.jpg",
@@ -174,6 +211,7 @@ class DiagCollector:
             self.runtime_dir / "media-cover.bin",
             self.runtime_dir / "vehicle.json",
             self.runtime_dir / "vehicle-extra.json",
+            self.runtime_dir / "mediasource.json",
             self.runtime_dir / "debug-api.json",
             self.runtime_dir / "someip" / "generator.json",
             self.config_dir / "display-state.json",
@@ -206,10 +244,40 @@ class DiagCollector:
                 self._add_file(logical, max_bytes=MAX_FILE_BYTES, truncate=True)
                 total += min(size, MAX_FILE_BYTES)
 
+    def _journal_since(self):
+        """Prefer the current CarWith session start, then a relative window.
+
+        journalctl's --since @epoch is far cheaper than dumping thousands of
+        boot-time lines, but old journalctl versions may reject it, so the
+        caller retries with -n 3000 when needed.
+        """
+        return journal_since_for_file(self._resolve(self.runtime_dir / "transport.json"))
+
+    def _with_journal_since(self, args):
+        return expand_journal_since(args, self._journal_since())
+
     def _collect_commands(self):
         for name, args in self.commands:
-            code, text = self.runner(args)
-            body = "$ {}\n[exit {}]\n{}\n".format(" ".join(args), code, text)
+            run_args = list(args)
+            used_since = "__SINCE__" in run_args
+            if used_since:
+                run_args = self._with_journal_since(run_args)
+            code, text = self.runner(run_args)
+            if used_since and code != 0:
+                fallback = []
+                skip = False
+                for arg in run_args:
+                    if skip:
+                        skip = False
+                        continue
+                    if arg == "--since":
+                        skip = True
+                        continue
+                    fallback.append(arg)
+                fallback.extend(["-n", "3000"])
+                code, fallback_text = self.runner(fallback)
+                text = text + "\n$ " + " ".join(fallback) + "\n[exit {}]\n{}\n".format(code, fallback_text)
+            body = "$ {}\n[exit {}]\n{}\n".format(" ".join(run_args), code, text)
             self._add_bytes("commands/{}.txt".format(name), body.encode("utf-8", errors="replace"))
 
     def _metadata(self):

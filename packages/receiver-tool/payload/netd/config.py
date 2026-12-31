@@ -11,12 +11,9 @@ MODES = ("auto", "direct", "phone_hotspot", "car_hotspot")
 INTERFACE_CONFIG_RE = re.compile(r"^(?:auto|wlan[0-9]+)$")
 GROUP_PREFIX_RE = re.compile(r"^p2p$")
 PHONE_CONFIG_RE = re.compile(r"^(?:(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2})?$")
-XVIEW_Y_MIN = 520
-XVIEW_Y_MAX = 642
-XVIEW_Y_DEFAULT = 600
-ETA_Y_MIN = 8
-ETA_Y_MAX = 120
-ETA_Y_DEFAULT = 22
+XVIEW_Y_MIN = 8
+XVIEW_Y_MAX = 120
+XVIEW_Y_DEFAULT = 22
 
 DEFAULT_CONFIG = {
     "version": 1,
@@ -36,7 +33,6 @@ DEFAULT_CONFIG = {
         "media": True,
         "panel": True,
         "xviewY": XVIEW_Y_DEFAULT,
-        "etaY": ETA_Y_DEFAULT,
     },
     "debug": {
         "capture": False,
@@ -70,6 +66,12 @@ def _normalize_legacy_display(data):
     The top xView and BC card share one cluster-render panel target, so newer
     configs have a single panel switch. Existing configs may still contain the
     two legacy booleans; treat panel as on only when both were on.
+
+    v0.10.6 removed the top ETA and moved xView from the old 520-642 bottom
+    slot to the pinned top range 8-120. Drop the legacy etaY key (otherwise the
+    strict _merge below rejects old configs and carwith-netd fails to start)
+    and drop an out-of-range xviewY so the default 22 is used instead of
+    clamping an old 520-642 value to 120.
     """
     if not isinstance(data, dict) or not isinstance(data.get("display"), dict):
         return data
@@ -79,6 +81,11 @@ def _normalize_legacy_display(data):
         display["panel"] = display.get("top", True) is not False and display.get("bc", True) is not False
     display.pop("top", None)
     display.pop("bc", None)
+    display.pop("etaY", None)
+    if "xviewY" in display:
+        value = display.get("xviewY")
+        if isinstance(value, bool) or not isinstance(value, int) or not (XVIEW_Y_MIN <= value <= XVIEW_Y_MAX):
+            display.pop("xviewY", None)
     return result
 
 
@@ -119,9 +126,6 @@ def validate_config(data):
     xview_y = result["display"]["xviewY"]
     if isinstance(xview_y, bool) or not isinstance(xview_y, int) or not (XVIEW_Y_MIN <= xview_y <= XVIEW_Y_MAX):
         raise ConfigError("display.xviewY must be an integer from %d to %d" % (XVIEW_Y_MIN, XVIEW_Y_MAX))
-    eta_y = result["display"]["etaY"]
-    if isinstance(eta_y, bool) or not isinstance(eta_y, int) or not (ETA_Y_MIN <= eta_y <= ETA_Y_MAX):
-        raise ConfigError("display.etaY must be an integer from %d to %d" % (ETA_Y_MIN, ETA_Y_MAX))
     if not isinstance(result["debug"]["capture"], bool):
         raise ConfigError("debug.capture must be boolean")
     if not isinstance(result["debug"]["logRawFrames"], bool):

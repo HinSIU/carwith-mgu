@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import io
 import json
 import os
@@ -9,6 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 
@@ -23,6 +25,8 @@ from ui.ui_service import (  # noqa: E402
     TransportControl,
     UiService,
     UplinkClient,
+    XviewKnobAdjuster,
+    default_logs_provider,
     translate_uplink_error,
 )
 
@@ -292,49 +296,48 @@ class DisplayAndHotspotTests(unittest.TestCase):
             service = UiService(runtime, config, uplink=uplink, transport=FakeTransport(),
                                 debug=FakeDebug(), version="0.10.0")
             self.assertEqual(service.handle({"cmd": "status"})["status"]["display"],
-                             {"media": True, "panel": True, "xviewY": 600, "etaY": 22})
+                             {"media": True, "panel": True, "xviewY": 22,
+                              "adjusting": False, "adjustLimit": ""})
             res = service.handle({"cmd": "display-set", "key": "media", "on": False})
             self.assertTrue(res["ok"])
             self.assertEqual(service.handle({"cmd": "status"})["status"]["display"],
-                             {"media": False, "panel": True, "xviewY": 600, "etaY": 22})
+                             {"media": False, "panel": True, "xviewY": 22,
+                              "adjusting": False, "adjustLimit": ""})
             res = service.handle({"cmd": "display-set", "key": "panel", "on": False})
             self.assertTrue(res["ok"])
             self.assertEqual(service.handle({"cmd": "status"})["status"]["display"],
-                             {"media": False, "panel": False, "xviewY": 600, "etaY": 22})
-            res = service.handle({"cmd": "xview-y", "y": 560})
+                             {"media": False, "panel": False, "xviewY": 22,
+                              "adjusting": False, "adjustLimit": ""})
+            res = service.handle({"cmd": "xview-y", "y": 60})
             self.assertTrue(res["ok"])
-            self.assertEqual(res["display"]["xviewY"], 560)
-            res = service.handle({"cmd": "eta-y", "y": 60})
-            self.assertTrue(res["ok"])
-            self.assertEqual(res["display"]["etaY"], 60)
+            self.assertEqual(res["display"]["xviewY"], 60)
+            # The removed eta-y command is rejected, not silently accepted.
+            self.assertFalse(service.handle({"cmd": "eta-y", "y": 60})["ok"])
             disk = json.loads(cfg_path.read_text(encoding="utf-8"))
             self.assertEqual(disk["mode"], "phone_hotspot", "existing config keys preserved")
             self.assertEqual(disk["display"],
-                             {"media": False, "panel": False, "xviewY": 560, "etaY": 60})
+                             {"media": False, "panel": False, "xviewY": 60})
             run_display = json.loads((runtime / "display.json").read_text(encoding="utf-8"))
             self.assertIs(run_display["media"], False)
             self.assertIs(run_display["panel"], False)
-            self.assertEqual(run_display["xviewY"], 560)
-            self.assertEqual(run_display["etaY"], 60)
+            self.assertEqual(run_display["xviewY"], 60)
+            self.assertNotIn("etaY", run_display)
             # Legacy app command names still map to the unified panel switch.
             res = service.handle({"cmd": "display-set", "key": "top", "on": True})
             self.assertTrue(res["ok"])
             self.assertEqual(res["display"],
-                             {"media": False, "panel": True, "xviewY": 560, "etaY": 60})
+                             {"media": False, "panel": True, "xviewY": 60})
             res = service.handle({"cmd": "display-set", "key": "bc", "on": False})
             self.assertTrue(res["ok"])
             self.assertEqual(res["display"],
-                             {"media": False, "panel": False, "xviewY": 560, "etaY": 60})
-            for bad_y in (519, 643, "560", True, None):
+                             {"media": False, "panel": False, "xviewY": 60})
+            for bad_y in (7, 121, 600, "60", True, None):
                 res = service.handle({"cmd": "xview-y", "y": bad_y})
-                self.assertFalse(res["ok"], bad_y)
-            for bad_y in (7, 121, "22", True, None):
-                res = service.handle({"cmd": "eta-y", "y": bad_y})
                 self.assertFalse(res["ok"], bad_y)
             # A fresh service reloads persisted switches from config.json.
             again = DisplaySettings(runtime, config)
             self.assertEqual(again.snapshot(),
-                             {"media": False, "panel": False, "xviewY": 560, "etaY": 60})
+                             {"media": False, "panel": False, "xviewY": 60})
             bad = service.handle({"cmd": "display-set", "key": "weather", "on": True})
             self.assertFalse(bad["ok"])
             self.assertIn("未知", bad["error"])
@@ -347,16 +350,80 @@ class DisplayAndHotspotTests(unittest.TestCase):
             config.mkdir()
             (config / "config.json").write_text(json.dumps({
                 "version": 1, "mode": "phone_hotspot",
-                "display": {"media": False, "top": True, "bc": False},
+                "display": {"media": False, "top": True, "bc": False, "etaY": 60, "xviewY": 600},
             }), encoding="utf-8")
             settings = DisplaySettings(runtime, config)
             self.assertEqual(settings.snapshot(),
-                             {"media": False, "panel": False, "xviewY": 600, "etaY": 22})
+                             {"media": False, "panel": False, "xviewY": 22})
             runtime_display = json.loads((runtime / "display.json").read_text(encoding="utf-8"))
             self.assertIs(runtime_display["media"], False)
             self.assertIs(runtime_display["panel"], False)
-            self.assertEqual(runtime_display["xviewY"], 600)
-            self.assertEqual(runtime_display["etaY"], 22)
+            self.assertEqual(runtime_display["xviewY"], 22)
+            self.assertNotIn("etaY", runtime_display)
+
+    def test_xview_knob_adjuster_consumes_events_and_persists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = Path(tmp) / "run"
+            config = Path(tmp) / "cfg"
+            runtime.mkdir()
+            config.mkdir()
+            display = DisplaySettings(runtime, config)
+            clock = {"now": 1000.0}
+            adjuster = XviewKnobAdjuster(display, runtime, clock=lambda: clock["now"])
+
+            def write_knob(seq, events, available=True):
+                (runtime / "knob.json").write_text(json.dumps({
+                    "seq": seq, "at": int(clock["now"] * 1000), "op": events[-1]["op"] if events else "",
+                    "delta": events[-1].get("delta", 0) if events else 0,
+                    "dir": events[-1].get("dir", "") if events else "",
+                    "pressed": events[-1].get("op") == "press" if events else False,
+                    "available": available, "updatedAt": int(clock["now"] * 1000), "events": events,
+                }), encoding="utf-8")
+
+            try:
+                write_knob(0, [])
+                res = adjuster.set(True)
+                self.assertTrue(res["ok"])
+                self.assertTrue(res["display"]["adjusting"])
+                # Two +8 rotations in one poll: 22 -> 30, second is flushed on
+                # the next 100 ms save tick -> 38.
+                clog = int(clock["now"] * 1000)
+                write_knob(2, [
+                    {"seq": 1, "at": clog, "op": "rotate", "delta": 1, "dir": "right", "pressed": False},
+                    {"seq": 2, "at": clog, "op": "rotate", "delta": 1, "dir": "right", "pressed": False},
+                ])
+                adjuster.tick()
+                self.assertEqual(display.snapshot()["xviewY"], 30)
+                clock["now"] += 0.2
+                adjuster.tick()
+                self.assertEqual(display.snapshot()["xviewY"], 38)
+                # Same seq is not consumed twice.
+                adjuster.tick()
+                self.assertEqual(display.snapshot()["xviewY"], 38)
+                # Upper limit is clamped and reported.
+                clock["now"] += 0.2
+                clog = int(clock["now"] * 1000)
+                write_knob(12, [{"seq": 3 + i, "at": clog, "op": "rotate", "delta": 1, "dir": "right", "pressed": False}
+                                for i in range(12)])
+                adjuster.tick()
+                clock["now"] += 0.2
+                adjuster.tick()
+                self.assertEqual(display.snapshot()["xviewY"], 120)
+                self.assertEqual(adjuster.snapshot()["adjustLimit"], "max")
+                # A press after the guard exits the mode and flushes.
+                clock["now"] += 0.2
+                clog = int(clock["now"] * 1000)
+                write_knob(15, [{"seq": 15, "at": clog, "op": "press", "delta": 0, "dir": "", "pressed": True}])
+                adjuster.tick()
+                self.assertFalse(adjuster.snapshot()["adjusting"])
+                self.assertEqual(json.loads((runtime / "display.json").read_text(encoding="utf-8"))["xviewY"], 120)
+                # 10 s without events exits automatically.
+                adjuster.set(True)
+                clock["now"] += 10.1
+                adjuster.tick()
+                self.assertFalse(adjuster.snapshot()["adjusting"])
+            finally:
+                adjuster.close()
 
     def test_hotspot_recovery_rescans_and_reconnects_saved_network(self):
         class Uplink:
@@ -665,6 +732,106 @@ class DebugApiTests(unittest.TestCase):
             self.assertEqual(archive.extractfile("nav-icon.png").read(), b"\x89PNG\r\n\x1a\nicon")
             logs = archive.extractfile("logs.txt").read().decode("utf-8")
             self.assertIn("line1-300", logs)
+
+    def test_bundle_includes_mediasource_commands_configs_and_trace(self):
+        (self.runtime / "mediasource.json").write_text(json.dumps({
+            "version": 1, "session": "s1",
+            "previousSessions": [{"session": "s0", "targetReason": "btRows=0"}],
+        }), encoding="utf-8")
+        (self.runtime / "knob.json").write_text(json.dumps({"seq": 3, "events": []}), encoding="utf-8")
+        (self.runtime / "transport.json").write_text(json.dumps({
+            "state": "running", "startedAt": 1700000000000,
+        }), encoding="utf-8")
+        (self.config / "media-config.json").write_text(json.dumps({"uniqueRowFallback": False}), encoding="utf-8")
+        (self.config / "config.json").write_text(json.dumps({
+            "version": 1, "mode": "phone_hotspot",
+            "wifi": {"ssid": "PhoneAP", "psk": "secret"},
+            "token": "topsecret",
+            "direct": {"phone": "AA:BB:CC:DD:EE:FF", "psk": "nested"},
+            "debug": {"capture": False},
+        }), encoding="utf-8")
+        owner = Path(self.tmp.name) / "owner-carlife-wireless"
+        owner.mkdir()
+        trace_tail = b"TAIL-LINE\n"
+        (owner / "trace.log").write_bytes(b"x" * 70000 + trace_tail)
+        calls = []
+
+        def fake_runner(args):
+            calls.append(list(args))
+            return "$ " + " ".join(args) + "\n[exit 0]\nfake output for " + args[0] + "\n"
+
+        api = DebugApi(self.runtime, self.config, self.uplink, self.status,
+                       log_provider=lambda lines: ["log-line"], firewall=self.firewall,
+                       command_runner=fake_runner, owner_runtime_dir=owner)
+        data, filename = api.make_bundle()
+        self.assertIn("carwith-debug-", filename)
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+            names = set(archive.getnames())
+            for name in ("commands/journal-mediasource.txt", "commands/systemctl-mediasource.txt",
+                         "commands/systemctl-show-mediasource.txt", "knob.json",
+                         "media-config.json", "config.json", "trace.log", "mediasource.json"):
+                self.assertIn(name, names)
+            journal = archive.extractfile("commands/journal-mediasource.txt").read().decode("utf-8")
+            self.assertIn("--since @1699999880", journal)
+            self.assertIn("-b 0", journal)
+            status_cmd = archive.extractfile("commands/systemctl-mediasource.txt").read().decode("utf-8")
+            self.assertIn("systemctl status --no-pager carwith-mediasource", status_cmd)
+            show_cmd = archive.extractfile("commands/systemctl-show-mediasource.txt").read().decode("utf-8")
+            self.assertIn("-p ActiveState,SubState,NRestarts,ExecMainStartTimestamp,ExecMainStatus,Result,MainPID",
+                          show_cmd)
+            config = json.loads(archive.extractfile("config.json").read().decode("utf-8"))
+            self.assertEqual(config["mode"], "phone_hotspot")
+            self.assertEqual(config["direct"]["phone"], "AA:BB:CC:DD:EE:FF")
+            self.assertNotIn("wifi", config)
+            self.assertNotIn("token", config)
+            self.assertNotIn("psk", config["direct"])
+            self.assertEqual(json.loads(archive.extractfile("media-config.json").read().decode("utf-8")),
+                             {"uniqueRowFallback": False})
+            self.assertEqual(json.loads(archive.extractfile("knob.json").read().decode("utf-8"))["seq"], 3)
+            media = json.loads(archive.extractfile("mediasource.json").read().decode("utf-8"))
+            self.assertEqual(media["previousSessions"][0]["session"], "s0")
+            trace = archive.extractfile("trace.log").read()
+            self.assertTrue(trace.endswith(trace_tail))
+            self.assertEqual(len(trace), 64 * 1024, "trace.log keeps only the tail")
+            self.assertEqual(len(calls), 3)
+        # Without transport.startedAt the journal falls back to --since -800s.
+        (self.runtime / "transport.json").unlink()
+        calls.clear()
+        api.make_bundle()
+        journal_tail = calls[0]
+        self.assertIn("--since", journal_tail)
+        self.assertEqual(journal_tail[journal_tail.index("--since") + 1], "-800s")
+
+    def test_default_logs_provider_filters_old_app_logs_and_prefers_session_since(self):
+        now = time.time()
+        old_stamp = datetime.fromtimestamp(now - 3 * 86400, timezone.utc).isoformat().replace("+00:00", "Z")
+        recent_stamp = datetime.fromtimestamp(now - 30, timezone.utc).isoformat().replace("+00:00", "Z")
+        app_dir = Path(self.tmp.name) / "oap_12345" / "data"
+        app_dir.mkdir(parents=True)
+        app_log = app_dir / "carwith-ui.log"
+        app_log.write_text("\n".join([
+            "[" + old_stamp + "] CarWith UI: old OAP stack message",
+            "[" + recent_stamp + "] CarWith UI: current session message",
+        ]) + "\n", encoding="utf-8")
+        (self.runtime / "transport.json").write_text(json.dumps({
+            "state": "running", "startedAt": int((now - 300) * 1000),
+        }), encoding="utf-8")
+        calls = []
+
+        def fake_run(command, **kwargs):
+            calls.append(list(command))
+            return type("Result", (), {"returncode": 0, "stdout": "journal current line\n"})
+
+        with mock.patch("ui.ui_service.carwith_app_log_files", return_value=[app_log]):
+            with mock.patch("ui.ui_service.subprocess.run", side_effect=fake_run):
+                rows = default_logs_provider(100, self.runtime)
+        self.assertEqual(rows[0], "journal current line")
+        joined = "\n".join(rows)
+        self.assertIn("current session message", joined)
+        self.assertNotIn("old OAP stack message", joined)
+        self.assertIn("--since", calls[0])
+        since_value = calls[0][calls[0].index("--since") + 1]
+        self.assertTrue(since_value.startswith("@"), since_value)
 
     def test_auto_start_waits_for_hotspot_and_user_can_turn_it_off(self):
         self.uplink.ip = None

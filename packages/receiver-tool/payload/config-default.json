@@ -15,8 +15,7 @@
   "display": {
     "media": true,
     "panel": true,
-    "xviewY": 600,
-    "etaY": 22
+    "xviewY": 22
   },
   "debug": {
     "capture": false,

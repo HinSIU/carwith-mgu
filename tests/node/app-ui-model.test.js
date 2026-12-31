@@ -90,19 +90,35 @@ assert.strictEqual(display.label, '媒体关 · 扩展区关');
 display = model.displayView(baseStatus({ display: { media: true, top: true, bc: false } }), '');
 assert.strictEqual(display.status, '显示区域 1/2 已开启');
 assert.strictEqual(display.panel.right, '关');
-assert.strictEqual(display.xviewY.right, '600 · 修改');
-display = model.displayView(baseStatus({ display: { media: true, panel: true, xviewY: 560, etaY: 60 } }), '');
-assert.strictEqual(display.xviewY.right, '560 · 修改');
-assert.strictEqual(display.etaY.right, '60 · 修改');
-assert.strictEqual(model.parseXviewY('520'), 520);
-assert.strictEqual(model.parseXviewY('642'), 642);
-assert.strictEqual(model.parseXviewY('519'), null);
-assert.strictEqual(model.parseXviewY('643'), null);
+assert.strictEqual(display.xviewY.right, '22 · 旋钮调整');
+assert.strictEqual(display.xviewInput.right, '22 · 输入');
+display = model.displayView(baseStatus({ display: { media: true, panel: true, xviewY: 60 } }), '');
+assert.strictEqual(display.xviewY.right, '60 · 旋钮调整');
+assert.strictEqual(display.xviewInput.right, '60 · 输入');
+// Old bottom-slot values fall back to the default 22 instead of clamping to 120.
+display = model.displayView(baseStatus({ display: { media: true, panel: true, xviewY: 600 } }), '');
+assert.strictEqual(display.xviewY.y, 22);
+assert.strictEqual(display.xviewY.right, '22 · 旋钮调整');
+// Knob adjustment mode is derived from status.display.adjusting.
+display = model.displayView(baseStatus({ display: { media: true, panel: true, xviewY: 60, adjusting: true } }), '');
+assert.strictEqual(display.xviewY.right, '调整中 60');
+assert.strictEqual(display.adjusting, true);
+assert.strictEqual(display.note, '调整模式：左旋降低、右旋升高；再次按下或 10 秒后结束');
+display = model.displayView(baseStatus({ display: { media: true, panel: true, xviewY: 60, adjusting: true, adjustLimit: 'max' } }), '', '已到上限 120');
+assert.strictEqual(display.note, '已到上限 120');
+assert.strictEqual(model.parseXviewY('8'), 8);
+assert.strictEqual(model.parseXviewY('120'), 120);
+assert.strictEqual(model.parseXviewY('7'), null);
+assert.strictEqual(model.parseXviewY('121'), null);
+assert.strictEqual(model.parseXviewY('520'), null);
 assert.strictEqual(model.parseXviewY('abc'), null);
-assert.strictEqual(model.parseEtaY('8'), 8);
-assert.strictEqual(model.parseEtaY('120'), 120);
-assert.strictEqual(model.parseEtaY('7'), null);
-assert.strictEqual(model.parseEtaY('121'), null);
+assert.strictEqual(model.XVIEW_STEP, 8);
+assert.strictEqual(model.stepXviewY(22, 'right'), 30);
+assert.strictEqual(model.stepXviewY(22, 'left'), 14);
+assert.strictEqual(model.stepXviewY(116, 'right'), 120);
+assert.strictEqual(model.stepXviewY(12, 'left'), 8);
+assert.strictEqual(model.stepXviewY(8, 'left'), 8);
+assert.strictEqual(model.stepXviewY(120, 'right'), 120);
 
 // Handshake before first video or bridge active is still "connecting".
 home = model.homeView(baseStatus({

@@ -281,6 +281,7 @@ static void *factory_audio_manager(void)
 
 static int audio_route_state(int source)
 {
+    if (!audio.get_service || !audio.get_manager || !audio.get_state) return -1;
     void *manager = factory_audio_manager();
     return manager ? audio.get_state(manager, source) : -1;
 }
@@ -339,6 +340,9 @@ static bool set_music_active(bool active)
 
 static void stop_wireless_music(void)
 {
+    int oem_before = audio_route_state(OEM_MUSIC_SOURCE);
+    bool was_owned = music_route_owned;
+    bool was_announced = music_announced;
     music_retry_at = 0;
     music_retries = 0;
     pending_music_format.rate = 0;
@@ -350,6 +354,12 @@ static void stop_wireless_music(void)
         if (manager) audio.disconnect(manager, OEM_MUSIC_SOURCE);
     }
     music_initialized = music_announced = music_route_owned = music_paused = false;
+    int oem_after = audio_route_state(OEM_MUSIC_SOURCE);
+    char detail[128];
+    snprintf(detail, sizeof(detail),
+             "wireless music stopped oemRoute=%d->%d routeOwned=%d announced=%d",
+             oem_before, oem_after, was_owned ? 1 : 0, was_announced ? 1 : 0);
+    trace(detail);
 }
 
 static void finish_prompt(struct prompt_audio *prompt, bool interrupt)
@@ -861,14 +871,16 @@ static void handle_client(int fd)
         if (command == 0) {
             pthread_once(&audio_symbols_once, load_audio_symbols);
             if (factory_handler) pthread_once(&projection_info_once, load_projection_info_symbols);
-            char response[768];
+            char response[1024];
             int count = snprintf(response, sizeof(response),
                 "{\"listenerCaptured\":%s,\"handlerCaptured\":%s,\"nativeReady\":%s,\"active\":%s,"
                 "\"videoPackets\":%llu,\"accepted\":%llu,\"dropped\":%llu,\"audioBridge\":%d,"
                 "\"audioPackets\":%llu,\"audioForwarded\":%llu,\"audioDropped\":%llu,"
                 "\"audioRejectedControls\":%llu,\"musicRouteState\":%d,"
                 "\"projectionInfoBridge\":%d,\"musicConfigured\":%s,\"musicFocusRequested\":%s,"
-                "\"musicRetries\":%u,\"musicLastControl\":%u,\"musicLastDrop\":\"%s\",\"musicPaused\":%s,\"musicAnnounced\":%s}\n",
+                "\"musicRetries\":%u,\"musicLastControl\":%u,\"musicLastDrop\":\"%s\",\"musicPaused\":%s,\"musicAnnounced\":%s,"
+                "\"musicOemRouteState\":%d,\"musicRouteOwned\":%s,\"pendingMusicActive\":%s,"
+                "\"pendingMusicFormat\":{\"rate\":%u,\"channels\":%u,\"bits\":%u},\"musicSourceAvailable\":%s}\n",
                 factory_listener ? "true" : "false",
                 factory_handler ? "true" : "false", native_ready ? "true" : "false", wireless_active ? "true" : "false",
                 (unsigned long long)video_packets, (unsigned long long)video_accepted, (unsigned long long)video_dropped,
@@ -878,7 +890,12 @@ static void handle_client(int fd)
                 projection_info_supported ? 1 : 0,
                 music_initialized ? "true" : "false", music_focus_requested ? "true" : "false",
                 music_retries, music_last_control, music_last_drop, music_paused ? "true" : "false",
-                music_announced ? "true" : "false");
+                music_announced ? "true" : "false",
+                audio_route_state(OEM_MUSIC_SOURCE),
+                music_route_owned ? "true" : "false",
+                pending_music_active ? "true" : "false",
+                pending_music_format.rate, pending_music_format.channels, pending_music_format.bits,
+                music_source_available() ? "true" : "false");
             if (count > 0 && (size_t)count < sizeof(response)) {
                 send(fd, response, (size_t)count, MSG_NOSIGNAL);
                 trace("status sent");

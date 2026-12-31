@@ -406,5 +406,24 @@ assert.strictEqual(bridge.state.bcClicks, 1);
     assert.strictEqual(called, true, 'sendTasuRequest called through the someip module object');
     // Event frame resolves the pending request.
     assert.ok(pending);
+    // FrontCCU rotary decoding: wrapping counter -> delta, push rising edge,
+    // and 15/15 empty packet only updates the baseline.
+    bridge.decodeKnobValue({frontRotaryEncoderOperation: 1000, frontRotaryEncoderPushButton: 0, frontRotaryEncoderDeflection: 0});
+    const right = bridge.decodeKnobValue({frontRotaryEncoderOperation: 1001, frontRotaryEncoderPushButton: 0, frontRotaryEncoderDeflection: 0});
+    assert.strictEqual(right.delta, 1);
+    assert.strictEqual(right.dir, 'right');
+    const left = bridge.decodeKnobValue({frontRotaryEncoderOperation: 999, frontRotaryEncoderPushButton: 0, frontRotaryEncoderDeflection: 0});
+    assert.strictEqual(left.delta, -2);
+    assert.strictEqual(left.dir, 'left');
+    bridge.decodeKnobValue({frontRotaryEncoderOperation: 65535, frontRotaryEncoderPushButton: 0, frontRotaryEncoderDeflection: 0});
+    const wrap = bridge.decodeKnobValue({frontRotaryEncoderOperation: 0, frontRotaryEncoderPushButton: 0, frontRotaryEncoderDeflection: 0});
+    assert.strictEqual(wrap.delta, 1, '16-bit counter wrap is signed');
+    const push = bridge.decodeKnobValue({frontRotaryEncoderOperation: 0, frontRotaryEncoderPushButton: 1, frontRotaryEncoderDeflection: 0});
+    assert.strictEqual(push.pressed, true);
+    const held = bridge.decodeKnobValue({frontRotaryEncoderOperation: 0, frontRotaryEncoderPushButton: 1, frontRotaryEncoderDeflection: 0});
+    assert.strictEqual(held.pressed, false, 'push is a rising edge, not every packet');
+    const empty = bridge.decodeKnobValue({frontRotaryEncoderOperation: 0, frontRotaryEncoderPushButton: 15, frontRotaryEncoderDeflection: 15});
+    assert.strictEqual(empty.empty, true, '15/15 is the empty packet');
+    assert.strictEqual(empty.delta, 0);
     console.log('PASS: vehicle SOME/IP data bridge decoding and config generator');
 })().catch(function (error) { console.error(error && error.stack || error); process.exit(1); });

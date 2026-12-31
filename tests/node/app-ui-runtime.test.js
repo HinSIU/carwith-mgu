@@ -23,7 +23,7 @@ const COMPONENT_NAMES = [
     'forgetStatus', 'forgetNote', 'forgetList', 'forgetEmpty',
     'debugStatus', 'debugSub', 'debugNote', 'debugToggle', 'debugPort', 'debugAddress', 'debugQr',
     'debugApiHeader', 'debugApiStatus', 'debugApiDebug', 'debugApiLogs', 'debugHint',
-    'displayStatus', 'displayNote', 'displayMedia', 'displayPanel', 'displayXviewY', 'displayEtaY', 'displayHint',
+    'displayStatus', 'displayNote', 'displayMedia', 'displayPanel', 'displayXviewY', 'displayXviewInput', 'displayHint',
 ];
 
 function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
@@ -67,7 +67,7 @@ async function main() {
             source: '', manualHold: false, manualSearching: false, lastAction: '', lastError: '', videoFrames: 0, bridge: {},
         },
         debug: { requested: false, listening: false, port: 8787, ip: '', url: '', error: '' },
-        display: { media: true, panel: true, xviewY: 600, etaY: 22 },
+        display: { media: true, panel: true, xviewY: 22, adjusting: false, adjustLimit: '' },
     };
     const requests = [];
     let occupiedPort = 8787;
@@ -158,7 +158,7 @@ async function main() {
                 response.message = '调试接口已关闭';
             }
         } else if (cmd === 'display-set') {
-            if (!state.display) state.display = { media: true, panel: true, xviewY: 600, etaY: 22 };
+            if (!state.display) state.display = { media: true, panel: true, xviewY: 22, adjusting: false, adjustLimit: '' };
             if (['media', 'panel'].indexOf(req.key) < 0) {
                 response = { ok: false, error: '未知显示项目' };
             } else {
@@ -166,18 +166,19 @@ async function main() {
                 response.message = '显示设置已更新';
             }
         } else if (cmd === 'xview-y') {
-            if (!(req.y >= 520 && req.y <= 642)) {
-                response = { ok: false, error: '垂直位置范围应为 520-642' };
+            if (!(req.y >= 8 && req.y <= 120)) {
+                response = { ok: false, error: '垂直位置范围应为 8-120' };
             } else {
                 state.display.xviewY = req.y;
                 response.message = 'xView 垂直位置已设为 ' + req.y;
             }
-        } else if (cmd === 'eta-y') {
-            if (!(req.y >= 8 && req.y <= 120)) {
-                response = { ok: false, error: '垂直位置范围应为 8-120' };
+        } else if (cmd === 'xview-adjust') {
+            state.display.adjusting = !!req.on;
+            if (req.on) {
+                state.display.adjustLimit = '';
+                response.message = 'xView 调整模式已开启';
             } else {
-                state.display.etaY = req.y;
-                response.message = 'ETA 垂直位置已设为 ' + req.y;
+                response.message = 'xView 调整模式已结束';
             }
         } else if (cmd === 'debug-port') {
             const d = state.debug;
@@ -465,8 +466,9 @@ async function main() {
         await waitFor(() => text('displayStatus') === '显示区域 2/2 已开启', 3000, 'display status');
         assert.strictEqual(col('displayMedia', 'Text2ndCol'), '开');
         assert.strictEqual(col('displayPanel', 'Text2ndCol'), '开');
-        assert.strictEqual(col('displayXviewY', 'Text2ndCol'), '600 · 修改');
-        assert.strictEqual(col('displayEtaY', 'Text2ndCol'), '22 · 修改');
+        assert.strictEqual(col('displayXviewY', 'Text2ndCol'), '22 · 旋钮调整');
+        assert.strictEqual(col('displayXviewInput', 'Text2ndCol'), '22 · 输入');
+        assert.strictEqual(components.displayEtaY, undefined, 'ETA row removed from the display page');
         await sleep(450);
         components.displayMedia.trigger(0);
         await waitFor(() => counts['display-set'] === 1, 3000, 'display media toggle request');
@@ -484,29 +486,44 @@ async function main() {
         assert.strictEqual(state.display.media, false);
         assert.strictEqual(state.display.panel, false);
 
-        // xView vertical position fine-tune via system speller
-        spellerText = '560';
+        // xView vertical position: the row toggles the iDrive knob adjust mode.
         await sleep(450);
         components.displayXviewY.trigger(0);
-        await waitFor(() => counts['xview-y'] === 1, 3000, 'xview-y request');
-        assert.deepStrictEqual(requests.filter((r) => r.cmd === 'xview-y').pop(), { cmd: 'xview-y', y: 560 });
-        await waitFor(() => col('displayXviewY', 'Text2ndCol') === '560 · 修改', 3000, 'xview-y label');
-        spellerText = '643';
+        await waitFor(() => counts['xview-adjust'] === 1, 3000, 'xview-adjust on request');
+        assert.deepStrictEqual(requests.filter((r) => r.cmd === 'xview-adjust').pop(), { cmd: 'xview-adjust', on: true });
+        await waitFor(() => col('displayXviewY', 'Text2ndCol') === '调整中 22', 3000, 'adjusting label');
+        await waitFor(() => text('displayNote') === '调整模式：左旋降低、右旋升高；再次按下或 10 秒后结束', 3000, 'adjusting note');
+        // Adjust mode polls faster (300 ms) so knob changes are visible quickly.
+        const statusBeforeAdjustPoll = counts.status;
+        await sleep(750);
+        assert.ok(counts.status >= statusBeforeAdjustPoll + 2, 'adjust mode polls around 300 ms');
         await sleep(450);
         components.displayXviewY.trigger(0);
-        await waitFor(() => text('displayNote') === '垂直位置范围应为 520-642', 3000, 'xview-y range note');
-        assert.strictEqual(counts['xview-y'], 1, 'out-of-range xview-y is not sent');
+        await waitFor(() => counts['xview-adjust'] === 2, 3000, 'xview-adjust off request');
+        assert.deepStrictEqual(requests.filter((r) => r.cmd === 'xview-adjust').pop(), { cmd: 'xview-adjust', on: false });
+        await waitFor(() => col('displayXviewY', 'Text2ndCol') === '22 · 旋钮调整', 3000, 'adjust mode exit label');
+        await waitFor(() => text('displayNote') === 'xView 垂直位置已设为 22', 3000, 'adjust mode exit note');
+        assert.strictEqual(counts['xview-y'] || 0, 0, 'knob adjustment does not send xview-y');
+
+        // Precise input via the dedicated row and the system speller.
         spellerText = '60';
         await sleep(450);
-        components.displayEtaY.trigger(0);
-        await waitFor(() => counts['eta-y'] === 1, 3000, 'eta-y request');
-        assert.deepStrictEqual(requests.filter((r) => r.cmd === 'eta-y').pop(), { cmd: 'eta-y', y: 60 });
-        await waitFor(() => col('displayEtaY', 'Text2ndCol') === '60 · 修改', 3000, 'eta-y label');
-        spellerText = '121';
+        components.displayXviewInput.trigger(0);
+        await waitFor(() => counts['xview-y'] === 1, 3000, 'xview-y request');
+        assert.deepStrictEqual(requests.filter((r) => r.cmd === 'xview-y').pop(), { cmd: 'xview-y', y: 60 });
+        await waitFor(() => col('displayXviewY', 'Text2ndCol') === '60 · 旋钮调整', 3000, 'xview-y label');
+        assert.strictEqual(col('displayXviewInput', 'Text2ndCol'), '60 · 输入');
+        spellerText = '7';
         await sleep(450);
-        components.displayEtaY.trigger(0);
-        await waitFor(() => text('displayNote') === '垂直位置范围应为 8-120', 3000, 'eta-y range note');
-        assert.strictEqual(counts['eta-y'], 1, 'out-of-range eta-y is not sent');
+        components.displayXviewInput.trigger(0);
+        await waitFor(() => text('displayNote') === '垂直位置范围应为 8-120', 3000, 'xview-y range note');
+        assert.strictEqual(counts['xview-y'], 1, 'out-of-range xview-y is not sent');
+        spellerText = '600';
+        await sleep(450);
+        components.displayXviewInput.trigger(0);
+        await waitFor(() => text('displayNote') === '垂直位置范围应为 8-120', 3000, 'old bottom-slot xview-y rejected');
+        assert.strictEqual(counts['xview-y'], 1, 'old 520-642 value is not sent');
+        assert.strictEqual(counts['eta-y'] || 0, 0, 'legacy eta-y command is never sent');
 
         // Back to main then open debug page
         rhmi._show('main');

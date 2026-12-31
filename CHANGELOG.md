@@ -2,6 +2,24 @@
 
 本项目每次发布新版本都必须更新本文件和 GitHub Release 说明，写清改动内容、适用范围和已知限制。
 
+## 0.10.7 · 首次开机无声修复：唯一蓝牙行放行、识别 CarLife 原生路由、诊断补强
+
+- **首次开机无声根因**：实车日志显示 HMI 菜单行 `蓝牙音频`、BT 设备 `friendlyName=5555`、会话名 `xiaomi23116pn5bc` 互不匹配，且 Wi-Fi CarWith 会话的 BT 设备无 `CARLIFE`/`50` 角色，导致 `uniqueCarlife()`/`target()` 永远拒绝、`desiredEntryId=""`，v0.10.6 的 verify/reselect/yielded/flowing 全部未触发；同时该车可听路径是 CarLife 原生路由（手动切源触发 `music_status(channel,1)` 后 `announced→route=4`，`audioForwarded` 才开始增长），并非选蓝牙行。
+- **自动切源**：`target()` 在单 BT 行 + 单已连接 BT 设备 + 无其他投屏 + `uniqueRowFallback!==false` 时即使名称不匹配、无 CARLIFE 角色也放行（`nameMatch`/CARLIFE 仅附加确认）；非 manual `select()` 要求 `focusReports>=1 || nativeMusic` 才切源；`targetReason()` 对通用标签（`蓝牙音频`/`bluetooth audio`）标注 `label=generic`；`uniqueRowFallback:false` 恢复严格名称匹配。
+- **原生路由接管**：`mediasource.js` 计算 `forwardedGrowing`（改用 `audioForwarded` 近 5s 增长，记录 `lastForwarded/lastForwardedAt`）与 `session.bridgeActive = musicAnnounced && routeState===4 && forwardedGrowing`；`verify()` 检测到 `bridgeActive` 即置 `sourceDone=true` 并记录一次 `native CarLife route active; stop reselecting`，不再判抢源/用户手动；`attempt()` 在 `bridgeActive && targetReason==='btRows=0'` 时暂停重试（只记录一次 `btRows=0 while CarLife route active; pausing source retries`），条件失效自动恢复。
+- **announce/快照**：`nativeMusic` 改用 `bridge.musicAnnounced===true`（不再要求 route=4）；`selectedEntryId` 在 `target()` 前记录；快照新增 `menuSummary`（最多 24 条）、`devicesSummary`（最多 8 条）、`bridgeActive/routeState`、音频/桥接字段与 `previousSessions`（最近 4 个已结束会话，写入 `mediasource.json`）。
+- **诊断**：`ui_service.py::make_bundle()` 复用 `collect_diag.py` 命令定义新增 `commands/journal-mediasource.txt`（`-b 0 --since <会话前120s>`，缺 `startedAt` 用 `-800s`）、`systemctl-mediasource.txt`、`systemctl-show-mediasource.txt`（`-p ActiveState,...`），并加入 `knob.json`、`media-config.json`、脱敏 `config.json`、`trace.log` 尾部（64 KiB）；`default_logs_provider` 优先 `--since` 并过滤旧日期 `carwith-ui.log`；`collect_diag.py` 同步新增 `media-config.json`/`knob.json` 与命令参数。
+- **Bridge 诊断字段**：`factory-bridge.c` 状态 JSON 新增 `musicOemRouteState`（始终输出 OEM 源状态，安全返回 -1）、`musicRouteOwned`、`pendingMusicActive`、`pendingMusicFormat`、`musicSourceAvailable`；`stop_wireless_music()` 记录停止前后 OEM 源状态；重新生成 `payload/display/factory-bridge.so`（导出符号一致，GLIBC 需求 ≤2.17）。
+- **测试/文档**：更新/新增 Node `media-source` 与 Python `test_ui_service`/`test_diag`/`test_receiver_build` 断言；新增 `docs/v0.10.7-changes.md`；版本号更新为 `0.10.7`。
+
+## 0.10.6 · 删除顶部 ETA、xView 固定顶部并支持旋钮调节、修复连接后无声
+
+- **删除顶部 ETA 区（A）**：移除 `cluster_media.js` 的 ETA 绘制/数据/轮询与 `layer.eta`，`ui_service.py` 删除 `eta-y`，`netd/config.py` 删除 `etaY` 并在 `_normalize_legacy_display()` 中丢弃旧键（否则老配置会因未知键导致 `carwith-netd` 启动失败）；`config-default.json` 同步。`--nav` 仅为兼容老 unit 保留，`units/carwith-cluster.service` 不再传 `--nav`，`navd`/`nav.json` 不动。
+- **xView 固定仪表顶部（B）**：范围统一为 8–120、默认 22（cluster/ui/netd/ui_model 四处一致）；越界旧值（如 `xviewY:600`）回落 22，不钳到 120；`layer.top` 直接使用 `display.xviewY`，`applyDisplay()` 与 120ms 轮询同步 y；`netd` 对非法 `xviewY` 直接丢弃用默认。
+- **iDrive 旋钮调整（C）**：`vehicle_manifest.json` 订阅 `FrontCCU.statusRotaryEncoderState`，`vehicle_bridge.js` 按 cockpit_menu 的 16 位计数解码并写入 `/run/carwith/knob.json`（`seq/at/op/delta/dir/pressed/available/events[16]`，`KNOB_INVERT` 可翻转，空包只更新基准，失败写 `available:false`）。`ui_service.py` 新增 `xview-adjust {on}`：进入 10s 会话/600ms 按压保护，100ms 守护线程按 seq 消费旋转（±8、8–120、10Hz 落盘），按压或超时退出并 flush，`status.display` 增加 `adjusting/adjustLimit`。OAP 显示页 `xView 垂直位置` 改为旋钮模式开关、`xView 精确输入` 走系统键盘；调整期间状态轮询降到 300ms，离开页面自动关闭。
+- **音频修复（D）**：`carlife_media_source.js` 新增源校验状态机：每 3s 校验 `menu.selectedEntryId`，桥接/投屏抢源时按 `[3000,8000,20000]` 退避重选（每会话最多 3 次），用户手动换源则永久让步；`nativeMusic` 上升沿记录 `announceAt` 并在 1200ms 内不选源；`mediasource.js` 用 `bridge.audioPackets` 近 5s 增长计算 `flowing`，不流动时只更新快照；目标匹配放宽到 `entry.name → friendlyName → session.name → ≥6 字符 token`，唯一设备带 CARLIFE(50) 角色时允许无名称匹配；删除 btPeer 死代码与 `originalSource` 自锁，`manual()` 不再预置 `sourceDone`，`focusReports<2` 放宽为 `<1`；新增 `/run/carwith/mediasource.json` 快照与 `/var/opt/carwith/media-config.json` 运行时开关。
+- **测试/文档**：更新 cluster-service/cluster-media/app-ui-model/app-ui-runtime/media-source、`test_ui_service`、`test_netd_core`（含 `{"display":{"etaY":22,"xviewY":600}}` → 22 迁移断言）、`test_app_ui_build`、`test_receiver_build`、`test_diag`；新增 `docs/v0.10.6-changes.md`；版本号更新为 `0.10.6`。旋钮字段与音频重选阈值需实车确认。
+
 ## 0.10.5 · 修复 navd 图标字节崩溃、增加协议调试数据、确认车道/ETA 视觉数据来源
 
 - **修复 `navd` 崩溃与 `nav.json` 停止更新**：`0x10030` 携带 PNG/JPEG `turnIconData` 字节，旧代码把 bytes 放入 `state["junctionImage"]` 导致 `json.dumps` 抛 `TypeError: Object of type bytes is not JSON serializable`，每次导航更新都失败。现 `junctionImage` 只保存 JSON 安全的 `{mime, bytes}` 元数据，原始图标写入 `/run/carwith/nav-icon.png|jpg`（停止/过期/切换时清理），`navd` 增加 bytes 兜底；`cluster_media.js` 增加 `nav.json` 时间戳 7 秒新鲜度兜底，避免旧文件让布局卡在导航状态。

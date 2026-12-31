@@ -25,6 +25,7 @@ function parseArgs(argv) {
         db: '/etc/oap/someip/someip-interfaces.json',
         someipModule: process.env.CARWITH_SOMEIP_MODULE || '',
         intervalMs: 200,
+        knobOut: '',
     };
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i];
@@ -34,9 +35,11 @@ function parseArgs(argv) {
         else if (a === '--manifest' && i + 1 < argv.length) out.manifest = argv[++i];
         else if (a === '--db' && i + 1 < argv.length) out.db = argv[++i];
         else if (a === '--someip-module' && i + 1 < argv.length) out.someipModule = argv[++i];
+        else if (a === '--knob-out' && i + 1 < argv.length) out.knobOut = argv[++i];
         else if (a === '--interval-ms' && i + 1 < argv.length) out.intervalMs = Math.max(200, parseInt(argv[++i], 10) || 500);
     }
     if (!out.configDir) out.configDir = path.join(out.runtimeDir, 'someip');
+    if (!out.knobOut) out.knobOut = path.join(out.runtimeDir, 'knob.json');
     return out;
 }
 
@@ -123,6 +126,122 @@ const BC = {
     rawKombi: "",
 };
 let notifyBcChange = null;
+
+/* iDrive rotary controller (FrontCCU) -> /run/carwith/knob.json. The OAP app
+ * toggles an xView adjustment mode and carwith-ui consumes these events. */
+const KNOB_INVERT = false;
+const KNOB_HISTORY = 16;
+const KNOB = {
+    seq: 0, at: 0, op: '', delta: 0, dir: '', pressed: false,
+    available: false, error: '', events: [], updatedAt: Date.now(),
+};
+let knobPrevN = null;
+let knobPrevPressed = false;
+let knobFile = '';
+
+function knobPayload() {
+    return {
+        seq: KNOB.seq,
+        at: KNOB.at,
+        op: KNOB.op,
+        delta: KNOB.delta,
+        dir: KNOB.dir,
+        pressed: KNOB.pressed,
+        available: KNOB.available,
+        error: KNOB.error,
+        events: KNOB.events.slice(),
+        updatedAt: Date.now(),
+    };
+}
+
+function writeKnob() {
+    if (!knobFile) return;
+    try { writeJsonAtomic(knobFile, knobPayload()); } catch (e) { log('knob write failed: ' + (e && e.message || e)); }
+}
+
+function setKnobUnavailable(error) {
+    KNOB.available = false;
+    KNOB.error = String(error || '').slice(0, 200);
+    writeKnob();
+}
+
+function knobEvent(op, delta, dir, pressed) {
+    KNOB.seq += 1;
+    KNOB.at = Date.now();
+    KNOB.op = op;
+    KNOB.delta = delta;
+    KNOB.dir = dir;
+    KNOB.pressed = !!pressed;
+    KNOB.available = true;
+    KNOB.error = '';
+    const event = { seq: KNOB.seq, at: KNOB.at, op: op, delta: delta, dir: dir, pressed: !!pressed };
+    KNOB.events.push(event);
+    if (KNOB.events.length > KNOB_HISTORY) KNOB.events.shift();
+    return event;
+}
+
+/* Decoding follows Hyperionism/idrive7-cockpit-plus cockpit_menu.js
+ * (275-301/371-375): frontRotaryEncoderOperation is a 16-bit wrapping counter,
+ * frontRotaryEncoderPushButton flags a push, and deflection names appear in
+ * the same payload. 15/15 is the idle/empty packet. */
+function decodeKnobValue(v) {
+    if (!isObj(v)) return null;
+    const n = num(v.frontRotaryEncoderOperation);
+    const pb = v.frontRotaryEncoderPushButton;
+    const def = v.frontRotaryEncoderDeflection;
+    const pressed = pb === 1 || pb === 2 || /^DREHGEBER_(KURZ|LANG)_GEDRUECKT$/.test(String(pb));
+    let defDir = '';
+    ['NORD', 'OST', 'SUED', 'WEST'].forEach(function (name, j) {
+        if (def === 1 + j * 3 || def === 2 + j * 3 ||
+            (String(def).indexOf(name + '_') === 0 && /_(KURZ|LANG)_GEDRUECKT$/.test(String(def)))) defDir = name;
+    });
+    if (pb === 15 && def === 15) {
+        if (n !== null) knobPrevN = n;
+        return { empty: true, delta: 0, pressed: false, defDir: defDir };
+    }
+    let delta = 0;
+    if (n !== null) {
+        if (knobPrevN === null) knobPrevN = n;
+        else {
+            delta = ((n - knobPrevN + 32768) & 65535) - 32768;
+            knobPrevN = n;
+        }
+    }
+    const risingPress = pressed && !knobPrevPressed;
+    knobPrevPressed = pressed;
+    let dir = '';
+    if (delta !== 0) dir = (delta > 0) !== KNOB_INVERT ? 'right' : 'left';
+    return { empty: false, delta: delta, dir: dir, pressed: risingPress, held: pressed, defDir: defDir };
+}
+
+function feedKnob(v) {
+    let decoded;
+    try { decoded = decodeKnobValue(v); } catch (e) {
+        setKnobUnavailable('decode: ' + (e && e.message || e));
+        return;
+    }
+    if (!decoded) return;
+    const wasAvailable = KNOB.available;
+    if (!KNOB.available) { KNOB.available = true; KNOB.error = ''; }
+    if (decoded.empty) {
+        // Empty packet only refreshes the counter baseline.
+        if (!wasAvailable) writeKnob();
+        return;
+    }
+    let changed = false;
+    if (decoded.delta !== 0) {
+        knobEvent('rotate', decoded.delta, decoded.dir, false);
+        log('knob rotate delta=' + decoded.delta + ' dir=' + decoded.dir);
+        changed = true;
+    }
+    if (decoded.pressed) {
+        knobEvent('press', 0, '', true);
+        log('knob pressed');
+        changed = true;
+    }
+    if (changed) writeKnob();
+}
+
 
 function isObj(v) {
     return !!v && typeof v === "object";
@@ -465,6 +584,8 @@ function ensureConfigs(args) {
 
 function main() {
     const args = parseArgs(process.argv.slice(2));
+    knobFile = args.knobOut;
+    writeKnob();
     let someip = null;
     const someipPaths = args.someipModule ? [args.someipModule] : [
         '/usr/lib/someip.node', '/usr/lib/node_modules/someip.node', '/opt/oap/lib/someip.node', 'someip'
@@ -481,11 +602,15 @@ function main() {
     if (!someip) {
         ST.error = 'someip module unavailable: ' + someipErrors.join(' | ').slice(0, 300);
         log(ST.error);
+        setKnobUnavailable(ST.error);
     }
     let configsOk = false;
     if (someip) {
         configsOk = ensureConfigs(args);
-        if (!configsOk) ST.error = 'someip configs unavailable';
+        if (!configsOk) {
+            ST.error = 'someip configs unavailable';
+            setKnobUnavailable(ST.error);
+        }
     }
 
     notifyBcChange = function () {
@@ -512,7 +637,15 @@ function main() {
         try { cfg = loadConfig(iface); } catch (e) { noteWatchError('no config ' + iface + ': ' + e.message); return Promise.resolve(null); }
         return nativeTick(() => someip.buildProxy(cfg, String(instance)).then((px) => px.init().then(() => px)))
             .then((px) => nativeTick(() => {
-                try { px.subscribeToAvailability((a) => { ST.someip = ST.someip || !!a; }); } catch (e) {}
+                try {
+                    px.subscribeToAvailability((a) => {
+                        ST.someip = ST.someip || !!a;
+                        if (iface === 'de.bmw.infotainment.controlelements.FrontCCU') {
+                            if (a) { KNOB.available = true; KNOB.error = ''; writeKnob(); }
+                            else setKnobUnavailable('FrontCCU unavailable');
+                        }
+                    });
+                } catch (e) {}
                 const fields = Object.keys(handlers);
                 fields.forEach((f) => {
                     try {
@@ -541,7 +674,12 @@ function main() {
                 }
                 return px;
             })
-            .catch((e) => { noteWatchError('watch ' + iface + ': ' + (e && e.message || e)); return null; });
+            .catch((e) => {
+                const message = 'watch ' + iface + ': ' + (e && e.message || e);
+                noteWatchError(message);
+                if (iface === 'de.bmw.infotainment.controlelements.FrontCCU') setKnobUnavailable(message);
+                return null;
+            });
     }
 
     const watches = [];
@@ -679,6 +817,10 @@ function main() {
                 if (h !== null) applyHeading(h, 'nav');
             },
         }));
+        // iDrive rotary knob for the OAP xView vertical-position adjustment.
+        watches.push(watch('de.bmw.infotainment.controlelements.FrontCCU', '1', {
+            statusRotaryEncoderState: (v) => feedKnob(v),
+        }));
     }
 
     /* Read-only UDS over InternalTasu for values that SOME/IP fields do not
@@ -794,5 +936,9 @@ module.exports = {
     feedKombiSelection: feedKombiSelection,
     triggerBcClick: triggerBcClick,
     bc: BC,
+    decodeKnobValue: decodeKnobValue,
+    feedKnob: feedKnob,
+    knob: KNOB,
+    knobPayload: knobPayload,
     state: ST,
 };

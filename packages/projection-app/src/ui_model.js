@@ -34,26 +34,30 @@ function displayPanelOn(display) {
     return d.top !== false && d.bc !== false;
 }
 
-const XVIEW_Y_MIN = 520;
-const XVIEW_Y_MAX = 642;
-const XVIEW_Y_DEFAULT = 600;
-const ETA_Y_MIN = 8;
-const ETA_Y_MAX = 120;
-const ETA_Y_DEFAULT = 22;
+const XVIEW_Y_MIN = 8;
+const XVIEW_Y_MAX = 120;
+const XVIEW_Y_DEFAULT = 22;
+const XVIEW_STEP = 8;
 
 function positionValue(display, key, low, high, fallback) {
     const d = display && typeof display === 'object' ? display : {};
     const n = Number(d[key]);
     if (!isFinite(n)) return fallback;
-    return Math.max(low, Math.min(high, Math.round(n)));
+    const rounded = Math.round(n);
+    // Out-of-range values (including the old 520-642 bottom-slot config) fall
+    // back to the default; they are not clamped to the nearest limit.
+    return rounded >= low && rounded <= high ? rounded : fallback;
 }
 
 function xviewYValue(display) {
     return positionValue(display, 'xviewY', XVIEW_Y_MIN, XVIEW_Y_MAX, XVIEW_Y_DEFAULT);
 }
 
-function etaYValue(display) {
-    return positionValue(display, 'etaY', ETA_Y_MIN, ETA_Y_MAX, ETA_Y_DEFAULT);
+function stepXviewY(y, dir) {
+    const value = Number(y);
+    const base = isFinite(value) ? Math.round(value) : XVIEW_Y_DEFAULT;
+    const delta = dir === 'left' || dir === 'down' || dir === -1 ? -XVIEW_STEP : XVIEW_STEP;
+    return Math.max(XVIEW_Y_MIN, Math.min(XVIEW_Y_MAX, base + delta));
 }
 
 function parsePosition(text, low, high) {
@@ -67,31 +71,32 @@ function parseXviewY(text) {
     return parsePosition(text, XVIEW_Y_MIN, XVIEW_Y_MAX);
 }
 
-function parseEtaY(text) {
-    return parsePosition(text, ETA_Y_MIN, ETA_Y_MAX);
-}
-
 function displayLabel(display) {
     const d = display && typeof display === 'object' ? display : {};
     const items = [['媒体', d.media !== false], ['扩展区', displayPanelOn(d)]];
     return items.map(function (item) { return item[0] + (item[1] ? '开' : '关'); }).join(' · ');
 }
 
-function displayView(status, note) {
+function displayView(status, note, local) {
     const d = (status && status.display && typeof status.display === 'object') ? status.display : {};
     const media = d.media !== false;
     const panel = displayPanelOn(d);
     const xviewY = xviewYValue(d);
-    const etaY = etaYValue(d);
+    const adjusting = d.adjusting === true;
     const count = (media ? 1 : 0) + (panel ? 1 : 0);
     const row = function (on) { return on ? '开' : '关'; };
+    let viewNote = note ? String(note) : '关闭后对应区域恢复原厂显示；设置会保存到车机配置';
+    if (local) viewNote = String(local);
+    else if (adjusting) viewNote = '调整模式：左旋降低、右旋升高；再次按下或 10 秒后结束';
+    const xviewRight = adjusting ? '调整中 ' + xviewY : String(xviewY) + ' · 旋钮调整';
     return {
         status: '显示区域 ' + count + '/2 已开启',
-        note: note ? String(note) : '关闭后对应区域恢复原厂显示；设置会保存到车机配置',
+        note: viewNote,
+        adjusting: adjusting,
         media: { left: '中央媒体区', right: row(media), on: media },
         panel: { left: '扩展区', right: row(panel), on: panel },
-        xviewY: { left: 'xView 垂直位置', right: String(xviewY) + ' · 修改', y: xviewY },
-        etaY: { left: 'ETA 垂直位置', right: String(etaY) + ' · 修改', y: etaY },
+        xviewY: { left: 'xView 垂直位置', right: xviewRight, y: xviewY, adjusting: adjusting },
+        xviewInput: { left: 'xView 精确输入', right: String(xviewY) + ' · 输入', y: xviewY },
         label: displayLabel(d),
     };
 }
@@ -278,15 +283,12 @@ module.exports = {
     displayView: displayView,
     displayPanelOn: displayPanelOn,
     xviewYValue: xviewYValue,
-    etaYValue: etaYValue,
+    stepXviewY: stepXviewY,
     parseXviewY: parseXviewY,
-    parseEtaY: parseEtaY,
     XVIEW_Y_MIN: XVIEW_Y_MIN,
     XVIEW_Y_MAX: XVIEW_Y_MAX,
     XVIEW_Y_DEFAULT: XVIEW_Y_DEFAULT,
-    ETA_Y_MIN: ETA_Y_MIN,
-    ETA_Y_MAX: ETA_Y_MAX,
-    ETA_Y_DEFAULT: ETA_Y_DEFAULT,
+    XVIEW_STEP: XVIEW_STEP,
     displayLabel: displayLabel,
     transportState: transportState,
     networkLabel: networkLabel,

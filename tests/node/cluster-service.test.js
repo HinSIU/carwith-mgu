@@ -142,24 +142,23 @@ async function main() {
         ], { stdio: ['ignore', 'ignore', 'pipe'] });
         child.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
 
-        await waitFor(() => layers.size >= 6 && Array.from(layers.keys()).every((r) => frameCounts.get(r) >= 1), 8000, 'all six layers with initial frames');
+        await waitFor(() => layers.size >= 5 && Array.from(layers.keys()).every((r) => frameCounts.get(r) >= 1), 8000, 'all five layers with initial frames');
         assert.strictEqual(badFrame, null, String(badFrame));
 
         const byTarget = (target) => Array.from(layers.values()).filter((l) => l.target === target);
         const mapLayers = byTarget('map');
         const panelLayers = byTarget('panel');
         assert.strictEqual(mapLayers.length, 3, 'map target: base + eq + knob (no cover halo)');
-        assert.strictEqual(panelLayers.length, 3, 'panel target: top + bc + ETA');
+        assert.strictEqual(panelLayers.length, 2, 'panel target: top + bc (top ETA removed)');
         assert.ok(mapLayers.some((l) => l.class === 'content' && l.contend === 1 && l.w === 1088 && l.h === 480));
         assert.ok(mapLayers.some((l) => l.class === 'overlay' && l.x === 520 && l.y === 232 && l.w === 288 && l.h === 56));
         assert.ok(mapLayers.some((l) => l.class === 'overlay' && l.x === 312 && l.y === 418 && l.w === 502 && l.h === 44));
         assert.ok(!mapLayers.some((l) => l.x === 296 && l.y === 62), 'cover halo layer was removed');
-        const top = panelLayers.find((l) => l.x === 720 && l.y === 600);
+        const top = panelLayers.find((l) => l.x === 720 && l.y === 22);
         const bc = panelLayers.find((l) => l.x === 1268 && l.y === 186);
-        const eta = panelLayers.find((l) => l.x === 720 && l.y === 22);
-        assert.ok(top && top.w === 480 && top.h === 78, 'xView layer at bottom centre');
+        assert.ok(top && top.w === 480 && top.h === 78, 'xView layer pinned to the top (default y=22)');
         assert.ok(bc && bc.w === 392 && bc.h === 338, 'BC layer');
-        assert.ok(eta && eta.w === 480 && eta.h === 78, 'ETA layer at top centre');
+        assert.ok(!panelLayers.some((l) => l.y === 600 || l.y === 22 && l.z === 22), 'old bottom xView / ETA layer removed');
         for (const l of layers.values()) {
             assert.ok(l.iw === l.w && l.ih === l.h, 'image buffer matches layer rect');
             assert.ok((frameCounts.get(l.ref) || 0) >= 1, 'every layer gets pixels');
@@ -213,15 +212,15 @@ async function main() {
         await sleep(400);
         assert.strictEqual(frameCounts.get(top.ref), topFrameBefore + 2, 'same heading/altitude does not redraw the top layer');
 
-        // Unified panel switch hides/releases top xView, BC card and ETA together.
+        // Unified panel switch hides/releases top xView and BC card together.
         fs.writeFileSync(displayPath, JSON.stringify({ media: true, panel: false }));
-        await waitFor(() => visible.get(top.ref) === false && visible.get(bc.ref) === false && visible.get(eta.ref) === false,
-            3000, 'top, BC and ETA hidden by panel switch');
+        await waitFor(() => visible.get(top.ref) === false && visible.get(bc.ref) === false,
+            3000, 'top and BC hidden by panel switch');
         assert.ok(mapLayers.every((l) => visible.get(l.ref) === true), 'media stays visible when panel off');
         fs.writeFileSync(displayPath, JSON.stringify({ media: false, panel: false }));
         await waitFor(() => mapLayers.every((l) => visible.get(l.ref) === false),
             3000, 'media hidden by display switch while still active');
-        assert.ok(visible.get(top.ref) === false && visible.get(bc.ref) === false && visible.get(eta.ref) === false);
+        assert.ok(visible.get(top.ref) === false && visible.get(bc.ref) === false);
         const hiddenEqCount = frameCounts.get(eqLayer.ref) || 0;
         await sleep(400);
         assert.strictEqual(frameCounts.get(eqLayer.ref) || 0, hiddenEqCount,
@@ -229,56 +228,37 @@ async function main() {
         // Legacy top/bc display files still map to the unified panel switch.
         fs.writeFileSync(displayPath, JSON.stringify({ media: true, top: true, bc: false }));
         await waitFor(() => mapLayers.every((l) => visible.get(l.ref) === true) &&
-            visible.get(top.ref) === false && visible.get(bc.ref) === false && visible.get(eta.ref) === false,
+            visible.get(top.ref) === false && visible.get(bc.ref) === false,
         3000, 'legacy mixed top/bc keeps panel off');
+        // An old bottom-slot xviewY (520-642) falls back to the new default 22
+        // instead of being clamped to 120.
         fs.writeFileSync(displayPath, JSON.stringify({ media: true, panel: true, xviewY: 600 }));
         await waitFor(() => mapLayers.every((l) => visible.get(l.ref) === true) &&
-            visible.get(top.ref) === true && visible.get(bc.ref) === true && visible.get(eta.ref) === true,
-        3000, 'panel switch re-enables media/top/BC/ETA');
-        // App xView vertical fine-tune moves only the xView layer.
-        fs.writeFileSync(displayPath, JSON.stringify({ media: true, panel: true, xviewY: 560 }));
-        await waitFor(() => setOps.some((o) => o.ref === top.ref && o.y === 560), 3000, 'xView y moved to 560');
-        const moved = setOps.filter((o) => o.ref === top.ref && o.y === 560).pop();
-        assert.strictEqual(moved.y, 560);
-        assert.ok(!setOps.some((o) => o.ref === bc.ref && o.y === 560), 'BC layer stays fixed');
-        // ETA vertical fine-tune moves only the ETA layer.
-        fs.writeFileSync(displayPath, JSON.stringify({ media: true, panel: true, xviewY: 560, etaY: 60 }));
-        await waitFor(() => setOps.some((o) => o.ref === eta.ref && o.y === 60), 3000, 'ETA y moved to 60');
-        assert.ok(!setOps.some((o) => o.ref === bc.ref && o.y === 60), 'BC layer stays fixed on ETA move');
-        // Navigation inactive hides ETA and returns xView to the top slot.
-        fs.writeFileSync(navPath, JSON.stringify({ active: false, stale: false, timestamp: Date.now() }));
-        await waitFor(() => visible.get(eta.ref) === false, 3000, 'ETA hidden when navigation inactive');
-        await waitFor(() => setOps.some((o) => o.ref === top.ref && o.y === 22), 3000, 'xView returned to top when navigation inactive');
-        assert.ok(visible.get(top.ref) === true && visible.get(bc.ref) === true);
-        // Entering navigation again moves xView back to the bottom slot and
-        // shows the top ETA (with live speed-derived fallback).
-        const navNow = Date.now();
-        fs.writeFileSync(navPath, JSON.stringify({
-            active: true, stale: false, timestamp: navNow,
-            distanceToManeuverMeters: 482,
-            remainingDistanceMeters: null, remainingTimeSeconds: null, etaEpochSeconds: null,
-            roadName: '测试路',
-        }));
-        await waitFor(() => setOps.some((o) => o.ref === top.ref && o.y === 560), 3000, 'xView back at bottom in navigation');
-        await waitFor(() => visible.get(eta.ref) === true, 3000, 'ETA shown with speed fallback in navigation');
-        fs.writeFileSync(navPath, JSON.stringify({ active: false, stale: false, timestamp: Date.now() }));
-        await waitFor(() => visible.get(eta.ref) === false &&
-            setOps.some((o) => o.ref === top.ref && o.y === 22), 3000, 'xView back at top after navigation stops');
-        // Defensive freshness: an old nav.json timestamp is treated as inactive
-        // even if navd stopped updating and left stale=false in the file.
+            visible.get(top.ref) === true && visible.get(bc.ref) === true,
+        3000, 'panel switch re-enables media/top/BC');
+        assert.ok(!setOps.some((o) => o.ref === top.ref && o.y === 600), 'old xviewY=600 is not applied or clamped');
+        // App knob/fine-tune moves only the pinned xView layer within 8-120.
+        fs.writeFileSync(displayPath, JSON.stringify({ media: true, panel: true, xviewY: 60 }));
+        await waitFor(() => setOps.some((o) => o.ref === top.ref && o.y === 60), 3000, 'xView y moved to 60');
+        assert.ok(!setOps.some((o) => o.ref === bc.ref && o.y === 60), 'BC layer stays fixed');
+        // Active navigation no longer moves the pinned xView (top ETA removed).
+        const topMovesBeforeNav = setOps.filter((o) => o.ref === top.ref && o.y !== undefined).length;
         fs.writeFileSync(navPath, JSON.stringify({
             active: true, stale: false, timestamp: Date.now(),
-            distanceToManeuverMeters: 482,
+            remainingDistanceMeters: 12400, remainingTimeSeconds: 4800,
+            roadName: '测试路',
         }));
-        await waitFor(() => visible.get(eta.ref) === true &&
-            setOps.some((o) => o.ref === top.ref && o.y === 560), 3000, 'fresh nav active before stale check');
-        fs.writeFileSync(navPath, JSON.stringify({
-            active: true, stale: false, timestamp: Date.now() - 60000,
-            distanceToManeuverMeters: 482,
-        }));
-        await waitFor(() => visible.get(eta.ref) === false &&
-            setOps.some((o) => o.ref === top.ref && o.y === 22), 3000, 'stale timestamp treated as inactive');
+        await sleep(600);
+        assert.strictEqual(setOps.filter((o) => o.ref === top.ref && o.y !== undefined).length,
+            topMovesBeforeNav, 'active navigation does not move the top xView');
+        assert.ok(visible.get(top.ref) === true && visible.get(bc.ref) === true);
         fs.writeFileSync(navPath, JSON.stringify({ active: false, stale: false, timestamp: Date.now() }));
+        await sleep(300);
+        assert.strictEqual(setOps.filter((o) => o.ref === top.ref && o.y !== undefined).length,
+            topMovesBeforeNav, 'navigation state changes do not move the pinned xView');
+        // A newly written out-of-range value also falls back to 22.
+        fs.writeFileSync(displayPath, JSON.stringify({ media: true, panel: true, xviewY: 600 }));
+        await waitFor(() => setOps.some((o) => o.ref === top.ref && o.y === 22), 3000, 'xviewY=600 falls back to 22');
 
         // Media inactive: all three map layers hide and stop animating.
         await sleep(150);

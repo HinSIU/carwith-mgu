@@ -70,32 +70,42 @@ class ConfigAndStateTests(unittest.TestCase):
             validate_config({"direct": {"controlInterface": "eth0"}})
 
     def test_display_settings_accepted_by_config(self):
-        config = validate_config({"display": {"media": False, "panel": False, "xviewY": 560, "etaY": 60}})
-        self.assertEqual(config["display"], {"media": False, "panel": False, "xviewY": 560, "etaY": 60})
+        config = validate_config({"display": {"media": False, "panel": False, "xviewY": 60}})
+        self.assertEqual(config["display"], {"media": False, "panel": False, "xviewY": 60})
         self.assertEqual(validate_config({})["display"],
-                         {"media": True, "panel": True, "xviewY": 600, "etaY": 22})
+                         {"media": True, "panel": True, "xviewY": 22})
         # Legacy configs with separate top/bc switches are normalized to panel.
         legacy = validate_config({"display": {"media": False, "top": True, "bc": False}})
-        self.assertEqual(legacy["display"], {"media": False, "panel": False, "xviewY": 600, "etaY": 22})
+        self.assertEqual(legacy["display"], {"media": False, "panel": False, "xviewY": 22})
         legacy_on = validate_config({"display": {"media": True, "top": True, "bc": True}})
-        self.assertEqual(legacy_on["display"], {"media": True, "panel": True, "xviewY": 600, "etaY": 22})
+        self.assertEqual(legacy_on["display"], {"media": True, "panel": True, "xviewY": 22})
+        # v0.10.6 migration: the removed etaY key must not make the strict
+        # merge fail, and an old bottom-slot xviewY=600 falls back to 22
+        # instead of being clamped to 120.
+        migrated = validate_config({"display": {"etaY": 22, "xviewY": 600}})
+        self.assertEqual(migrated["display"], {"media": True, "panel": True, "xviewY": 22})
+        self.assertEqual(validate_config({"display": {"etaY": 60}})["display"],
+                         {"media": True, "panel": True, "xviewY": 22})
         for bad in (
             {"display": []},
             {"display": {"media": "yes"}},
             {"display": {"panel": 1}},
             {"display": {"panel": None}},
-            {"display": {"xviewY": 519}},
-            {"display": {"xviewY": 643}},
-            {"display": {"xviewY": True}},
-            {"display": {"xviewY": "600"}},
-            {"display": {"etaY": 7}},
-            {"display": {"etaY": 121}},
-            {"display": {"etaY": False}},
-            {"display": {"etaY": "22"}},
             {"display": {"unknown": True}},
         ):
             with self.assertRaises(ConfigError):
                 validate_config(bad)
+        # Out-of-range xview values are dropped by legacy normalization so a
+        # carwith-netd upgrade never fails to start; they use the default 22.
+        for fallback in (
+            {"display": {"xviewY": 7}},
+            {"display": {"xviewY": 121}},
+            {"display": {"xviewY": True}},
+            {"display": {"xviewY": "60"}},
+            {"display": {"xviewY": 600}},
+        ):
+            self.assertEqual(validate_config(fallback)["display"],
+                             {"media": True, "panel": True, "xviewY": 22})
 
     def test_config_save_and_load(self):
         with tempfile.TemporaryDirectory() as tmp:

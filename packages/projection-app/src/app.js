@@ -51,6 +51,7 @@ function isTrue(value) {
 
 const UI_SOCKET = process.env.CARWITH_UI_SOCKET || '/run/carwith-ui.sock';
 const POLL_MS = 1000;
+const DISPLAY_ADJUST_POLL_MS = 300;
 const HIDE_SETTLE_MS = 700;
 const PRESS_DEDUPE_MS = 400;
 const NOTE_MS = 6000;
@@ -94,7 +95,7 @@ const COMPONENT_NAMES = [
     'forgetStatus', 'forgetNote', 'forgetList', 'forgetEmpty',
     'debugStatus', 'debugSub', 'debugNote', 'debugToggle', 'debugPort', 'debugAddress', 'debugQr',
     'debugApiHeader', 'debugApiStatus', 'debugApiDebug', 'debugApiLogs', 'debugHint',
-    'displayStatus', 'displayNote', 'displayMedia', 'displayPanel', 'displayXviewY', 'displayEtaY', 'displayHint',
+    'displayStatus', 'displayNote', 'displayMedia', 'displayPanel', 'displayXviewY', 'displayXviewInput', 'displayHint',
 ];
 const QR_MAX_PX = 240;
 
@@ -174,10 +175,12 @@ class CarWithApplication extends OnlineApp {
         this._visibleStates = new Set();
         this._hideTimer = null;
         this._pollTimer = null;
+        this._pollRate = POLL_MS;
         this._pollBusy = false;
         this._status = null;
         this._connected = false;
         this._notes = { main: '', wifi: '', forget: '', debug: '', display: '' };
+        this._adjust = { active: false, doneAt: 0, doneY: null };
         this._noteTimers = {};
         this._lastAutoScan = 0;
         this._entryUuid = null;
@@ -376,8 +379,22 @@ class CarWithApplication extends OnlineApp {
             this._render();
         } else {
             this._visibleStates.delete(key);
+            if (key === 'display') this._stopXviewAdjust();
             this._scheduleHide();
         }
+    }
+
+    _stopXviewAdjust() {
+        const d = this._status && this._status.display;
+        if (!d || d.adjusting !== true) return;
+        d.adjusting = false;
+        uiRequest({ cmd: 'xview-adjust', on: false }, 2500).then((response) => {
+            if (response && response.status) {
+                this._status = response.status;
+                this._connected = true;
+            }
+            this._render();
+        }, () => {});
     }
 
     _scheduleHide() {
@@ -386,6 +403,7 @@ class CarWithApplication extends OnlineApp {
             this._hideTimer = null;
             if (this._visibleStates.size === 0) {
                 this._stopPolling();
+                this._stopXviewAdjust();
                 // Release any QR picture/resource when all app pages hide.
                 if (this._qr.key) this._showQr('');
                 if (this._initialized) this._setVisible(false);
@@ -395,7 +413,22 @@ class CarWithApplication extends OnlineApp {
 
     _startPolling() {
         if (this._pollTimer) return;
-        this._pollTimer = setInterval(() => this._pollOnce(), POLL_MS);
+        this._pollRate = this._pollInterval();
+        this._pollTimer = setInterval(() => this._pollOnce(), this._pollRate);
+    }
+
+    _pollInterval() {
+        const d = this._status && this._status.display;
+        return d && d.adjusting === true ? DISPLAY_ADJUST_POLL_MS : POLL_MS;
+    }
+
+    _syncPollRate() {
+        if (!this._pollTimer) return;
+        const rate = this._pollInterval();
+        if (rate === this._pollRate) return;
+        clearInterval(this._pollTimer);
+        this._pollRate = rate;
+        this._pollTimer = setInterval(() => this._pollOnce(), rate);
     }
 
     _stopPolling() {
@@ -417,6 +450,7 @@ class CarWithApplication extends OnlineApp {
             }
             this._pollBusy = false;
             this._render();
+            this._syncPollRate();
             this._maybeAutoScan();
         }, (error) => {
             this._pollBusy = false;
@@ -495,8 +529,11 @@ class CarWithApplication extends OnlineApp {
             this._command('display-set', { key: 'panel', on: !view.panel.on }, 'display',
                 view.panel.on ? '扩展区已关闭，原厂 BC 卡片将恢复' : '扩展区已开启');
         });
-        this._bind('displayXviewY', () => this._editXviewY());
-        this._bind('displayEtaY', () => this._editEtaY());
+        this._bind('displayXviewY', () => {
+            const view = model.displayView(this._status, '');
+            this._commandsXviewAdjust(!view.adjusting);
+        });
+        this._bind('displayXviewInput', () => this._editXviewY());
         this._bind('wifiPower', () => {
             const w = this._wifi();
             if (!w || !w.available) {
@@ -576,6 +613,10 @@ class CarWithApplication extends OnlineApp {
         const state = this._states[key];
         if (!state || !this._rhmi) return;
         this._notes[key] = '';
+        if (key === 'display') {
+            this._adjust.active = false;
+            this._adjust.doneAt = 0;
+        }
         this._render(key);
         this._loadStateValues(key).then(() => {
             this._render(key);
@@ -603,6 +644,29 @@ class CarWithApplication extends OnlineApp {
         }, (error) => {
             log(cmd + ' failed: ' + (error && error.message));
             this._setNote(page, '服务暂不可用，请稍后重试');
+            this._render();
+            return null;
+        });
+    }
+
+    _commandsXviewAdjust(on) {
+        return uiRequest({ cmd: 'xview-adjust', on: on }, 5000).then((response) => {
+            if (response && response.status) {
+                this._status = response.status;
+                this._connected = true;
+            }
+            if (response && response.ok) {
+                this._setNote('display', '');
+            } else {
+                this._setNote('display', (response && response.error) || '操作失败，请稍后重试');
+            }
+            this._render();
+            this._syncPollRate();
+            if (this._visibleStates.size) this._pollOnce();
+            return response;
+        }, (error) => {
+            log('xview-adjust failed: ' + (error && error.message));
+            this._setNote('display', '服务暂不可用，请稍后重试');
             this._render();
             return null;
         });
@@ -660,26 +724,11 @@ class CarWithApplication extends OnlineApp {
             if (text === null) return;
             const y = model.parseXviewY(text);
             if (y === null) {
-                this._setNote('display', '垂直位置范围应为 520-642');
-                this._render();
-                return;
-            }
-            this._command('xview-y', { y: y }, 'display', 'xView 垂直位置已设为 ' + y);
-        });
-    }
-
-    _editEtaY() {
-        this._setNote('display', '');
-        this._render();
-        this._spell('ETA 垂直位置', 'display').then((text) => {
-            if (text === null) return;
-            const y = model.parseEtaY(text);
-            if (y === null) {
                 this._setNote('display', '垂直位置范围应为 8-120');
                 this._render();
                 return;
             }
-            this._command('eta-y', { y: y }, 'display', 'ETA 垂直位置已设为 ' + y);
+            this._command('xview-y', { y: y }, 'display', 'xView 垂直位置已设为 ' + y);
         });
     }
 
@@ -950,14 +999,33 @@ class CarWithApplication extends OnlineApp {
         }
 
         if (include('display')) {
-            const display = model.displayView(this._status, this._notes.display);
+            const d = (this._status && this._status.display) || {};
+            const adjusting = d.adjusting === true;
+            let localNote = '';
+            if (adjusting) {
+                this._adjust.active = true;
+                this._adjust.doneAt = 0;
+                if (d.adjustLimit === 'min') localNote = '已到下限 8';
+                else if (d.adjustLimit === 'max') localNote = '已到上限 120';
+            } else {
+                if (this._adjust.active) {
+                    this._adjust.active = false;
+                    this._adjust.doneAt = Date.now();
+                    this._adjust.doneY = model.xviewYValue(d);
+                }
+                if (this._adjust.doneAt) {
+                    localNote = 'xView 垂直位置已设为 ' + this._adjust.doneY;
+                }
+            }
+            const display = model.displayView(this._status, this._notes.display,
+                this._notes.display ? '' : localNote);
             this._text('displayStatus', serviceDown && !this._status ? '显示设置不可用' : display.status);
             this._text('displayNote', noteText('display', display.note));
             this._pair('displayMedia', display.media.left, display.media.right);
             this._pair('displayPanel', display.panel.left, display.panel.right);
             this._pair('displayXviewY', display.xviewY.left, display.xviewY.right);
-            this._pair('displayEtaY', display.etaY.left, display.etaY.right);
-            this._text('displayHint', '扩展区（顶部 xView 与 BC 功能卡）共用同一 panel 区域；xView/ETA 垂直位置可分别输入 520-642 / 8-120 微调');
+            this._pair('displayXviewInput', display.xviewInput.left, display.xviewInput.right);
+            this._text('displayHint', '扩展区（顶部 xView 与 BC 功能卡）共用同一 panel 区域；xView 固定在仪表顶部，可调 8-120（默认 22），用旋钮调整或精确输入');
         }
     }
 }

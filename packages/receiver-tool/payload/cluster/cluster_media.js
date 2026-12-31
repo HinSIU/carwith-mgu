@@ -30,17 +30,11 @@ const DEFAULT_COVER = '/run/carwith/media-cover.bin';
 const DEFAULT_SOCKET = '/dev/shm/cluster-render/render.sock';
 const DEFAULT_VEHICLE = '/run/carwith/vehicle.json';
 const DEFAULT_NAV = '/run/carwith/nav.json';
-const XVIEW_DEFAULT_Y = 600;
-const XVIEW_MIN_Y = 520;
-const XVIEW_MAX_Y = 642;
-const ETA_DEFAULT_Y = 22;
-const ETA_MIN_Y = 8;
-const ETA_MAX_Y = 120;
-// Non-navigation xView returns to the top slot (same 480x78 box as ETA).
-const XVIEW_TOP_Y = 22;
-// Defensive stale cutoff when nav.json itself stops updating (e.g. navd crash):
-// CarWith nav updates arrive ~1 Hz, so a timestamp older than this is stale.
-const NAV_FRESH_MS = 7000;
+// xView is pinned to the top of the cluster (the old bottom-slot navigation
+// layout was removed in v0.10.6). The vertical position is adjustable 8-120.
+const XVIEW_DEFAULT_Y = 22;
+const XVIEW_MIN_Y = 8;
+const XVIEW_MAX_Y = 120;
 
 function log(message) {
     process.stderr.write('carwith-cluster: ' + String(message) + '\n');
@@ -66,6 +60,8 @@ function parseArgs(argv) {
         else if (a === '--socket' && i + 1 < argv.length) out.socket = argv[++i];
         else if (a === '--target' && i + 1 < argv.length) out.target = argv[++i];
         else if (a === '--vehicle' && i + 1 < argv.length) out.vehicle = argv[++i];
+        // --nav is deprecated (kept only so old installed units still start);
+        // nav.json/navd are now used by the navigation feature, not the top ETA.
         else if (a === '--nav' && i + 1 < argv.length) out.nav = argv[++i];
         else if (a === '--display-settings' && i + 1 < argv.length) out.displaySettings = argv[++i];
         else if (a === '--python' && i + 1 < argv.length) out.python = argv[++i];
@@ -1066,6 +1062,8 @@ function drawTopSeparator(cv, x, y0, y1) {
     }
 }
 
+let fontForTop = null;
+
 function renderTopCard(now, font, altitudeM, headingDeg) {
     // Option B: refined single-line xView — thin-line icons, 28px values,
     // fading hairline divider and Comfort-amber needle accents.
@@ -1128,121 +1126,7 @@ function renderTopCard(now, font, altitudeM, headingDeg) {
     return cv.data;
 }
 
-/* ---------- top navigation ETA (same visual family as bottom xView) ---------- */
 
-function drawEtaFlag(cv, cx, cy, size, color) {
-    const s = size / 30;
-    const pt = function (x, y) { return [cx + x * s, cy + y * s]; };
-    const line = function (x1, y1, x2, y2, width, c) {
-        const a = pt(x1, y1), b = pt(x2, y2);
-        cv.drawLine(a[0], a[1], b[0], b[1], Math.max(1.2, width * s), c);
-    };
-    line(-6, 13, -6, -12, 1.8, color);
-    const flag = [[-6, -10], [9, -10], [5, -5], [9, 0], [-6, 0]];
-    for (let i = 0; i < flag.length - 1; i++) {
-        line(flag[i][0], flag[i][1], flag[i + 1][0], flag[i + 1][1], 1.8, color);
-    }
-    const top = pt(-6, -12);
-    cv.fillCircle(top[0], top[1], Math.max(1.4, 1.7 * s), [255, 154, 74, 255]);
-}
-
-function drawEtaClock(cv, cx, cy, color) {
-    cv.strokeCircle(cx, cy, 9.8, 1.6, [color[0], color[1], color[2], 220]);
-    cv.drawLine(cx, cy - 5.4, cx, cy, 1.6, [color[0], color[1], color[2], 230]);
-    cv.drawLine(cx, cy, cx + 4.2, cy + 2.4, 1.6, [color[0], color[1], color[2], 230]);
-    cv.fillCircle(cx, cy, 1.7, [242, 246, 251, 255]);
-}
-
-function formatEtaData(nav, nowMs, speedKmh) {
-    if (!nav || typeof nav !== 'object' || nav.active !== true || nav.stale === true) return null;
-    // CarWith 0x10030 only supplies the current segment's remainDistance and
-    // totalDistance, not the whole-route remaining distance/time.  Prefer the
-    // full-route fields when present, then fall back to the next-turn distance
-    // and estimate arrival/minutes from the live vehicle speed.
-    let dist = finiteOrNull(nav.remainingDistanceMeters);
-    let estimated = false;
-    if (dist === null || dist < 0) {
-        dist = finiteOrNull(nav.distanceToManeuverMeters);
-        estimated = true;
-    }
-    if (dist === null || dist < 0) return null;
-    let remSec = finiteOrNull(nav.remainingTimeSeconds);
-    const etaSec = finiteOrNull(nav.etaEpochSeconds);
-    let etaMs = null;
-    if (etaSec !== null && etaSec > 0) etaMs = etaSec * 1000;
-    else if (remSec !== null && remSec >= 0) {
-        const base = finiteOrNull(nav.timestamp) && nav.timestamp > 0 ? nav.timestamp : nowMs;
-        etaMs = base + remSec * 1000;
-    } else {
-        const liveSpeed = finiteOrNull(speedKmh);
-        const kph = liveSpeed !== null && liveSpeed > 0 ? clamp(liveSpeed, 8, 160) : 30;
-        remSec = Math.max(1, dist / (kph / 3.6));
-        etaMs = nowMs + remSec * 1000;
-        estimated = true;
-    }
-    if (etaMs === null) return null;
-    const remainingSec = (remSec !== null && remSec >= 0) ? remSec : Math.max(0, (etaMs - nowMs) / 1000);
-    const minutes = Math.max(0, Math.round(remainingSec / 60));
-    const dt = new Date(etaMs);
-    const etaText = (dt.getHours() < 10 ? '0' : '') + dt.getHours() + ':' +
-        (dt.getMinutes() < 10 ? '0' : '') + dt.getMinutes();
-    let distanceText, unit;
-    if (dist >= 1000) {
-        distanceText = (dist / 1000).toFixed(1);
-        unit = 'km';
-    } else {
-        distanceText = String(Math.round(dist));
-        unit = 'm';
-    }
-    return {
-        distanceText: distanceText,
-        unit: unit,
-        etaText: etaText,
-        remainingText: minutes + ' min',
-        estimated: estimated,
-        visualKey: [distanceText, unit, etaText, minutes].join('|'),
-    };
-}
-
-function renderEtaCard(data, font) {
-    const cv = new Canvas(480, 78);
-    const f = font || fontForTop;
-    const white = [242, 246, 251, 255];
-    const silver = [203, 216, 230, 255];
-    const muted = [142, 166, 191, 255];
-    const iconSize = 30;
-    const clockD = 22;
-    const valueSize = 26;
-    const unitSize = 16;
-    const gapIcon = 8;
-    const gapGroup = 18;
-    const gapClock = 8;
-    const gapRem = 16;
-    const gapUnit = 5;
-    const wDistNum = textWidth(f, data.distanceText, valueSize);
-    const wDistUnit = textWidth(f, data.unit, unitSize);
-    const wEta = textWidth(f, data.etaText, valueSize);
-    const wRem = textWidth(f, data.remainingText, unitSize);
-    const total = iconSize + gapIcon + wDistNum + gapUnit + wDistUnit + gapGroup +
-        clockD + gapClock + wEta + gapRem + wRem;
-    let x = (480 - total) / 2;
-    const cy = 39;
-    const baseline = 50;
-
-    drawEtaFlag(cv, x + iconSize / 2, cy, iconSize, silver);
-    x += iconSize + gapIcon;
-    drawPlainText(cv, f, data.distanceText, x, baseline, Math.ceil(wDistNum) + 4, valueSize, white, 'left', true);
-    x += wDistNum + gapUnit;
-    drawPlainText(cv, f, data.unit, x, baseline, Math.ceil(wDistUnit) + 4, unitSize, muted, 'left', false);
-    x += wDistUnit + gapGroup;
-    drawEtaClock(cv, x + clockD / 2, cy, silver);
-    x += clockD + gapClock;
-    drawPlainText(cv, f, data.etaText, x, baseline, Math.ceil(wEta) + 4, valueSize, white, 'left', true);
-    x += wEta + gapRem;
-    drawPlainText(cv, f, data.remainingText, x, baseline, Math.ceil(wRem) + 4, unitSize, muted, 'left', false);
-    return cv.data;
-}
-let fontForTop = null;
 
 /* ---------- drawing helpers for widgets ---------- */
 
@@ -1593,15 +1477,12 @@ function readDisplaySettings(file) {
     else panel = true;
     let xviewY = XVIEW_DEFAULT_Y;
     if (typeof d.xviewY === 'number' && isFinite(d.xviewY)) {
-        xviewY = Math.round(d.xviewY);
+        const rounded = Math.round(d.xviewY);
+        // Out-of-range values (including old 520-642 bottom-slot configs) fall
+        // back to the default instead of clamping to the nearest limit.
+        if (rounded >= XVIEW_MIN_Y && rounded <= XVIEW_MAX_Y) xviewY = rounded;
     }
-    xviewY = Math.max(XVIEW_MIN_Y, Math.min(XVIEW_MAX_Y, xviewY));
-    let etaY = ETA_DEFAULT_Y;
-    if (typeof d.etaY === 'number' && isFinite(d.etaY)) {
-        etaY = Math.round(d.etaY);
-    }
-    etaY = Math.max(ETA_MIN_Y, Math.min(ETA_MAX_Y, etaY));
-    return { media: d.media !== false, panel: panel, xviewY: xviewY, etaY: etaY };
+    return { media: d.media !== false, panel: panel, xviewY: xviewY };
 }
 
 const PAUSE_HOLD_MS = 2200;
@@ -1662,13 +1543,12 @@ function main() {
         topVehicleKey: '', topAltitudeM: null, topHeadingDeg: null,
         topDrawnAltitude: undefined, topDrawnHeading: undefined,
         vehicle: null, vehicleKey: '', bcPage: 1, bcClicks: 0, bcInit: false, bcVisualKey: '',
-        etaKey: '', etaNav: null, etaVisualKey: '', etaVisible: false,
-        navActive: false, topVisible: false, topLayerY: null, etaLayerY: null,
+        topVisible: false, topLayerY: null,
         display: readDisplaySettings(args.displaySettings), displayApplied: '',
     };
     state.displayApplied = [state.display.media, state.display.panel,
-        state.display.xviewY, state.display.etaY].join('|');
-    let layer = { base: 0, eq: 0, knob: 0, top: 0, bc: 0, eta: 0 };
+        state.display.xviewY].join('|');
+    let layer = { base: 0, eq: 0, knob: 0, top: 0, bc: 0 };
     let crReady = false;
     const cr = new ClusterRender('carwith_media', args.socket);
 
@@ -1687,7 +1567,6 @@ function main() {
         if (!args.noPanel) {
             layer.top = cr.image({ target: 'panel', klass: 'overlay', z: 20, x: 720, y: state.display.xviewY, w: 480, h: 78, iw: 480, ih: 78, visible: false, contend: false });
             layer.bc = cr.image({ target: 'panel', klass: 'overlay', z: 21, x: 1268, y: 186, w: 392, h: 338, iw: 392, ih: 338, visible: false, contend: false });
-            layer.eta = cr.image({ target: 'panel', klass: 'overlay', z: 22, x: 720, y: state.display.etaY, w: 480, h: 78, iw: 480, ih: 78, visible: false, contend: false });
         }
     }
 
@@ -1734,31 +1613,35 @@ function main() {
 
     function applyDisplay(force) {
         const next = readDisplaySettings(args.displaySettings);
-        const key = [next.media, next.panel, next.xviewY, next.etaY].join('|');
+        const key = [next.media, next.panel, next.xviewY].join('|');
         if (!force && key === state.displayApplied) return;
         const prev = state.displayApplied;
         state.display = next;
         state.displayApplied = key;
         if (prev && prev !== key) {
             log('display toggles media=' + next.media + ' panel=' + next.panel +
-                ' xviewY=' + next.xviewY + ' etaY=' + next.etaY);
+                ' xviewY=' + next.xviewY);
         }
         if (!crReady) return;
         if (!next.media) hideMediaLayers();
         else if (state.mediaVisible && state.media) showMedia();
         if (layer.top) {
-            if (next.panel) showTop();
-            else {
+            if (next.panel) {
+                if (state.topLayerY !== next.xviewY) {
+                    cr.set(layer.top, { y: next.xviewY });
+                    state.topLayerY = next.xviewY;
+                }
+                showTop();
+            } else {
                 setVisible(layer.top, false);
                 state.topVisible = false;
+                state.topLayerY = null;
             }
         }
         if (layer.bc) {
             if (next.panel) showBc();
             else setVisible(layer.bc, false);
         }
-        // Navigation state drives the xView/ETA positions and visibility.
-        refreshEta(true);
     }
 
     cr.on('ready', function () {
@@ -1848,61 +1731,6 @@ function main() {
         }
     }
 
-    function refreshEta(force) {
-        if (!crReady) return;
-        if (!state.display.panel) {
-            if (layer.top && state.topVisible) { setVisible(layer.top, false); state.topVisible = false; }
-            if (layer.eta && state.etaVisible) {
-                setVisible(layer.eta, false);
-                state.etaVisible = false;
-            }
-            state.etaVisualKey = '';
-            return;
-        }
-        const nkey = fileKey(args.nav);
-        if (force || nkey !== state.etaKey) {
-            state.etaKey = nkey;
-            state.etaNav = nkey ? readJson(args.nav) : null;
-        }
-        const navTs = finiteOrNull(state.etaNav && state.etaNav.timestamp);
-        const navFresh = navTs === null || navTs <= 0 || (Date.now() - navTs) <= NAV_FRESH_MS;
-        const active = !!(state.etaNav && state.etaNav.active === true && state.etaNav.stale !== true && navFresh);
-        if (active !== state.navActive) {
-            state.navActive = active;
-            log('layout nav=' + (active ? 'active' : 'inactive') +
-                ' xviewY=' + (active ? state.display.xviewY : XVIEW_TOP_Y));
-        }
-        if (layer.top) {
-            // Non-navigation: xView sits at the top and ETA is hidden.
-            // Navigation: xView returns to its bottom slot and ETA takes the top.
-            const targetY = active ? state.display.xviewY : XVIEW_TOP_Y;
-            if (state.topLayerY !== targetY) {
-                cr.set(layer.top, { y: targetY });
-                state.topLayerY = targetY;
-            }
-            if (!state.topVisible) { setVisible(layer.top, true); state.topVisible = true; }
-        }
-        if (!layer.eta) return;
-        if (state.etaLayerY !== state.display.etaY) {
-            cr.set(layer.eta, { y: state.display.etaY });
-            state.etaLayerY = state.display.etaY;
-        }
-        const speed = finiteOrNull(state.vehicle && state.vehicle.speedKmh);
-        const data = active ? formatEtaData(state.etaNav, Date.now(), speed) : null;
-        if (!data) {
-            if (state.etaVisible) {
-                setVisible(layer.eta, false);
-                state.etaVisible = false;
-            }
-            state.etaVisualKey = '';
-            return;
-        }
-        if (!force && data.visualKey === state.etaVisualKey && state.etaVisible) return;
-        state.etaVisualKey = data.visualKey;
-        sendLayer(layer.eta, renderEtaCard(data, font));
-        if (!state.etaVisible) { setVisible(layer.eta, true); state.etaVisible = true; }
-    }
-
     function refreshTop(force) {
         const vkey = fileKey(args.vehicle);
         if (force || vkey !== state.topVehicleKey) {
@@ -1964,10 +1792,17 @@ function main() {
 
     const poll = setInterval(function () {
         try { applyDisplay(false); } catch (e) { log('display refresh: ' + (e && e.message || e)); }
+        // Keep the pinned xView in sync even if a display.json rewrite was not
+        // seen by applyDisplay (e.g. knob adjustment writes the same key).
+        try {
+            if (crReady && layer.top && state.display.panel && state.topLayerY !== state.display.xviewY) {
+                cr.set(layer.top, { y: state.display.xviewY });
+                state.topLayerY = state.display.xviewY;
+            }
+        } catch (e) { log('xview position refresh: ' + (e && e.message || e)); }
         try { refreshMedia(false); } catch (e) { log('media refresh: ' + (e && e.message || e)); }
         try { refreshTop(false); } catch (e) { log('top refresh: ' + (e && e.message || e)); }
         try { refreshBC(false); } catch (e) { log('bc refresh: ' + (e && e.message || e)); }
-        try { refreshEta(false); } catch (e) { log('eta refresh: ' + (e && e.message || e)); }
     }, 120);
 
     const anim = setInterval(function () {
@@ -2012,8 +1847,6 @@ module.exports = {
     renderEq: renderEq,
     renderKnob: renderKnob,
     renderTopCard: renderTopCard,
-    renderEtaCard: renderEtaCard,
-    formatEtaData: formatEtaData,
     compassLabel: compassLabel,
     altitudeLabel: altitudeLabel,
     wrapLyricLines: wrapLyricLines,

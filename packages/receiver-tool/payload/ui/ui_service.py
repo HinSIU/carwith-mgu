@@ -11,6 +11,7 @@ HTTP debug API bound only to the head unit's current phone-hotspot address.
 """
 
 import argparse
+from datetime import datetime, timezone
 import errno
 import http.server
 import io
@@ -30,8 +31,23 @@ import threading
 import time
 import urllib.parse
 
+_PAYLOAD_DIR = str(Path(__file__).resolve().parents[1])
+if _PAYLOAD_DIR not in sys.path:
+    sys.path.insert(0, _PAYLOAD_DIR)
+try:
+    from diag.collect_diag import (  # noqa: E402
+        DEFAULT_COMMANDS as DIAG_COMMANDS,
+        expand_journal_since,
+        journal_since_for_file,
+    )
+except Exception:  # pragma: no cover - isolated script fallback
+    DIAG_COMMANDS = ()
+    expand_journal_since = lambda args, since: list(args)  # noqa: E731
+    journal_since_for_file = lambda transport_path: "-800s"  # noqa: E731
+
 DEFAULT_RUNTIME_DIR = "/run/carwith"
 DEFAULT_CONFIG_DIR = "/var/opt/carwith"
+DEFAULT_OWNER_RUNTIME_DIR = "/run/owner-carlife-wireless"
 DEFAULT_UPLINK_CTL = "/run/mgu-uplink/ctl.sock"
 DEFAULT_UPLINK_STATUS = "/run/mgu-uplink/status.json"
 DEFAULT_UPLINK_LEASE = "/run/mgu-uplink/lease.json"
@@ -253,19 +269,16 @@ class DisplaySettings:
     """Persisted display switches (media area / shared panel target / xView Y).
 
     The top xView and BC card share one cluster-render panel target, so they
-    are a single on/off switch. xviewY is the vertical world coordinate of the
-    xView layer (default bottom-centre 600, adjustable 520-642). The settings
-    live in /var/opt/carwith/config.json under "display" and are mirrored to
-    /run/carwith/display.json for carwith-cluster to poll.
+    are a single on/off switch. xView is pinned to the top of the cluster; its
+    y coordinate (default 22, adjustable 8-120) is stored in /var/opt/carwith/
+    config.json under "display" and mirrored to /run/carwith/display.json for
+    carwith-cluster to poll.
     """
 
     KEYS = ("media", "panel")
-    XVIEW_Y_MIN = 520
-    XVIEW_Y_MAX = 642
-    XVIEW_Y_DEFAULT = 600
-    ETA_Y_MIN = 8
-    ETA_Y_MAX = 120
-    ETA_Y_DEFAULT = 22
+    XVIEW_Y_MIN = 8
+    XVIEW_Y_MAX = 120
+    XVIEW_Y_DEFAULT = 22
 
     def __init__(self, runtime_dir, config_dir):
         self.runtime_path = Path(runtime_dir) / "display.json"
@@ -274,7 +287,6 @@ class DisplaySettings:
             "media": True,
             "panel": True,
             "xviewY": self.XVIEW_Y_DEFAULT,
-            "etaY": self.ETA_Y_DEFAULT,
         }
         self.load()
         if self.runtime_path.parent.exists():
@@ -300,8 +312,6 @@ class DisplaySettings:
             "panel": panel,
             "xviewY": self._position_value(raw.get("xviewY"), self.XVIEW_Y_MIN,
                                              self.XVIEW_Y_MAX, self.XVIEW_Y_DEFAULT),
-            "etaY": self._position_value(raw.get("etaY"), self.ETA_Y_MIN,
-                                         self.ETA_Y_MAX, self.ETA_Y_DEFAULT),
         }
 
     def snapshot(self):
@@ -350,15 +360,188 @@ class DisplaySettings:
             return {"ok": False, "error": "显示设置保存失败，请稍后重试"}
         return {"ok": True, "display": self.snapshot()}
 
-    def set_eta_y(self, value):
-        if isinstance(value, bool) or not isinstance(value, int):
-            return {"ok": False, "error": "垂直位置应为整数"}
-        if not (self.ETA_Y_MIN <= value <= self.ETA_Y_MAX):
-            return {"ok": False, "error": "垂直位置范围应为 %d-%d" % (self.ETA_Y_MIN, self.ETA_Y_MAX)}
-        self.state["etaY"] = value
-        if not self._save():
-            return {"ok": False, "error": "显示设置保存失败，请稍后重试"}
-        return {"ok": True, "display": self.snapshot()}
+
+class XviewKnobAdjuster:
+    """Consume iDrive rotary/push events from /run/carwith/knob.json.
+
+    The OAP app toggles an "adjusting" mode via the xview-adjust command. While
+    active, this daemon thread polls knob.json every 100 ms, applies rotations
+    (±8 px within 8-120), flushes the position at ~10 Hz, and exits on a push
+    (after a short guard), on 10 s without events, or on an explicit off.
+    """
+
+    STEP = 8
+    SESSION_MS = 10000
+    GUARD_MS = 600
+    POLL_SECONDS = 0.1
+    SAVE_MS = 100
+
+    def __init__(self, display, runtime_dir, clock=time.time, log_fn=log):
+        self.display = display
+        self.knob_path = Path(runtime_dir) / "knob.json"
+        self.clock = clock
+        self.log = log_fn
+        self.active = False
+        self.deadline = 0.0
+        self.guard_until = 0.0
+        self.last_seq = None
+        self.last_save = 0.0
+        self.pending_y = None
+        self.limit = ""
+        self._lock = threading.RLock()
+        self._thread = None
+        self._stop = threading.Event()
+
+    def _now_ms(self):
+        return int(self.clock() * 1000)
+
+    def adjusting(self):
+        return bool(self.active)
+
+    def snapshot(self):
+        return {"adjusting": self.adjusting(), "adjustLimit": self.limit}
+
+    def set(self, on):
+        if on:
+            with self._lock:
+                self.active = True
+                now = self._now_ms()
+                self.deadline = now + self.SESSION_MS
+                self.guard_until = now + self.GUARD_MS
+                self.last_seq = self._read_seq()
+                self.last_save = 0
+                self.pending_y = None
+                self.limit = ""
+            self._ensure_thread()
+            self.log("xView adjust mode on (knob rotation/push)")
+            return {"ok": True, "display": self._status()}
+        return self._end("requested")
+
+    def _status(self):
+        value = self.display.snapshot()
+        value.update(self.snapshot())
+        return value
+
+    def _read_seq(self):
+        knob = read_json(self.knob_path)
+        if not isinstance(knob, dict):
+            return None
+        try:
+            return int(knob.get("seq"))
+        except (TypeError, ValueError):
+            return None
+
+    def _ensure_thread(self):
+        if self._thread and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, name="carwith-xview-knob", daemon=True)
+        self._thread.start()
+
+    def _run(self):
+        while not self._stop.wait(self.POLL_SECONDS):
+            try:
+                self.tick()
+            except Exception as exc:  # keep the daemon alive
+                self.log("xView adjust failed: " + str(exc))
+
+    def close(self):
+        self._stop.set()
+
+    def tick(self):
+        with self._lock:
+            if not self.active:
+                return
+            now = self._now_ms()
+            knob = read_json(self.knob_path)
+            if not isinstance(knob, dict):
+                if now >= self.deadline:
+                    self._end("timeout")
+                return
+            events = knob.get("events") if isinstance(knob.get("events"), list) else []
+            seq = knob.get("seq")
+            try:
+                seq = int(seq)
+            except (TypeError, ValueError):
+                seq = None
+            if self.last_seq is None:
+                self.last_seq = seq
+                events = []
+            elif seq is not None and self.last_seq is not None and seq < self.last_seq:
+                # vehicle_bridge restarted and reset its event counter.
+                self.last_seq = seq - 1
+            for event in events:
+                if not isinstance(event, dict):
+                    continue
+                try:
+                    event_seq = int(event.get("seq"))
+                except (TypeError, ValueError):
+                    continue
+                if event_seq <= (self.last_seq if self.last_seq is not None else -1):
+                    continue
+                self.last_seq = event_seq
+                if event.get("op") == "press":
+                    try:
+                        at = int(event.get("at"))
+                    except (TypeError, ValueError):
+                        at = now
+                    if at > self.guard_until:
+                        self._end("press")
+                        return
+                elif event.get("op") == "rotate":
+                    direction = str(event.get("dir") or "")
+                    if direction == "right":
+                        step = self.STEP
+                    elif direction == "left":
+                        step = -self.STEP
+                    else:
+                        delta = int_or(event.get("delta"), 0) or 0
+                        step = self.STEP if delta > 0 else (-self.STEP if delta < 0 else 0)
+                    if step == 0:
+                        continue
+                    value = self.pending_y if self.pending_y is not None else \
+                        self.display.snapshot().get("xviewY", self.display.XVIEW_Y_DEFAULT)
+                    target = value + step
+                    self.limit = ""
+                    if target < self.display.XVIEW_Y_MIN:
+                        target = self.display.XVIEW_Y_MIN
+                        self.limit = "min"
+                    elif target > self.display.XVIEW_Y_MAX:
+                        target = self.display.XVIEW_Y_MAX
+                        self.limit = "max"
+                    self.pending_y = target
+                    self.deadline = now + self.SESSION_MS
+                    self._flush(now, force=False)
+            if self.pending_y is not None:
+                self._flush(now, force=False)
+            if now >= self.deadline:
+                self._end("timeout")
+
+    def _flush(self, now, force):
+        if self.pending_y is None:
+            return
+        if not force and self.last_save and now - self.last_save < self.SAVE_MS:
+            return
+        value = self.pending_y
+        self.pending_y = None
+        self.last_save = now
+        result = self.display.set_xview_y(value)
+        if not result.get("ok"):
+            self.log("xView position save failed: " + str(result.get("error") or ""))
+
+    def _end(self, reason):
+        with self._lock:
+            if not self.active:
+                return {"ok": True, "display": self._status()}
+            # Force a final write so the last rotation is never lost.
+            if self.pending_y is not None:
+                value = self.pending_y
+                self.pending_y = None
+                self.display.set_xview_y(value)
+            self.active = False
+            self.limit = ""
+        self.log("xView adjust mode off (" + reason + ")")
+        return {"ok": True, "display": self._status()}
 
 
 class HotspotRecovery:
@@ -495,15 +678,56 @@ def carwith_app_log_files():
     return files[:2]
 
 
-def carwith_app_logs(lines=100):
+_LOG_TIMESTAMP_RE = re.compile(r"\[(\d{4}-\d{2}-\d{2}T[^\]]+?)\]")
+
+
+def log_line_epoch(line):
+    """Parse the leading ISO timestamp written by the OAP projection app."""
+    match = _LOG_TIMESTAMP_RE.search(line or "")
+    if not match:
+        return None
+    raw = match.group(1).strip()
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        value = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.timestamp()
+
+
+def app_log_cutoff(runtime_dir=DEFAULT_RUNTIME_DIR):
+    transport = read_json(Path(runtime_dir) / "transport.json")
+    if isinstance(transport, dict):
+        started = transport.get("startedAt")
+        if isinstance(started, (int, float)) and not isinstance(started, bool) and started > 0:
+            return started / 1000.0 - 120.0
+    # No active session metadata: drop clearly stale logs from older days.
+    return time.time() - 24 * 3600.0
+
+
+def filter_app_log_lines(lines, cutoff):
+    kept = []
+    for line in lines:
+        epoch = log_line_epoch(line)
+        if epoch is None or epoch >= cutoff:
+            kept.append(line)
+    return kept
+
+
+def carwith_app_logs(lines=100, since_epoch=None):
     out = []
     limit = max(1, int(lines))
+    cutoff = time.time() - 24 * 3600.0 if since_epoch is None else since_epoch
     for path in carwith_app_log_files():
         try:
             content = path.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
             continue
         label = path.parent.parent.name
+        content = filter_app_log_lines(content, cutoff)
         for line in content[-limit:]:
             out.append("[" + label + "] " + line)
     return out
@@ -528,6 +752,56 @@ def _run_bounded(args, timeout=2.0, limit=65536):
         return None
     text = (result.stdout or "").strip()
     return text[:limit] if text else None
+
+
+def _run_bundle_command(args, timeout=4.0, limit=131072):
+    try:
+        result = subprocess.run(
+            args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            timeout=timeout, text=True, encoding="utf-8", errors="replace")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    text = result.stdout or ""
+    if len(text) > limit:
+        text = text[:limit] + "\n[truncated]\n"
+    body = "$ {}\n[exit {}]\n{}\n".format(" ".join(args), result.returncode, text)
+    return body
+
+
+def _diag_command(name):
+    for item_name, args in DIAG_COMMANDS:
+        if item_name == name:
+            return list(args)
+    return None
+
+
+SENSITIVE_CONFIG_KEYS = {
+    "psk", "password", "passwd", "token", "secret", "wifi", "apikey",
+    "api_key", "authorization", "credential", "credentials",
+}
+
+
+def sanitize_bundle_config(value):
+    if isinstance(value, dict):
+        return {
+            key: sanitize_bundle_config(item)
+            for key, item in value.items()
+            if str(key).lower() not in SENSITIVE_CONFIG_KEYS
+        }
+    if isinstance(value, list):
+        return [sanitize_bundle_config(item) for item in value]
+    return value
+
+
+def read_tail_bytes(path, limit):
+    try:
+        with Path(path).open("rb") as stream:
+            stream.seek(0, os.SEEK_END)
+            size = stream.tell()
+            stream.seek(max(0, size - limit))
+            return stream.read(limit)
+    except OSError:
+        return None
 
 
 def boot_diagnostics():
@@ -567,20 +841,31 @@ def boot_diagnostics():
     return info
 
 
-def default_logs_provider(lines):
-    command = ["journalctl"]
+def default_logs_provider(lines, runtime_dir=DEFAULT_RUNTIME_DIR):
+    base = ["journalctl"]
     for service in LOG_SERVICES:
-        command.extend(["-u", service])
-    command.extend(["-n", str(lines), "--no-pager", "-o", "short-iso"])
-    app_logs = carwith_app_logs(min(120, max(20, int(lines))))
-    try:
-        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                timeout=5, text=True, encoding="utf-8", errors="replace")
-    except (OSError, subprocess.SubprocessError):
+        base.extend(["-u", service])
+    tail = ["-n", str(lines), "--no-pager", "-o", "short-iso"]
+    since = journal_since_for_file(Path(runtime_dir) / "transport.json")
+    app_logs = carwith_app_logs(min(120, max(20, int(lines))),
+                                since_epoch=app_log_cutoff(runtime_dir))
+
+    def run_journal(command):
+        try:
+            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    timeout=5, text=True, encoding="utf-8", errors="replace")
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if result.returncode != 0:
+            return None
+        rows = [line for line in result.stdout.splitlines() if line]
+        return rows or None
+
+    rows = run_journal(base + ["--since", since] + tail)
+    if rows is None:
+        rows = run_journal(base + tail)
+    if not rows:
         return app_logs or None
-    if result.returncode != 0:
-        return app_logs or None
-    rows = [line for line in result.stdout.splitlines() if line]
     return rows + app_logs
 
 
@@ -726,12 +1011,15 @@ class NftFirewall:
 class DebugApi:
     """Opt-in read-only HTTP API on the phone-hotspot address only."""
 
-    def __init__(self, runtime_dir, config_dir, uplink, status_provider, log_provider=None, firewall=None):
+    def __init__(self, runtime_dir, config_dir, uplink, status_provider, log_provider=None, firewall=None,
+                 command_runner=None, owner_runtime_dir=None):
         self.runtime_dir = Path(runtime_dir)
         self.config_dir = Path(config_dir)
         self.uplink = uplink
         self.status_provider = status_provider
-        self.log_provider = log_provider or default_logs_provider
+        self.log_provider = log_provider or (lambda lines: default_logs_provider(lines, self.runtime_dir))
+        self.command_runner = command_runner or _run_bundle_command
+        self.owner_runtime_dir = Path(owner_runtime_dir or DEFAULT_OWNER_RUNTIME_DIR)
         self.page_path = Path(__file__).with_name("debug_page.html")
         self.firewall = firewall if firewall is not None else NftFirewall()
         self.firewall_state = ""
@@ -871,7 +1159,7 @@ class DebugApi:
                 "包含当前状态、transport/nav/media/vehicle/protocol 快照、媒体封面与导航图标（如有）、\n"
                 "应用日志、最近日志，以及 system.json（开机时长、内核/内存摘要、上电与上次启动的 systemd/内核告警，用于分析重启）。\n"
                 "protocol.json 记录当前会话收到的各控制服务计数、最近一次 JSON 安全 protobuf 字段摘要与短 hex 预览；\n"
-                "可用于分析导航/车道等协议字段，二进制大字段仅记录长度与 MIME。\n"
+                "另有 commands/ 下的 mediasource journal/systemctl 输出，knob.json、media-config.json、脱敏 config.json 与 trace.log 尾部。\n"
                 "可能包含路名、媒体信息、设备地址等隐私数据，调试结束后请删除。\n"
             ).encode("utf-8"))
             try:
@@ -888,10 +1176,36 @@ class DebugApi:
             netd = read_json(self.runtime_dir / "status.json")
             if netd is not None:
                 add_bytes("netd-status.json", (json.dumps(netd, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
-            for name in ("transport", "nav", "media", "vehicle", "vehicle-extra", "debug-api", "display", "protocol"):
+            for name in ("transport", "nav", "media", "vehicle", "vehicle-extra", "mediasource", "debug-api", "display", "protocol"):
                 value = read_json(self.runtime_dir / (name + ".json"))
                 if value is not None:
                     add_bytes(name + ".json", (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+            knob = read_json(self.runtime_dir / "knob.json")
+            if knob is not None:
+                add_bytes("knob.json", (json.dumps(knob, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+            config = read_json(self.config_dir / "config.json")
+            if config is not None:
+                safe_config = sanitize_bundle_config(config)
+                add_bytes("config.json", (json.dumps(safe_config, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+            media_config = read_json(self.config_dir / "media-config.json")
+            if media_config is not None:
+                add_bytes("media-config.json", (json.dumps(media_config, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+            trace_tail = read_tail_bytes(self.owner_runtime_dir / "trace.log", 64 * 1024)
+            if trace_tail:
+                add_bytes("trace.log", trace_tail)
+            since = journal_since_for_file(self.runtime_dir / "transport.json")
+            for command_name in ("journal-mediasource", "systemctl-mediasource", "systemctl-show-mediasource"):
+                args = _diag_command(command_name)
+                if not args:
+                    continue
+                args = expand_journal_since(args, since)
+                try:
+                    output = self.command_runner(args)
+                except Exception as exc:
+                    output = "$ {}\n[error] {}\n".format(" ".join(args), exc)
+                if output:
+                    add_bytes("commands/" + command_name + ".txt",
+                              output.encode("utf-8", errors="replace"))
             for icon_name in ("nav-icon.png", "nav-icon.jpg"):
                 icon = self.runtime_dir / icon_name
                 try:
@@ -906,7 +1220,11 @@ class DebugApi:
             if app_log is not None:
                 try:
                     if app_log.stat().st_size <= 512 * 1024:
-                        add_bytes("carwith-ui.log", app_log.read_bytes())
+                        raw_log = app_log.read_bytes().decode("utf-8", errors="replace").splitlines()
+                        cutoff = app_log_cutoff(self.runtime_dir)
+                        kept = filter_app_log_lines(raw_log, cutoff)
+                        if kept:
+                            add_bytes("carwith-ui.log", ("\n".join(kept) + "\n").encode("utf-8"))
                 except OSError:
                     pass
             cover = self.runtime_dir / "media-cover.bin"
@@ -963,7 +1281,7 @@ class DebugApi:
                 log("debug status failed: " + str(exc))
                 payload["statusError"] = "状态读取失败"
             files = {}
-            for name in ("status", "transport", "nav", "media", "vehicle", "display", "protocol"):
+            for name in ("status", "transport", "nav", "media", "vehicle", "mediasource", "display", "protocol"):
                 files[name] = read_json(self.runtime_dir / (name + ".json"))
             payload["files"] = files
             payload["debug"] = self.snapshot()
@@ -1129,15 +1447,18 @@ class UiService:
         self.debug = debug or DebugApi(
             self.runtime_dir, self.config_dir, self.uplink, self.collect_status)
         self.display = display or DisplaySettings(self.runtime_dir, self.config_dir)
+        self.adjust = XviewKnobAdjuster(self.display, self.runtime_dir)
         self.hotspot = hotspot or HotspotRecovery(self.uplink)
 
     def collect_status(self):
+        display = self.display.snapshot()
+        display.update(self.adjust.snapshot())
         return {
             "version": self.version,
             "uplink": self.uplink.snapshot(),
             "transport": self.transport.snapshot(),
             "debug": self.debug.snapshot(),
-            "display": self.display.snapshot(),
+            "display": display,
         }
 
     def tick(self):
@@ -1211,8 +1532,8 @@ class UiService:
             result = self.display.set_xview_y(request.get("y"))
             result["status"] = self.collect_status()
             return result
-        if cmd == "eta-y":
-            result = self.display.set_eta_y(request.get("y"))
+        if cmd == "xview-adjust":
+            result = self.adjust.set(is_true(request.get("on")))
             result["status"] = self.collect_status()
             return result
         return {"ok": False, "error": "未知指令"}
@@ -1321,6 +1642,7 @@ def main(argv=None):
 
     def stop_handler(_signum, _frame):
         stop.set()
+        service.adjust.close()
         service.debug.close()
         write_debug_state()
         os._exit(0)

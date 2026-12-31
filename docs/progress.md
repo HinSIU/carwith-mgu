@@ -2,7 +2,7 @@
 
 更新时间：2026-12-30
 
-当前版本：`v0.10.5`（dev 预发布 tag `v0.10.5-dev`，待实车复测后合并 main 正式发布）
+当前版本：`v0.10.7`（dev 预发布 tag `v0.10.7-dev`，待实车复测后合并 main 正式发布）
 
 完整路线、里程碑与验收原则见 [project-plan.md](project-plan.md)。v0.6.0 后产品主线只保留两块：**仪表盘展示（中央屏 + BC 多功能卡）** 和 **HUD 展示（导航相关数据，内容/布局待定）**。
 
@@ -14,7 +14,7 @@
 | WP1 实验工具与基线抓包 | 完成 | 帧/Protobuf 基础库、抓包代理、回放、导航解码、脱敏工具；确认 `0x10035` 媒体记录、`0x10036` 播放进度、`0x10030`/`0x10026` 导航数据 | 更多 CarWith 版本的兼容性抓包 |
 | WP2 netd 与网络模式 | 进行中 | 配置、状态机、会话 nft 规则、发现解析、本地控制核心；手机热点上行模式已实车验证；默认 `phone_hotspot` | WLAN Direct 继续暂停；车机热点模式未作为主要验证模式 |
 | WP3 transport 与中控投屏 | 进行中（手机热点已实车验证） | 自动发现、CarLife 7 通道握手、UID 61010 降权、视音频/触控/按键转发、原厂 CarLife 显示桥接、首帧/视频流看门狗、`MediaTracker` 媒体与歌词解析、`NavState` 导航输出 | 更多媒体/歌词来源兼容；按仪表盘实车结果修正 |
-| WP3 音频路由 | v0.9.2 重试修复，待实车复测 | `carwith-mediasource.service` 自动切换到蓝牙媒体源；`v0.9.2` 延长 HMI 菜单/设备列表超时并在 45 秒窗口内每 1800 ms 周期重试，修复首次 `get:menu()` 1400 ms 超时后不再尝试、需手动切换的问题 | 实车确认热点自动连接后直接出声；多手机/多音源场景细化 |
+| WP3 音频路由 | v0.10.7 唯一行放行/原生路由识别，待实车复测 | `carwith-mediasource.service` 自动切换到蓝牙媒体源；v0.10.6 新增每 3s 源校验、桥接/投屏抢源按 3/8/20s 退避重选（每会话最多 3 次）、用户手动换源永久让步、`announceAt` 1.2s 静默、`flowing` 音频门控；v0.10.7 唯一 BT 行+唯一设备放行（`uniqueRowFallback` 开关）、非 manual 需 `focusReports>=1 || nativeMusic`、`flowing` 改用 `audioForwarded` 5s 增长、`bridgeActive` 原生路由接管后置 `sourceDone` 并暂停 `btRows=0` 重试、`nativeMusic` 改判 `musicAnnounced`、快照新增 menu/devices 摘要与 `previousSessions`；`docs/v0.10.7-changes.md` | 实车确认首次冷启动自动出声、`bridgeActive/audioForwarded` 判定、`btRows=0` 暂停后恢复与抢源类型 |
 | WP5 应用与 MGU Store 打包 | 进行中 | 接收器工具/OAP 应用打包、GitHub Actions Release 与 catalog、U盘离线安装、诊断收集（含 vehicle/ui 与应用日志 `carwith-ui.log`，调试包新增 `system.json` 重启诊断） | 应用实车验证后按反馈修正；应用连接控制/导航调试等支撑界面按需完善 |
 | WP5 应用界面与手机调试 | v0.7.0/v0.8.0/v0.8.2 已实现，待实车验证 | 四页中文原生 RHMI 界面（CarWith 连接 / Wi-Fi 设置 / 忘记已保存网络 / 手机调试）；手动连接/取消/断开并暂停自动连接；Wi-Fi 开关/5GHz/扫描/系统密码键盘/忘记网络；只读调试 HTTP API（仅绑定手机热点 IP、默认 8787、端口可改 1024–65535、占用提示）；`v0.8.0` 增加调试 Web 页面（实时数据/日志/下载调试数据包）与应用内二维码（Nayuki qrcodegen）；`v0.8.2` 起服务启动后随热点自动开启（`--no-auto-debug` 可关闭，应用内关闭开关后本次运行不再自动开启），状态写入 `/run/carwith/debug-api.json`；新增 `carwith-ui.service`、nft 入站规则与 `transportd` 手动控制 socket | 实车验证 `mgu-uplink` 控制转发、应用 UID 访问 `/run/carwith-ui.sock`、系统 Speller、热点 IP/调试 Web/二维码/数据包连通性、二维码显示；按实车结果修正 |
 
@@ -27,6 +27,8 @@
 | 中央媒体方案 C/顶部字体/指南针设计（v0.9.3） | 已实现，待实车复测 | 按确认实现方案 C：封面深色底座 + 多层柔和投影 + 1px 极细玻璃边 + 内侧深色缝线 + 左上椭圆高光弧；进度条 4px 深色玻璃胶囊底轨 + 纯白→浅冰灰蓝渐变填充，删除脉冲光环与圆点，时间标签 12px 弱化浅灰上移；顶部日期/分隔点/海拔统一 30px，海拔改为与日期相同白色；`docs/v0.9.3-fixes.md`（图标设计已被 v0.9.4 文字方案取代） | 实车确认方案 C 封面/进度条视觉与顶部同字体海拔效果 |
 | 顶部去点/文字指南针（v0.9.4） | 已实现，历史方案 | 顶部去掉 `·` 分隔点，文字方向/度数 `西北 293°`；`vehicle_bridge.js` 解析 GPS 航向与后备；新增 `docs/v0.9.4-fixes.md` | v0.10.0 已改为 xView 图标样式 |
 | 实车连接/音频、xView 顶部、媒体/BC 优化、应用显示开关（v0.10.0） | 已实现，待实车复测 | 热点自动重扫/重连（`HotspotRecovery`）与应用 Wi-Fi 命令超时 10s；蓝牙媒体源修复 `nativeMusic` 粘滞、30 分钟重试、手机名后备匹配；顶部去日期/中文改为 `[海拔图标] 10m  南184° [指南针图标]` 36px 同尺寸矢量图标；封面缓存含封面文件/曲目令牌并重试解码、均衡条随播放状态、歌词居中两行、光效进度条无圆点、时间 16px、三行间距加大、背景 64px 羽化、封面去边框仅阴影；BC 字号放大、刷新 200ms/120ms、G 仪表半径 78、去页点、涡轮压力 `×0.01 bar`；应用第 5 页显示设置独立开关（持久化+`display.json`）、状态 `connected/bridge` 与初始化即轮询修复“未连接”、隐藏页不更新二维码；`docs/v0.10.0-fixes.md` | 实车确认热点恢复、自动蓝牙出声、顶部图标排版、媒体/BC 新视觉与刷新、涡轮压力、应用显示开关/状态显示 |
+| 首次开机无声修复/原生路由诊断（v0.10.7） | 已实现，待实车复测 | 唯一 BT 行+唯一设备放行且要求 focusReports/nativeMusic；`bridgeActive` 原生 CarLife 路由接管停止重选与 `btRows=0` 重试；`flowing` 用 `audioForwarded`；`nativeMusic` 用 `musicAnnounced`；快照摘要与 `previousSessions`；Web bundle 新增 mediasource 命令/config/knob/trace 尾部并过滤旧日期 app 日志；bridge 新增 `musicOemRouteState` 等诊断字段并重编 `.so`；`docs/v0.10.7-changes.md` | 实车确认首次冷启动自动出声、`bridgeActive`/`audioForwarded` 判据、暂停重试恢复与诊断包完整性 |
+| 顶部 ETA 删除/旋钮 xView/音频修复（v0.10.6） | 已实现，待实车复测 | 删除顶部 ETA 与 `layer.eta`/`refreshEta`/`eta-y`；xView 固定顶部 8–120（默认 22），旧 `xviewY:600` 回落 22；`FrontCCU` 订阅写入 `/run/carwith/knob.json`，OAP 显示页 `xview-adjust` 旋钮模式（100ms 消费、10Hz 落盘、按压/10s 退出）；音频源校验/抢源重选/用户让步/`flowing` 门控/唯一 CARLIFE 无名称匹配，新增 `mediasource.json` 与 `media-config.json`；诊断包新增 mediasource 日志与状态；`docs/v0.10.6-changes.md` | 实车确认 FrontCCU 字段/方向、旋钮步进、`audioPackets` 流动判定与抢源重选；确认旧配置迁移与无声问题消失 |
 | 协议调试/navd 修复（v0.10.5） | 已实现，待实车复测 | `navd` 将 `0x10030` 转向图标 bytes 改为 JSON 安全元数据并写入 `/run/carwith/nav-icon.png|jpg`，修复每次导航更新 `TypeError: bytes is not JSON serializable`；`cluster` 增加 nav.json 7 秒新鲜度兜底；`transportd` 输出 `/run/carwith/protocol.json`（服务计数/长度/protobuf 安全字段摘要/0x10030 语义/样本），新增 `/api/protocol`、调试包 `protocol.json` 与 `nav-icon.*`；确认车道选择来自中控抓帧视觉识别（非 0x10030），ETA 视频识别方案见 `docs/v0.10.5-changes.md` | 实车确认 `nav.json` 持续更新、顶部 ETA 恢复、`protocol.json` 能观察到完整导航/卡片服务字段；下载新调试包分析 |
 | 实车调试包修复（v0.10.4） | 已实现，待实车复测 | 字体图集改为 Noto Sans SC Medium (500) 修复 Thin 过细；xView 32/16px、ETA 26/16px；导航激活时 xView 回到底部并显示顶部 ETA，非导航 xView 顶部且无 ETA；`0x10030` 解析路段 totalDistance/remainDistance 与 action=3 清除；ETA 缺失全程字段时用路口距离+车速估算；中央媒体背景改为清晰封面按原厂大括号轮廓裁切、四周羽化压暗；调试包新增 `system.json` 重启诊断；`docs/v0.10.4-changes.md` | 实车确认字体可读性、ETA 显示、导航/非导航布局切换、媒体背景观感与重启诊断数据 |
 

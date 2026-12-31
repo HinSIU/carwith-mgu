@@ -1,6 +1,6 @@
 # Projection App
 
-OAP 应用 ID：`carwith_projection`，当前版本：`0.10.4`。
+OAP 应用 ID：`carwith_projection`，当前版本：`0.10.7`。
 
 当前实现：
 
@@ -9,8 +9,8 @@ OAP 应用 ID：`carwith_projection`，当前版本：`0.10.4`。
   - `Wi-Fi 设置`：Wi-Fi 开关、允许 5 GHz、扫描、网络列表、忘记已保存网络入口；
   - `忘记已保存网络`：已保存网络列表，点击即忘记并显示结果；
   - `手机调试`：调试接口开关、端口修改、访问地址、访问地址二维码、只读接口说明；
-  - `显示设置`：`中央媒体区` 与 `扩展区` 两个开关（统一控制 `panel` 区域：顶部 xView + BC 功能卡），以及 `xView 垂直位置`（520–642，默认 600）与 `ETA 垂直位置`（8–120，默认 22），均通过系统输入键盘微调。
-- `src/app.js`：初始化即通过 `/run/carwith-ui.sock` 开始 1 秒状态轮询（不依赖页面 visible 事件，修复界面停在“未连接”）；页面可见期间每 1 秒刷新，页面全部隐藏停止轮询；无自绘、无动画、无图片资源；Wi-Fi 命令超时 10 秒；仅调试页可见时更新二维码。
+  - `显示设置`：`中央媒体区` 与 `扩展区` 两个开关（统一控制 `panel` 区域：顶部 xView + BC 功能卡）；`xView 垂直位置` 进入 iDrive 旋钮调整模式（左旋降低、右旋升高，每次 8px，8–120，默认 22），`xView 精确输入` 通过系统输入键盘直接输入。
+- `src/app.js`：初始化即通过 `/run/carwith-ui.sock` 开始状态轮询（不依赖页面 visible 事件，修复界面停在“未连接”）；普通页面 1 秒刷新，旋钮调整期间降到 300ms，页面全部隐藏停止轮询；调整页隐藏时自动发送 `xview-adjust {on:false}`；无自绘、无动画、无图片资源；Wi-Fi 命令超时 10 秒；仅调试页可见时更新二维码。
 - `src/ui_model.js`：纯视图状态模型（中文文案、按钮状态、列表行、端口/密码校验），可在 Node 离线测试。
 - `src/speller.js`：调用 ID7 系统输入键盘（Wi-Fi 密码、调试端口）。
 - `src/qr_png.js` + `src/qrcodegen.js`：调试接口开启时离线生成访问地址二维码 PNG，通过 RHMI ResourceBundle 显示到 `debugQr` 图片控件；关闭/断开时清理临时文件与资源句柄。qrcodegen 为 Project Nayuki（MIT），许可头保留在文件内。
