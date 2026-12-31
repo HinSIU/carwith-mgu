@@ -82,6 +82,39 @@ function validNav(now, over) {
     }, over || {});
 }
 
+function pixelStats(buf) {
+    let nonEmpty = 0, orange = 0, white = 0, silver = 0, blue = 0, dark = 0;
+    for (let i = 0; i < buf.length; i += 4) {
+        const a = buf[i + 3];
+        if (a <= 0) continue;
+        nonEmpty++;
+        if (a < 24) continue;
+        const r = buf[i], g = buf[i + 1], b = buf[i + 2];
+        if (r > 215 && g >= 110 && g <= 205 && b < 130 && (r - b) > 100) orange++;
+        else if (r > 210 && g > 215 && b > 225) white++;
+        else if (r > 180 && b >= r && g >= r && (b - r) >= 12 && (b - r) <= 70) silver++;
+        else if (r >= 95 && r <= 185 && b > r && (b - r) >= 20) blue++;
+        else if (r < 45 && g < 45 && b < 55) dark++;
+    }
+    return { nonEmpty: nonEmpty, orange: orange, white: white, silver: silver, blue: blue, dark: dark };
+}
+
+function sepStats(buf) {
+    let count = 0, maxAlpha = 0;
+    const cols = {};
+    for (let y = 0; y < 40; y++) {
+        for (let x = 0; x < 400; x++) {
+            const i = (y * 400 + x) * 4;
+            if (buf[i] === 210 && buf[i + 1] === 224 && buf[i + 2] === 240 && buf[i + 3] > 0) {
+                count++;
+                if (buf[i + 3] > maxAlpha) maxAlpha = buf[i + 3];
+                cols[x] = (cols[x] || 0) + 1;
+            }
+        }
+    }
+    return { count: count, maxAlpha: maxAlpha, cols: Object.keys(cols).map(Number).sort(function (a, b) { return a - b; }) };
+}
+
 function setup() {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'carwith-eta-'));
     const runtime = path.join(tmp, 'run');
@@ -173,20 +206,21 @@ function main() {
         const buf = px.buf;
         assert.strictEqual(buf[3], 0, 'top-left transparent (no backdrop)');
         assert.strictEqual(buf[(39 * 400 + 399) * 4 + 3], 0, 'bottom-right transparent');
-        let orange = 0, white = 0, blue = 0, dark = 0, opaque = 0;
-        for (let i = 0; i < buf.length; i += 4) {
-            const r = buf[i], g = buf[i + 1], b = buf[i + 2], a = buf[i + 3];
-            if (a > 0) opaque++;
-            if (a > 120 && r > 200 && g > 100 && g < 190 && b < 150 && r - b > 70) orange++;
-            if (a > 150 && r > 190 && g > 190 && b > 180) white++;
-            if (a > 100 && r < 190 && b > 80 && (g - r) >= 8 && (b - g) >= 8) blue++;
-            if (a > 100 && r < 40 && g < 40 && b < 40) dark++;
-        }
-        assert.ok(opaque > 500, 'row has text pixels');
-        assert.ok(orange > 20, 'arrival clock uses accent #FF9A4A');
-        assert.ok(white > 100, 'remaining time/km use #F2F6FB');
-        assert.ok(blue > 50, 'unit/separator use #8EA6BF');
-        assert.ok(dark > 50, 'text has 1px dark outline');
+        // v6 measured baseline for 13 分钟 | 8.6 km | 15:06:
+        // nonEmpty 4069, orange 98, white 845, silver 545, blue 241, dark 1377
+        const st = pixelStats(buf);
+        assert.ok(st.nonEmpty > 2500, 'row has text/icon pixels: ' + JSON.stringify(st));
+        assert.ok(st.orange > 60, 'accent #FF9A4A (clock hands / road end / flag dot): ' + JSON.stringify(st));
+        assert.ok(st.white > 600, 'value/hub #F2F6FB: ' + JSON.stringify(st));
+        assert.ok(st.silver > 350, 'icon stroke #CBD8E6: ' + JSON.stringify(st));
+        assert.ok(st.blue > 150, 'unit #8EA6BF: ' + JSON.stringify(st));
+        assert.ok(st.dark > 900, 'text has 1px dark outline: ' + JSON.stringify(st));
+        // hairline separators: two 1px columns, RGB(210,224,240), peak alpha <= 70/255
+        const sep = sepStats(buf);
+        assert.strictEqual(sep.cols.length, 2, 'two 1px separators: ' + JSON.stringify(sep));
+        assert.strictEqual(sep.cols[0], 128, 'first separator column');
+        assert.strictEqual(sep.cols[1], 266, 'second separator column');
+        assert.ok(sep.maxAlpha <= 70 && sep.maxAlpha >= 65, 'separator peak alpha <= 70: ' + sep.maxAlpha);
         assert.strictEqual(d.layer.created, true);
         assert.strictEqual(d.layer.visible, true);
         assert.strictEqual(d.layer.x, 470);
@@ -197,8 +231,10 @@ function main() {
         assert.strictEqual(d.upload.frames, 1);
         assert.strictEqual(d.upload.lastFrameBytes, 64000);
         assert.strictEqual(d.upload.bytesTotal, 64000);
-        assert.ok(d.renderedKey.indexOf('1|A|') === 0, 'renderedKey=' + d.renderedKey);
-        assert.ok(d.renderedKey.indexOf('13分钟') >= 0);
+        assert.ok(/^2\|A\|13分钟8\.6km\d{2}:\d{2}\|0\|\|31\|xview-v1\|y=668$/.test(d.renderedKey), 'renderedKey=' + d.renderedKey);
+        assert.strictEqual(d.style, 'xview-v1');
+        assert.strictEqual(d.combo, 'A');
+        assert.ok(typeof d.width === 'number' && Math.abs(d.width - 387.7777777777777) < 0.01, 'diag width=' + d.width);
         assert.ok(!/--/.test(JSON.stringify(d)), 'no "--" in diagnostics');
         assert.ok(!/lane/i.test(JSON.stringify(d)), 'cluster-eta.json has no lanes fields');
         assert.ok(!/mapContext/.test(JSON.stringify(d)));
@@ -220,6 +256,9 @@ function main() {
         assert.strictEqual(d.reason, 'nav_inactive');
         assert.strictEqual(layer.visible, false, 'layer hidden');
         assert.strictEqual(cr.pxCalls.length, 1, 'no redraw when hidden');
+        assert.strictEqual(d.style, 'xview-v1');
+        assert.strictEqual(d.combo, 'A', 'hidden diagnostics still report combo when computable');
+        assert.ok(typeof d.width === 'number' && Math.abs(d.width - 387.7777777777777) < 0.01, 'hidden diag width=' + d.width);
         assert.ok(!/--/.test(JSON.stringify(d)));
         // actionCode=3 / stale / expired timestamp
         for (const over of [{ maneuver: { actionCode: 3, modifierCode: 5 } }, { stale: true },
@@ -279,75 +318,165 @@ function main() {
         controller.step(now);
         assert.strictEqual(diag().visible, false);
         assert.strictEqual(diag().reason, 'eta_missing');
+        assert.strictEqual(diag().style, 'xview-v1');
+        assert.strictEqual(diag().combo, '', 'missing eta -> combo not computable');
+        assert.strictEqual(diag().width, null, 'missing eta -> width null');
         // corrupt eta file
         fs.writeFileSync(files.eta, '{bad');
         advance(120);
         controller.step(now);
         assert.strictEqual(diag().reason, 'eta_missing');
+        assert.strictEqual(diag().style, 'xview-v1');
+        assert.strictEqual(diag().combo, '');
+        assert.strictEqual(diag().width, null);
         // restore valid
         writeNav(); writeEta();
         advance(120);
         controller.step(now);
         assert.strictEqual(diag().visible, true);
 
-        // F. width fallback A -> B -> C and estimate style (pure compose)
+        // F. width fallback A -> B -> C and estimate style (pure compose, v6 xview tokens)
         {
             const disp = { etaOnCluster: true, etaShowEstimate: false, etaClusterY: 668 };
             const base = { remainingMinutes: 13, remainingKm: 8.6, etaEpochSecond: 1798700780, estimate: false };
+            // exported style v6 tokens/constants
+            assert.strictEqual(clusterEta.S_VALUE, 28);
+            assert.strictEqual(clusterEta.S_UNIT, 16);
+            assert.strictEqual(clusterEta.ICON_BOX, 30);
+            assert.strictEqual(clusterEta.ICON_GAP, 8);
+            assert.strictEqual(clusterEta.VALUE_GAP, 5);
+            assert.strictEqual(clusterEta.SEP_GAP, 14);
+            assert.strictEqual(clusterEta.SEP_W, 1);
+            assert.strictEqual(clusterEta.CY, 20);
+            assert.strictEqual(clusterEta.BASELINE, 31);
+            assert.strictEqual(clusterEta.SEP_Y0, 9);
+            assert.strictEqual(clusterEta.SEP_Y1, 31);
+            assert.strictEqual(clusterEta.SEP_ALPHA_PEAK, 70);
+            assert.strictEqual(clusterEta.STYLE_REV, 'xview-v1');
+            assert.strictEqual(clusterEta.KEY_VERSION, 2);
+            assert.deepStrictEqual(clusterEta.C_ICON, [203, 216, 230, 255]);
+            assert.deepStrictEqual(clusterEta.C_ACCENT, [255, 154, 74, 255]);
+            assert.deepStrictEqual(clusterEta.C_HUB, [242, 246, 251, 255]);
+            assert.deepStrictEqual(clusterEta.C_UNIT, [142, 166, 191, 255]);
+            assert.deepStrictEqual(clusterEta.C_OUTLINE, [2, 6, 12, 240]);
+            assert.deepStrictEqual(clusterEta.SEP_RGB, [210, 224, 240]);
+            assert.ok(Array.isArray(clusterEta.C_SEP), 'legacy C_SEP export retained');
+
             const cA = clusterEta.composeEtaRow(base, disp, font);
             assert.strictEqual(cA.combo, 'A');
-            assert.ok(cA.width <= 400);
+            assert.ok(Math.abs(cA.width - 387.78) <= 1, 'baseline A width ~387.8: ' + cA.width);
+            assert.strictEqual(cA.baseline, 31);
+            assert.strictEqual(cA.style, 'xview-v1');
+            assert.strictEqual(cA.estimate, false);
             assert.strictEqual(cA.timeText, '13分钟');
             assert.strictEqual(cA.kmNumber, '8.6');
-            assert.strictEqual(cA.kmUnit, ' km');
+            assert.strictEqual(cA.kmUnit, 'km', 'km unit has no leading space');
             assert.ok(/^\d{2}:\d{2}$/.test(cA.arrivalText), 'arrival 24h HH:MM: ' + cA.arrivalText);
-            assert.ok(cA.parts.some(function (p) { return p.kind === 'icon' && p.icon === 'clock'; }));
-            assert.ok(cA.parts.some(function (p) { return p.kind === 'icon' && p.icon === 'flag'; }));
-            // text sizes never below 20 for main numbers/arrival
-            const sizes = cA.parts.filter(function (p) { return p.kind === 'text' && p.size >= 20; }).length;
-            assert.ok(sizes >= 4);
-            // B: drops arrival when A > 400
-            const cB = clusterEta.composeEtaRow(Object.assign({}, base, { remainingMinutes: 9999999, remainingKm: 9999999 }), disp, font);
-            assert.strictEqual(cB.combo, 'B');
-            assert.ok(cB.width <= 400);
-            assert.ok(!cB.parts.some(function (p) { return p.kind === 'text' && p.text === cB.arrivalText; }), 'arrival dropped');
-            assert.ok(!cB.parts.some(function (p) { return p.kind === 'icon' && p.icon === 'clock'; }));
+            const iconNames = cA.parts.filter(function (p) { return p.kind === 'icon'; }).map(function (p) { return p.icon; });
+            assert.deepStrictEqual(iconNames, ['clock', 'road', 'flag']);
+            // value 28px bold #F2F6FB >=3; unit 16px #8EA6BF (分钟 / km)
+            const valueTexts = cA.parts.filter(function (p) { return p.kind === 'text' && p.size === 28; });
+            assert.ok(valueTexts.length >= 3, 'value text 28px: ' + valueTexts.length);
+            for (const p of valueTexts) {
+                assert.strictEqual(p.bold, true);
+                assert.deepStrictEqual(p.color, clusterEta.C_WHITE);
+            }
+            const unitTexts = cA.parts.filter(function (p) { return p.kind === 'text' && p.size === 16; });
+            assert.deepStrictEqual(unitTexts.map(function (p) { return p.text; }), ['分钟', 'km']);
+            for (const p of unitTexts) {
+                assert.strictEqual(p.bold, false);
+                assert.deepStrictEqual(p.color, clusterEta.C_UNIT);
+            }
+            const sepsA = cA.parts.filter(function (p) { return p.kind === 'sep'; });
+            assert.strictEqual(sepsA.length, 2);
+            for (const p of sepsA) {
+                assert.strictEqual(p.w, 29);
+                assert.strictEqual(p.peak, 70);
+                assert.deepStrictEqual(p.rgb, [210, 224, 240]);
+                assert.strictEqual(p.y0, 9);
+                assert.strictEqual(p.y1, 31);
+            }
+            const gapsA = cA.parts.filter(function (p) { return p.kind === 'gap'; }).map(function (p) { return p.w; });
+            assert.deepStrictEqual(gapsA, [8, 5, 8, 5, 8]);
+
+            // B: time + distance (A > 400); 999/999 and 9999/9999 stay B
+            const c999 = clusterEta.composeEtaRow(Object.assign({}, base, { remainingMinutes: 999, remainingKm: 999 }), disp, font);
+            assert.strictEqual(c999.combo, 'B');
+            assert.ok(c999.width <= 400 && Math.abs(c999.width - 269.44) <= 1, '999/999 B width=' + c999.width);
+            const cB = clusterEta.composeEtaRow(Object.assign({}, base, { remainingMinutes: 9999, remainingKm: 9999 }), disp, font);
+            assert.strictEqual(cB.combo, 'B', '9999/9999 naturally stays B');
+            assert.ok(cB.width <= 400 && Math.abs(cB.width - 302.11) <= 1, '9999/9999 B width=' + cB.width);
+            assert.ok(!cB.parts.some(function (p) { return p.kind === 'icon' && p.icon === 'flag'; }), 'B has no flag icon');
+            assert.ok(!cB.parts.some(function (p) { return p.kind === 'text' && p.text === cB.arrivalText; }), 'B drops arrival text');
+            assert.ok(cB.parts.some(function (p) { return p.kind === 'icon' && p.icon === 'clock'; }));
+            assert.ok(cB.parts.some(function (p) { return p.kind === 'icon' && p.icon === 'road'; }));
+            assert.strictEqual(cB.parts.filter(function (p) { return p.kind === 'sep'; }).length, 1);
             assert.ok(cB.kmNumber.length > 0 && cB.parts.some(function (p) { return p.kind === 'text' && p.text === cB.kmNumber; }));
-            // C: drops km too when B > 400
-            const cC = clusterEta.composeEtaRow(Object.assign({}, base, { remainingMinutes: 123456789, remainingKm: 1234567890 }), disp, font);
+            assert.ok(cB.parts.some(function (p) { return p.kind === 'text' && p.text === 'km'; }));
+
+            // C: time only; 7-digit minutes + 7-digit km -> B > 400 -> C
+            const cC = clusterEta.composeEtaRow(Object.assign({}, base, { remainingMinutes: 9999999, remainingKm: 9999999 }), disp, font);
             assert.strictEqual(cC.combo, 'C');
-            assert.ok(cC.width <= 400);
-            assert.ok(!cC.parts.some(function (p) { return p.kind === 'text' && (p.text === cC.kmNumber || p.text === cC.kmUnit); }), 'km dropped');
-            assert.ok(!cC.parts.some(function (p) { return p.kind === 'text' && p.text === cC.arrivalText; }), 'arrival dropped');
-            assert.ok(cC.parts.some(function (p) { return p.kind === 'text' && p.text === cC.timeText; }), 'time kept');
-            // estimate style on: ~ prefixes + unit colour, no accent
-            const cEst = clusterEta.composeEtaRow(Object.assign({}, base, { estimate: true }),
-                { etaOnCluster: true, etaShowEstimate: true, etaClusterY: 668 }, font);
+            assert.ok(cC.width <= 400 && Math.abs(cC.width - 189.33) <= 1, 'C width=' + cC.width);
+            assert.strictEqual(cC.parts.filter(function (p) { return p.kind === 'sep'; }).length, 0);
+            assert.ok(cC.parts.some(function (p) { return p.kind === 'icon' && p.icon === 'clock'; }));
+            assert.ok(!cC.parts.some(function (p) { return p.kind === 'icon' && (p.icon === 'flag' || p.icon === 'road'); }), 'C has no flag/road icon (old flag mismatch fixed)');
+            assert.ok(!cC.parts.some(function (p) { return p.kind === 'text' && (p.text === 'km' || p.text.indexOf(':') >= 0); }), 'C has no km unit or arrival');
+            // C with base 13分钟 keeps clock + 13分钟 only (huge distance forces C)
+            const cC13 = clusterEta.composeEtaRow(Object.assign({}, base, { remainingKm: 123456789012 }), disp, font);
+            assert.strictEqual(cC13.combo, 'C');
+            assert.ok(Math.abs(cC13.width - 107.67) <= 1, 'C13 width=' + cC13.width);
+            assert.strictEqual(cC13.timeText, '13分钟');
+            const cC13texts = cC13.parts.filter(function (p) { return p.kind === 'text'; }).map(function (p) { return p.text; }).join('');
+            assert.strictEqual(cC13texts, '13分钟');
+            assert.ok(cC13.parts.some(function (p) { return p.kind === 'icon' && p.icon === 'clock'; }));
+            assert.ok(!cC13.parts.some(function (p) { return p.kind === 'icon' && (p.icon === 'flag' || p.icon === 'road'); }), 'C13 no flag/road icon');
+            assert.ok(!cC13.parts.some(function (p) { return p.kind === 'text' && p.text === 'km'; }), 'C13 no km unit');
+
+            // estimate on: ~ prefixes, all text/icons/separator C_UNIT; baseline falls to B
+            const estDisp = { etaOnCluster: true, etaShowEstimate: true, etaClusterY: 668 };
+            const cEst = clusterEta.composeEtaRow(Object.assign({}, base, { estimate: true }), estDisp, font);
             assert.strictEqual(cEst.estimate, true);
-            assert.ok(cEst.timeText.indexOf('~') === 0);
-            assert.ok(cEst.kmNumber.indexOf('~') === 0);
+            assert.strictEqual(cEst.combo, 'B', 'estimate baseline naturally falls to B');
+            assert.ok(Math.abs(cEst.width - 278.78) <= 1, 'estimate B width=' + cEst.width);
+            assert.strictEqual(cEst.timeText, '~13分钟');
+            assert.strictEqual(cEst.kmNumber, '~8.6');
             assert.ok(cEst.arrivalText.indexOf('~') === 0);
-            const estText = cEst.parts.filter(function (p) { return p.kind === 'text'; });
-            for (const p of estText) assert.deepStrictEqual(p.color, clusterEta.C_UNIT, 'estimate text all #8EA6BF');
-            const estArrival = estText.filter(function (p) { return p.text.indexOf('~') === 0 && /:\d\d$/.test(p.text); }).pop();
-            assert.ok(estArrival, 'estimate arrival prefixed');
+            for (const p of cEst.parts) {
+                if (p.kind === 'text') assert.deepStrictEqual(p.color, clusterEta.C_UNIT, 'estimate text all #8EA6BF');
+                else if (p.kind === 'icon') {
+                    assert.deepStrictEqual(p.color, clusterEta.C_UNIT, 'estimate icon stroke C_UNIT');
+                    assert.deepStrictEqual(p.accent, clusterEta.C_UNIT, 'estimate accent C_UNIT');
+                    assert.deepStrictEqual(p.hub, clusterEta.C_UNIT, 'estimate hub C_UNIT');
+                } else if (p.kind === 'sep') {
+                    assert.deepStrictEqual(p.rgb, [142, 166, 191], 'estimate separator uses C_UNIT RGB');
+                }
+            }
+            assert.ok(!cEst.parts.some(function (p) { return p.kind === 'icon' && p.icon === 'flag'; }));
+            assert.ok(cEst.parts.some(function (p) { return p.kind === 'text' && p.text === 'km'; }));
+            // tiny estimate values 1/1 stay A with all three groups
+            const cEstSmall = clusterEta.composeEtaRow(Object.assign({}, base, { remainingMinutes: 1, remainingKm: 1, estimate: true }), estDisp, font);
+            assert.strictEqual(cEstSmall.combo, 'A', 'tiny estimate row stays A');
+            assert.ok(cEstSmall.width <= 400 && Math.abs(cEstSmall.width - 394.78) <= 1, 'tiny estimate A width=' + cEstSmall.width);
+            const estIcons = cEstSmall.parts.filter(function (p) { return p.kind === 'icon'; }).map(function (p) { return p.icon; });
+            assert.deepStrictEqual(estIcons, ['clock', 'road', 'flag']);
+            const estArrival = cEstSmall.parts.filter(function (p) { return p.kind === 'text' && /^~\d{2}:\d{2}$/.test(p.text); }).pop();
+            assert.ok(estArrival, 'estimate arrival prefixed in combo A');
+            assert.deepStrictEqual(estArrival.color, clusterEta.C_UNIT);
+            assert.strictEqual(cEstSmall.parts.filter(function (p) { return p.kind === 'sep'; }).length, 2);
             // estimate flag set but display.etaShowEstimate false -> normal style
             const cNoEst = clusterEta.composeEtaRow(Object.assign({}, base, { estimate: true }),
                 { etaOnCluster: true, etaShowEstimate: false, etaClusterY: 668 }, font);
             assert.strictEqual(cNoEst.estimate, false);
+            assert.strictEqual(cNoEst.combo, 'A');
             assert.ok(cNoEst.timeText.indexOf('~') < 0);
-            // rendered estimate row has no accent orange pixels
-            const estRender = clusterEta.renderEtaRow(Object.assign({}, base, { estimate: true }),
-                { etaOnCluster: true, etaShowEstimate: true, etaClusterY: 668 }, font);
-            const cv = estRender.canvas;
-            let orange = 0, unitBlue = 0;
-            for (let i = 0; i < cv.data.length; i += 4) {
-                const r = cv.data[i], g = cv.data[i + 1], b = cv.data[i + 2], a = cv.data[i + 3];
-                if (a > 120 && r > 200 && g > 100 && g < 190 && b < 150 && r - b > 70) orange++;
-                if (a > 100 && r < 190 && b > 80 && (g - r) >= 8 && (b - g) >= 8) unitBlue++;
-            }
-            assert.strictEqual(orange, 0, 'estimate style has no accent orange');
-            assert.ok(unitBlue > 100, 'estimate style uses #8EA6BF');
+            // rendered estimate row has no accent orange pixels, all blue-grey
+            const estRender = clusterEta.renderEtaRow(Object.assign({}, base, { estimate: true }), estDisp, font);
+            assert.strictEqual(estRender.combo, 'B');
+            assert.strictEqual(estRender.key, '2|B|~13分钟~8.6km|1|~|31|xview-v1');
+            const estStats = pixelStats(estRender.canvas.data);
+            assert.strictEqual(estStats.orange, 0, 'estimate style has no accent orange');
+            assert.ok(estStats.blue > 300, 'estimate style uses #8EA6BF: ' + JSON.stringify(estStats));
         }
 
         // estimate style via controller (renderedKey changes, redraw)
@@ -363,16 +492,13 @@ function main() {
         controller.step(now);
         assert.ok(cr.pxCalls.length > framesEst, 'estimate style change redraws');
         d = diag();
-        assert.ok(d.renderedKey.indexOf('|1|~|') >= 0, 'estimate style key: ' + d.renderedKey);
-        const estBuf = cr.pxCalls[cr.pxCalls.length - 1].buf;
-        let orangeEst = 0, blueEst = 0;
-        for (let i = 0; i < estBuf.length; i += 4) {
-            const r = estBuf[i], g = estBuf[i + 1], b = estBuf[i + 2], a = estBuf[i + 3];
-            if (a > 120 && r > 200 && g > 100 && g < 190 && b < 150 && r - b > 70) orangeEst++;
-            if (a > 100 && r < 190 && b > 80 && (g - r) >= 8 && (b - g) >= 8) blueEst++;
-        }
-        assert.strictEqual(orangeEst, 0);
-        assert.ok(blueEst > 100, 'estimate rendered row uses #8EA6BF');
+        assert.ok(/^2\|B\|~13分钟~8\.6km\|1\|~\|31\|xview-v1\|y=668$/.test(d.renderedKey), 'estimate style key: ' + d.renderedKey);
+        assert.strictEqual(d.style, 'xview-v1');
+        assert.strictEqual(d.combo, 'B');
+        assert.ok(Math.abs(d.width - 278.78) <= 1, 'estimate diag width=' + d.width);
+        const estStats = pixelStats(cr.pxCalls[cr.pxCalls.length - 1].buf);
+        assert.strictEqual(estStats.orange, 0, 'estimate rendered row has no accent orange');
+        assert.ok(estStats.blue > 300, 'estimate rendered row uses #8EA6BF: ' + JSON.stringify(estStats));
         writeDisplay({ etaOnCluster: true, etaShowEstimate: false, etaClusterY: 668 });
         writeEta();
         advance(120);
@@ -404,7 +530,8 @@ function main() {
         controller.step(now);
         assert.strictEqual(cr.pxCalls.length, framesBeforeReady + 1, 'ready resends full frame');
         assert.strictEqual(cr.pxCalls[cr.pxCalls.length - 1].bytes, 64000);
-        assert.strictEqual(diag().renderedKey.indexOf('1|A|'), 0);
+        assert.strictEqual(diag().renderedKey.indexOf('2|A|'), 0, 'ready resend key: ' + diag().renderedKey);
+        assert.ok(diag().renderedKey.indexOf('|xview-v1|y=668') >= 0);
 
         // I. no redraw while unchanged; hidden still no redraw
         advance(120);
@@ -443,7 +570,7 @@ function main() {
         ctx.controller.close();
         assert.ok(!/--/.test(JSON.stringify(diag())));
 
-        console.log('PASS: cluster-eta (7-key display, nav gating, visibility/checks/fields, no "--", A/B/C fallback, estimate style, etaClusterY, ready resend, diagnostics)');
+        console.log('PASS: cluster-eta (7-key display, nav gating, visibility/checks/fields, no "--", v6 xview-v1 style, A/B/C width fallback, estimate style, etaClusterY, ready resend, diagnostics style/combo/width)');
     } finally {
         try { fs.rmSync(ctx.tmp, { recursive: true, force: true }); } catch (e) {}
     }

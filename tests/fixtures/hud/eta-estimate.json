@@ -1,0 +1,37 @@
+{
+  "name": "eta-estimate",
+  "now": 1798700000000,
+  "display": {
+    "etaOnCluster": true,
+    "etaShowEstimate": true,
+    "etaClusterY": 668
+  },
+  "nav": {
+    "version": 1,
+    "active": true,
+    "stale": false,
+    "timestamp": 1798699999800,
+    "maneuver": { "actionCode": 2, "modifierCode": 5, "roundaboutExit": 0 }
+  },
+  "eta": {
+    "version": 1,
+    "source": "vision-ocr",
+    "timestamp": 1798699999900,
+    "updatedAt": 1798699999900,
+    "active": true,
+    "stale": false,
+    "ageMs": 100,
+    "layout": "full",
+    "state": "S1",
+    "roi": { "name": "F-full", "x": 6.8, "y": 78.5, "w": 35.9, "h": 18.8 },
+    "remainingMinutes": 13,
+    "remainingKm": 8.6,
+    "etaEpochSecond": 1798700780,
+    "etaText": "13分钟 · 8.6公里 · 13:02到达",
+    "estimate": true,
+    "confidence": 0.9,
+    "checks": { "present": true, "format": true, "range": true, "continuity": true, "cross": true },
+    "rejectReason": "",
+    "frame": { "w": 1920, "h": 720, "seq": 44, "captureMs": 180 }
+  }
+}

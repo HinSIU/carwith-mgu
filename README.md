@@ -3,10 +3,10 @@
 BMW MGU / iDrive 7 的 CarWith / CarLife 无线接收、仪表盘扩展显示、车辆数据与手机调试项目，采用 **GPL-3.0-only**。不修改原厂固件或原厂二进制文件。
 
 - 正式发布：**v0.10.7**（MGU Store catalog）
-- 开发预发布：**v0.11.0-dev**（`dev` 分支，导航态 HUD 图标 / 中控视觉车道 / 仪表盘底部 ETA，不进入 catalog）
-- 开发版 Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.11.0-dev>
+- 开发预发布：**v0.11.1-dev**（`dev` 分支，导航态 HUD 图标 / 中控视觉车道 / 仪表盘底部 ETA v6 对齐 xView，不进入 catalog）
+- 开发版 Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.11.1-dev>
 - MGU Store 目录：<https://github.com/HinSIU/carwith-mgu/releases/tag/catalog>
-- 测试 U 盘包：`dist/carwith-mgu-usb-0.11.0.zip`（Release 资产 10,199,688 字节，SHA256 `6968482964f75b952ebcdda9b1177dfd2fc7eb80a85d684b9b10f0346e2523cc`）
+- 测试 U 盘包：`dist/carwith-mgu-usb-0.11.1.zip`（Release 资产占位：大小与 SHA256 待 Release 完成后按资产更正）
 
 ## 最新设计图
 
@@ -114,20 +114,21 @@ http://<车机热点IP>:8787/
 
 `carwith-netd` 每 60 秒还会在 `/var/opt/carwith/diagnostics/` 生成诊断包；分享前请脱敏。
 
-## HUD 导航图标 / 车道 / 底部 ETA（v0.11.0-dev · 默认关闭）
+## HUD 导航图标 / 车道 / 底部 ETA（v0.11.1-dev · 默认关闭）
 
 - 仅导航态生效（`nav.active && !nav.stale && actionCode∈{1,2}` 且时间戳新鲜，连续 2 次轮询确认）；非导航状态一律隐藏并释放 HUD claim，不抓帧。
 - 默认开关：`display.hud=false`、`etaOnCluster=false`、`hudProfile="auto"`、`hudShowLanes=true`、`hudGoalHint=true`、`etaShowEstimate=false`、`etaClusterY=668`（600..690）；`hudProfile`/`etaClusterY` 仅走配置文件，UI 只提供 5 个布尔开关。
-- 新服务：`carwith-hud.service`（HUD 图标/文案/车道条/让出）、`carwith-vision.service`（中控抓帧 + 车道识别 + 底部 ETA OCR，同帧共享，≥2 s/帧）、`carwith-cluster-eta.service`（仪表盘底部 ETA）。实现说明、回滚与待实车项见 [docs/hud-implementation-notes.md](docs/hud-implementation-notes.md)，变更与预览图见 [docs/v0.11.0-changes.md](docs/v0.11.0-changes.md)，实车逐项验证见 [docs/v0.11.0-vehicle-verify.md](docs/v0.11.0-vehicle-verify.md)。
-- 离线预览图（`docs/hud-v0.11.0-*.png`）：F-C approach / action / unknown、半屏 S-B、L2（无车道）、L3（仅转向）、底部 ETA C1。
+- 新服务：`carwith-hud.service`（HUD 图标/文案/车道条/让出）、`carwith-vision.service`（中控抓帧 + 车道识别 + 底部 ETA OCR，同帧共享，≥2 s/帧）、`carwith-cluster-eta.service`（仪表盘底部 ETA）。实现说明、回滚与待实车项见 [docs/hud-implementation-notes.md](docs/hud-implementation-notes.md)，v0.11.0 变更与预览图见 [docs/v0.11.0-changes.md](docs/v0.11.0-changes.md)，v0.11.1 变更见 [docs/v0.11.1-changes.md](docs/v0.11.1-changes.md)，实车逐项验证见 [docs/v0.11.0-vehicle-verify.md](docs/v0.11.0-vehicle-verify.md)。
+- 离线预览图（`docs/hud-v0.11.0-*.png` + `docs/hud-v0.11.1-cluster-eta.png`）：F-C approach / action / unknown、半屏 S-B、L2（无车道）、L3（仅转向）、底部 ETA C1（v0.11.1 为 v6 样式）。
+- 底部 ETA 视觉对齐 xView（v6 · `v0.11.1-dev` 生效）：三组 `[时钟] 13 分钟 │ [道路] 8.6 km │ [旗帜] 15:06`，28/16px、银灰图标+橙点缀、渐隐竖线、文字 1px 描边（有意差异）、无底卡；A/B/C 真实字宽回退（C 仅时间）；估算态全 `C_UNIT`；`cluster-eta.json` 追加 `style/combo/width`；设计稿 [hud-design-v6-cluster-eta.svg](docs/hud-design-v6-cluster-eta.svg) / [PNG](docs/hud-design-v6-cluster-eta.png)，方案见 [docs/hud-design-plan-v3.md §5.10](docs/hud-design-plan-v3.md) 与 [docs/v0.11.1-changes.md](docs/v0.11.1-changes.md)。
 
 ![HUD F-C approach 预览](docs/hud-v0.11.0-fc-approach.png)
 
 ![HUD 半屏 S-B 预览](docs/hud-v0.11.0-half-approach.png)
 
-![仪表盘底部 ETA 预览](docs/hud-v0.11.0-cluster-eta.png)
+![仪表盘底部 ETA 预览](docs/hud-v0.11.1-cluster-eta.png)
 
-设计稿：[v5 图标主评审板](docs/hud-design-v5-icons-simple.png) · [v5 上下文合成板](docs/hud-design-v5-icons-context.png) · [规划 v3](docs/hud-design-plan-v3.md)
+设计稿：[v5 图标主评审板](docs/hud-design-v5-icons-simple.png) · [v5 上下文合成板](docs/hud-design-v5-icons-context.png) · [v6 底部 ETA 设计稿](docs/hud-design-v6-cluster-eta.png)（[SVG](docs/hud-design-v6-cluster-eta.svg)）· [规划 v3](docs/hud-design-plan-v3.md)
 
 ## 开发与发布
 
@@ -136,7 +137,7 @@ http://<车机热点IP>:8787/
 python tools/run-checks.py
 
 # 本地构建
-python tools/build-release.py --out dist --tag v0.11.0-dev --repo HinSIU/carwith-mgu
+python tools/build-release.py --out dist --tag v0.11.1-dev --repo HinSIU/carwith-mgu
 ```
 
 - `dev` 推送自动运行 Checks；开发测试使用 `v*-dev` tag（预发布，不更新 Store catalog）。
@@ -155,7 +156,7 @@ python tools/build-release.py --out dist --tag v0.11.0-dev --repo HinSIU/carwith
 
 ## 文档与许可
 
-- [CHANGELOG.md](CHANGELOG.md) · [docs/v0.11.0-changes.md](docs/v0.11.0-changes.md) · [docs/v0.11.0-vehicle-verify.md](docs/v0.11.0-vehicle-verify.md) · [docs/v0.10.7-changes.md](docs/v0.10.7-changes.md) · [docs/v0.10.6-changes.md](docs/v0.10.6-changes.md) · [docs/v0.10.5-changes.md](docs/v0.10.5-changes.md)
+- [CHANGELOG.md](CHANGELOG.md) · [docs/v0.11.1-changes.md](docs/v0.11.1-changes.md) · [docs/v0.11.0-changes.md](docs/v0.11.0-changes.md) · [docs/v0.11.0-vehicle-verify.md](docs/v0.11.0-vehicle-verify.md) · [docs/v0.10.7-changes.md](docs/v0.10.7-changes.md) · [docs/v0.10.6-changes.md](docs/v0.10.6-changes.md) · [docs/v0.10.5-changes.md](docs/v0.10.5-changes.md)
 - [docs/project-plan.md](docs/project-plan.md) · [docs/progress.md](docs/progress.md)
 - [docs/v0.10.2-fixes.md](docs/v0.10.2-fixes.md) · [docs/v0.10.0-fixes.md](docs/v0.10.0-fixes.md)
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)

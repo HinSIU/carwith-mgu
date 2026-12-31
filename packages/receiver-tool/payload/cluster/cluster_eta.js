@@ -4,10 +4,22 @@
  * CarWith cluster bottom ETA service (target panel, z=22, 400x40).
  *
  * Reads eta.json / nav.json / display.json every 120 ms and renders the ETA
- * row (remaining time · distance · arrival clock) with cluster-render.
+ * row (remaining time | distance | arrival clock) with cluster-render.
  * Hidden entirely when navigation is inactive, eta is inactive/stale/rejected,
  * fields are null or any validation check is false; never draws "--" or an
  * empty placeholder. Transparent layer, no backdrop card.
+ *
+ * Style v6 ("xview-v1", aligned with the top xView tokens):
+ *   layer 400x40 transparent, CY=20, BASELINE=round(20 + 0.40*28)=31,
+ *   x0=round((400-total)/2); value 28px bold #F2F6FB, unit 16px #8EA6BF,
+ *   icon stroke #CBD8E6, accent #FF9A4A, hub #F2F6FB, hairline separator
+ *   RGB(210,224,240) per-row sine peak alpha 70/255 over y=9..31,
+ *   text 1px 8-direction outline #02060C@94% (units too), icons no outline,
+ *   ICON_BOX=30, ICON_GAP=8, VALUE_GAP=5, SEP_GAP=14, SEP_W=1 (block 29).
+ *   Groups: [clock] {t} 分钟 | [road] {d} km | [flag] {HH:MM}.
+ *   Fallback A (time+distance+arrival) -> B (time+distance) -> C (time only),
+ *   decided by real text width (never shrinks the font).
+ *   Estimate state: text, icons and accent all C_UNIT, "~" prefix on values.
  *
  * Node 8.16.2 / ES2017 only.
  */
@@ -30,11 +42,31 @@ const Y_MAX = 690;
 const ETA_MAX_AGE_MS = 15000;
 const NAV_MAX_AGE_MS = 7000;
 
-const C_WHITE = [242, 246, 251, 255];
-const C_ACCENT = [255, 154, 74, 255];
-const C_UNIT = [142, 166, 191, 255];
-const C_SEP = [142, 166, 191, 153];
-const C_OUTLINE = [2, 6, 12, 240];
+/* style v6 ("xview-v1") tokens and geometry (all in 400x40 layer pixels) */
+const C_WHITE = [242, 246, 251, 255];      // #F2F6FB value text
+const C_UNIT = [142, 166, 191, 255];       // #8EA6BF unit / estimate colour
+const C_ICON = [203, 216, 230, 255];       // #CBD8E6 icon stroke
+const C_ACCENT = [255, 154, 74, 255];      // #FF9A4A accent
+const C_HUB = [242, 246, 251, 255];        // #F2F6FB clock hub dot
+const C_OUTLINE = [2, 6, 12, 240];         // #02060C @94% text outline
+const SEP_RGB = [210, 224, 240];           // hairline RGB, alpha per row
+const SEP_ALPHA_PEAK = 70;                 // peak alpha 70/255
+const C_SEP = [142, 166, 191, 153];        // legacy v4 separator export (unused)
+
+const S_VALUE = 28;
+const S_UNIT = 16;
+const ICON_BOX = 30;
+const ICON_GAP = 8;
+const VALUE_GAP = 5;
+const SEP_GAP = 14;
+const SEP_W = 1;
+const SEP_BLOCK = SEP_GAP + SEP_W + SEP_GAP;
+const CY = 20;
+const BASELINE = Math.round(CY + 0.40 * S_VALUE);
+const SEP_Y0 = 9;
+const SEP_Y1 = 31;
+const KEY_VERSION = 2;
+const STYLE_REV = 'xview-v1';
 
 function log(message) {
     process.stderr.write('carwith-cluster-eta: ' + String(message) + '\n');
@@ -169,125 +201,171 @@ function estimateStyle(eta, display) {
     return !!(eta && eta.estimate === true && display && display.etaShowEstimate === true);
 }
 
-function makeParts(eta, display) {
-    const est = estimateStyle(eta, display);
-    const prefix = est ? '~' : '';
-    const numColor = est ? C_UNIT : C_WHITE;
-    const unitColor = C_UNIT;
-    const sepColor = est ? C_UNIT : C_SEP;
-    const arrivalColor = est ? C_UNIT : C_ACCENT;
-    const timeText = prefix + Math.round(Number(eta.remainingMinutes)) + '分钟';
-    const kmNumber = prefix + formatKmNumber(eta.remainingKm);
-    const kmUnit = ' km';
-    const arrival = prefix + arrivalHHMM(eta.etaEpochSecond);
+function styleColors(est) {
     return {
-        estimate: est,
-        timeText: timeText,
-        kmNumber: kmNumber,
-        kmUnit: kmUnit,
-        arrivalText: arrival,
-        flag: { kind: 'icon', icon: 'flag', w: 20, color: unitColor, dot: est ? C_UNIT : C_ACCENT },
-        time: { kind: 'text', text: timeText, size: 26, bold: true, color: numColor },
-        sep1: { kind: 'text', text: ' · ', size: 24, bold: false, color: sepColor },
-        km: { kind: 'text', text: kmNumber, size: 26, bold: true, color: numColor },
-        unit: { kind: 'text', text: kmUnit, size: 16, bold: false, color: unitColor },
-        sep2: { kind: 'text', text: ' · ', size: 24, bold: false, color: sepColor },
-        clock: { kind: 'icon', icon: 'clock', w: 20, color: unitColor },
-        arrival: { kind: 'text', text: arrival, size: 24, bold: true, color: arrivalColor },
+        num: est ? C_UNIT : C_WHITE,
+        unit: C_UNIT,
+        iconStroke: est ? C_UNIT : C_ICON,
+        accent: est ? C_UNIT : C_ACCENT,
+        hub: est ? C_UNIT : C_HUB,
+        sepRgb: est ? [C_UNIT[0], C_UNIT[1], C_UNIT[2]] : [SEP_RGB[0], SEP_RGB[1], SEP_RGB[2]],
     };
 }
 
-function partWidth(font, part) {
-    if (part.kind === 'icon') return part.w + 4;
-    return util.textWidth(font, part.text, part.size);
+function alphaColor(rgbColor, alpha255) {
+    return util.withAlpha(rgbColor, alpha255 / 255);
 }
 
 /**
- * Compose the ETA row with width fallback A -> B -> C:
- *  A: time + km + arrival; B: time + km; C: time only. Never shrinks text
- * below 20px (the fixed sizes are 16/24/26). Returns {combo, parts, width, ...}.
+ * Compose the ETA row with width fallback A -> B -> C (real text measurement):
+ *  A: [clock] {t} 分钟 | [road] {d} km | [flag] {HH:MM}
+ *  B: [clock] {t} 分钟 | [road] {d} km
+ *  C: [clock] {t} 分钟   (time only; the old C flag mismatch is gone)
+ * Font sizes stay 28/16 (never shrunk). Returns {combo, parts, width, ...};
+ * every part has kind 'icon' | 'gap' | 'sep' | 'text', width `w` and `off`.
  */
 function composeEtaRow(eta, display, font) {
-    const p = makeParts(eta, display);
-    const groups = {
-        flag: [p.flag],
-        time: [p.time],
-        sep1: [p.sep1],
-        km: [p.km, p.unit],
-        sep2: [p.sep2],
-        clock: [p.clock],
-        arrival: [p.arrival],
+    const est = estimateStyle(eta, display);
+    const prefix = est ? '~' : '';
+    const colors = styleColors(est);
+    const timeNum = prefix + String(Math.round(Number(eta.remainingMinutes)));
+    const kmNumber = prefix + formatKmNumber(eta.remainingKm);
+    const arrivalText = prefix + arrivalHHMM(eta.etaEpochSecond);
+
+    function mkGap(w) { return { kind: 'gap', w: w }; }
+    function mkText(text, size, bold, color) {
+        return { kind: 'text', text: text, size: size, bold: !!bold, color: color, w: util.textWidth(font, text, size) };
+    }
+    function mkIcon(icon) {
+        return { kind: 'icon', icon: icon, w: ICON_BOX, color: colors.iconStroke, accent: colors.accent, hub: colors.hub };
+    }
+    function group(icon, num, unit) {
+        const parts = [mkIcon(icon), mkGap(ICON_GAP), mkText(num, S_VALUE, true, colors.num)];
+        if (unit) parts.push(mkGap(VALUE_GAP), mkText(unit, S_UNIT, false, colors.unit));
+        return parts;
+    }
+    function mkSep() {
+        return {
+            kind: 'sep', w: SEP_BLOCK, gap: SEP_GAP, lineW: SEP_W, y0: SEP_Y0, y1: SEP_Y1,
+            peak: SEP_ALPHA_PEAK, rgb: colors.sepRgb.slice(),
+            color: [colors.sepRgb[0], colors.sepRgb[1], colors.sepRgb[2], SEP_ALPHA_PEAK],
+        };
+    }
+    function copy(list) {
+        return list.map(function (p) { return Object.assign({}, p); });
+    }
+    const G1 = group('clock', timeNum, '分钟');
+    const G2 = group('road', kmNumber, 'km');
+    const G3 = group('flag', arrivalText, null);
+    const cands = {
+        A: copy(G1).concat([mkSep()], copy(G2), [mkSep()], copy(G3)),
+        B: copy(G1).concat([mkSep()], copy(G2)),
+        C: copy(G1),
     };
-    function build(keys) {
-        let parts = [];
-        for (let i = 0; i < keys.length; i++) {
-            parts = parts.concat(groups[keys[i]]);
-        }
-        let width = 0;
-        for (let i = 0; i < parts.length; i++) width += partWidth(font, parts[i]);
-        return { parts: parts, width: width };
+    function prep(list) {
+        let off = 0;
+        const parts = list.map(function (p) {
+            const q = Object.assign({}, p, { off: off });
+            off += q.w;
+            return q;
+        });
+        return { parts: parts, total: off };
     }
+    const built = { A: prep(cands.A), B: prep(cands.B), C: prep(cands.C) };
     let combo = 'A';
-    let built = build(['flag', 'time', 'sep1', 'km', 'sep2', 'clock', 'arrival']);
-    if (built.width > LAYER_W) {
+    if (built.A.total > LAYER_W) {
         combo = 'B';
-        built = build(['flag', 'time', 'sep1', 'km']);
+        if (built.B.total > LAYER_W) combo = 'C';
     }
-    if (built.width > LAYER_W) {
-        combo = 'C';
-        built = build(['flag', 'time']);
-    }
+    const sel = built[combo];
     return {
         combo: combo,
-        parts: built.parts,
-        width: built.width,
-        estimate: p.estimate,
-        timeText: p.timeText,
-        kmNumber: p.kmNumber,
-        kmUnit: p.kmUnit,
-        arrivalText: p.arrivalText,
-        flag: p.flag,
-        clock: p.clock,
+        parts: sel.parts,
+        width: sel.total,
+        estimate: est,
+        colors: colors,
+        timeText: timeNum + '分钟',
+        kmNumber: kmNumber,
+        kmUnit: 'km',
+        arrivalText: arrivalText,
+        baseline: BASELINE,
+        style: STYLE_REV,
+        totals: { A: built.A.total, B: built.B.total, C: built.C.total },
     };
 }
 
-function drawFlag(ctx, x, color, dotColor) {
-    // thin flag: pole with an orange dot, small pennant
-    ctx.line(x + 3, 9, x + 3, 27, 1.5, color);
-    ctx.line(x + 3, 10, x + 14, 13, 1.5, color);
-    ctx.line(x + 14, 13, x + 3, 16, 1.5, color);
-    ctx.fillCircle(x + 3, 8.5, 2.2, dotColor);
+function drawClockIcon(cv, cx, cy, stroke, accent, hub) {
+    cv.strokeCircle(cx, cy, 13.2, 1.55, alphaColor(stroke, 220));
+    cv.line(cx, cy - 12.3, cx, cy - 9.8, 1.5, alphaColor(stroke, 230));
+    cv.line(cx + 9.8, cy, cx + 12.3, cy, 1.5, alphaColor(stroke, 140));
+    cv.line(cx, cy + 9.8, cx, cy + 12.3, 1.5, alphaColor(stroke, 140));
+    cv.line(cx - 12.3, cy, cx - 9.8, cy, 1.5, alphaColor(stroke, 140));
+    cv.line(cx, cy, cx, cy - 8.4, 2.3, accent);
+    cv.line(cx, cy, cx + 4.8, cy + 2.9, 2.3, accent);
+    cv.fillCircle(cx, cy, 2.1, hub);
 }
 
-function drawClock(ctx, x, color) {
-    // thin 18px clock
-    const cx = x + 9, cy = 18, r = 7;
-    ctx.strokeCircle(cx, cy, r, 1.5, color);
-    ctx.line(cx, cy, cx, cy - 4.5, 1.5, color);
-    ctx.line(cx, cy, cx + 3.5, cy + 1.5, 1.5, color);
+function drawRoadIcon(cv, cx, cy, stroke, accent) {
+    cv.line(cx - 9.5, cy + 12.0, cx - 4.8, cy - 11.0, 1.9, stroke);
+    cv.line(cx + 9.5, cy + 12.0, cx + 4.8, cy - 11.0, 1.9, stroke);
+    cv.line(cx, cy + 10.0, cx, cy + 6.0, 1.5, stroke);
+    cv.line(cx, cy + 3.4, cx, cy - 0.6, 1.5, stroke);
+    cv.line(cx, cy - 3.8, cx, cy - 8.8, 1.7, accent);
+    cv.fillCircle(cx, cy - 11.0, 2.0, accent);
+}
+
+function drawFlagIcon(cv, cx, cy, stroke, accent) {
+    cv.line(cx - 6.5, cy + 14.0, cx - 6.5, cy - 11.0, 1.9, stroke);
+    cv.polyline([
+        [cx - 6.5, cy - 10.5],
+        [cx + 8.0, cy - 6.0],
+        [cx - 6.5, cy - 1.5],
+    ], 1.9, stroke, false);
+    cv.fillCircle(cx - 6.5, cy + 14.0, 2.2, accent);
+}
+
+function drawEtaIcon(cv, name, cx, cy, stroke, accent, hub) {
+    if (name === 'clock') drawClockIcon(cv, cx, cy, stroke, accent, hub);
+    else if (name === 'road') drawRoadIcon(cv, cx, cy, stroke, accent);
+    else if (name === 'flag') drawFlagIcon(cv, cx, cy, stroke, accent);
+}
+
+function drawSepHairline(cv, x, rgb) {
+    for (let y = SEP_Y0; y <= SEP_Y1; y++) {
+        const t = (y - SEP_Y0) / Math.max(1, SEP_Y1 - SEP_Y0);
+        const a = Math.sin(Math.PI * t) * SEP_ALPHA_PEAK;
+        if (a > 1) cv.blend(x, y, rgb[0], rgb[1], rgb[2], a / 255);
+    }
 }
 
 function renderEtaRow(eta, display, font) {
     const composed = composeEtaRow(eta, display, font);
     const cv = new util.HudCanvas(LAYER_W, LAYER_H);
-    let x = Math.round((LAYER_W - composed.width) / 2);
-    const baseline = 27;
+    const x0 = Math.round((LAYER_W - composed.width) / 2);
     for (let i = 0; i < composed.parts.length; i++) {
         const part = composed.parts[i];
         if (part.kind === 'icon') {
-            if (part.icon === 'flag') drawFlag(cv, x, part.color, composed.flag.dot);
-            else if (part.icon === 'clock') drawClock(cv, x, part.color);
-            x += part.w + 4;
-            continue;
+            drawEtaIcon(cv, part.icon, x0 + part.off + ICON_BOX / 2, CY, part.color, part.accent, part.hub);
+        } else if (part.kind === 'sep') {
+            drawSepHairline(cv, Math.round(x0 + part.off + SEP_GAP), part.rgb);
+        } else if (part.kind === 'text') {
+            cv.drawOutlinedText(font, part.text, x0 + part.off, BASELINE, 0, part.size, part.color, 'left', part.bold, C_OUTLINE, 1);
         }
-        const w = util.textWidth(font, part.text, part.size);
-        cv.drawOutlinedText(font, part.text, x, baseline, 0, part.size, part.color, 'left', part.bold, C_OUTLINE, 1);
-        x += w;
     }
     const texts = composed.parts.filter(function (pt) { return pt.kind === 'text'; })
         .map(function (pt) { return pt.text; }).join('');
-    const key = [1, composed.combo, texts, composed.estimate ? 1 : 0, composed.estimate ? '~' : '', baseline].join('|');
-    return { canvas: cv, combo: composed.combo, width: composed.width, estimate: composed.estimate, key: key, texts: texts };
+    const key = [KEY_VERSION, composed.combo, texts, composed.estimate ? 1 : 0, composed.estimate ? '~' : '', BASELINE, STYLE_REV].join('|');
+    return {
+        canvas: cv, combo: composed.combo, width: composed.width, estimate: composed.estimate,
+        key: key, texts: texts, baseline: BASELINE, style: STYLE_REV,
+    };
+}
+
+function canCompose(eta) {
+    return !!(eta && typeof eta === 'object' &&
+        typeof eta.remainingMinutes === 'number' && isFinite(eta.remainingMinutes) &&
+        typeof eta.remainingKm === 'number' && isFinite(eta.remainingKm) &&
+        typeof eta.etaEpochSecond === 'number' && isFinite(eta.etaEpochSecond));
 }
 
 /* ---------- controller ---------- */
@@ -317,6 +395,7 @@ function createEtaController(options) {
         lastDisplay: null,
         lastEta: null,
         combo: '',
+        width: null,
         targetState: '',
         closed: false,
     };
@@ -392,6 +471,9 @@ function createEtaController(options) {
                 target: args.target,
             },
             renderedKey: self.renderedKey || '',
+            style: STYLE_REV,
+            combo: self.combo || '',
+            width: typeof self.width === 'number' ? self.width : null,
             upload: {
                 bytesTotal: self.upload.bytesTotal,
                 lastFrameBytes: self.upload.lastFrameBytes,
@@ -442,6 +524,15 @@ function createEtaController(options) {
         if (!self.ready) {
             self.reason = el.visible ? 'waiting_renderer' : el.reason;
             self.visible = false;
+            self.combo = '';
+            self.width = null;
+            if (canCompose(eta) && self.font) {
+                try {
+                    const pendingRow = composeEtaRow(eta, display, self.font);
+                    self.combo = pendingRow.combo;
+                    self.width = pendingRow.width;
+                } catch (e) {}
+            }
             return writeDiag(now);
         }
         const font = getFont();
@@ -458,6 +549,15 @@ function createEtaController(options) {
             self.reason = el.reason;
             self.renderedKey = '';
             self.lastKey = '';
+            self.combo = '';
+            self.width = null;
+            if (canCompose(eta)) {
+                try {
+                    const hiddenRow = composeEtaRow(eta, display, font);
+                    self.combo = hiddenRow.combo;
+                    self.width = hiddenRow.width;
+                } catch (e) {}
+            }
             return writeDiag(now);
         }
         // visible path
@@ -495,6 +595,7 @@ function createEtaController(options) {
         self.visible = true;
         self.reason = '';
         self.combo = rendered.combo;
+        self.width = rendered.width;
         return writeDiag(now);
     }
 
@@ -552,9 +653,17 @@ function runFixture(args) {
         summary = {
             name: fixture.name || 'eta-fixture', visible: true, combo: rendered.combo,
             width: rendered.width, estimate: rendered.estimate, key: rendered.key,
+            baseline: rendered.baseline, style: rendered.style,
         };
     } else {
-        summary = { name: fixture.name || 'eta-fixture', visible: false, reason: el.reason };
+        summary = { name: fixture.name || 'eta-fixture', visible: false, reason: el.reason, style: STYLE_REV };
+        if (canCompose(eta)) {
+            try {
+                const row = composeEtaRow(eta, display, font);
+                summary.combo = row.combo;
+                summary.width = row.width;
+            } catch (e) {}
+        }
     }
     console.log(JSON.stringify(summary));
     return summary;
@@ -598,7 +707,26 @@ module.exports = {
     C_WHITE: C_WHITE,
     C_ACCENT: C_ACCENT,
     C_UNIT: C_UNIT,
+    C_ICON: C_ICON,
+    C_HUB: C_HUB,
     C_OUTLINE: C_OUTLINE,
+    C_SEP: C_SEP,
+    SEP_RGB: SEP_RGB,
+    SEP_ALPHA_PEAK: SEP_ALPHA_PEAK,
+    S_VALUE: S_VALUE,
+    S_UNIT: S_UNIT,
+    ICON_BOX: ICON_BOX,
+    ICON_GAP: ICON_GAP,
+    VALUE_GAP: VALUE_GAP,
+    SEP_GAP: SEP_GAP,
+    SEP_W: SEP_W,
+    SEP_BLOCK: SEP_BLOCK,
+    CY: CY,
+    BASELINE: BASELINE,
+    SEP_Y0: SEP_Y0,
+    SEP_Y1: SEP_Y1,
+    KEY_VERSION: KEY_VERSION,
+    STYLE_REV: STYLE_REV,
     parseArgs: parseArgs,
     parseDisplay: parseDisplay,
     navActiveNow: navActiveNow,

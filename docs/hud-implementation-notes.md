@@ -1,4 +1,4 @@
-# HUD 导航图标 / 底部 ETA 实现说明（v0.11.0-dev）
+# HUD 导航图标 / 底部 ETA 实现说明（v0.11.0-dev / v0.11.1-dev）
 
 本说明对应 `docs/hud-design-plan-v3.md`、`docs/hud-design-v5-icons-simple.svg`、`docs/hud-design-v5-icons-context.svg` 与 `docs/hud-design-plan.md`（v2.2）的实现落地。**仅实现导航态**：非导航状态一律隐藏（HUD 无 L-lane/hold 保留期），视觉服务非导航不抓帧，只在状态变化时写一次 inactive 结果；图纸与截图不作为仓库资产入库。
 
@@ -16,7 +16,7 @@
 | `packages/receiver-tool/payload/cluster/hud_nav.js` | `carwith-hud` 服务：120 ms 轮询、2 次导航确认、`ClusterRender('carwith_hud')`、claim（2 s touch）、`/run/carwith/hud.json` v2（无任何 ETA 字段） |
 | `packages/receiver-tool/payload/vision/*` | Python 3.12 标准库视觉服务：共享抓帧（1 次/2 s）、S1/S3 车道、ETA OCR（26 字符模板） |
 | `packages/receiver-tool/payload/vision/eta_templates.json` | 随包模板（16×24 8-bit base64，version 1，hash 固定），由 `tools/eta_templates_build.py` 从现有字体图集离线生成 |
-| `packages/receiver-tool/payload/cluster/cluster_eta.js` | `carwith-cluster-eta` 服务：`target panel`、z=22、`(470,etaClusterY,400,40)`，A→B→C 宽度回退，估算样式，`/run/carwith/cluster-eta.json` |
+| `packages/receiver-tool/payload/cluster/cluster_eta.js` | `carwith-cluster-eta` 服务：`target panel`、z=22、`(470,etaClusterY,400,40)`，**v6 对齐 xView 样式（`STYLE_REV='xview-v1'`，`KEY_VERSION=2`）**，A→B→C 真实字宽回退（C 仅时间，修正旧旗帜错配），估算态全 `C_UNIT`，`/run/carwith/cluster-eta.json`（追加 `style/combo/width`） |
 | `packages/receiver-tool/units/carwith-{hud,vision,cluster-eta}.service` | 三个新 systemd unit（vision 使用 `/var/opt/mgu-python/current/bin/python3`，Nice=10） |
 
 未修改的禁止文件：`cluster_media.js`、`cluster_render_client.js`、`payload/navd/*`、`vehicle_bridge.js`、`jpeg_decoder.js`、`install.js`、`tools/build-release.py`、`tools/run-checks.py`。
@@ -35,6 +35,7 @@
 - 视觉服务：`should_capture = navActive && ((hud && hudShowLanes) || etaOnCluster)`，共享同一内存帧、不落帧文件；失败退避 3/10/30/60 s；非导航只在状态变化时写一次 `rejectReason:"nav_inactive"`。
 - ETA 5 重校验（present/format/range/continuity/cross）全 true 才 active；`etaText` 成功为 `{t}分钟 · {d}公里 · {HH:MM}到达`（`<1` 归一 remainingMinutes=1 并保留原文）；失败三数值与 etaText 全 null、`rejectReason` 取首个失败项；`estimate` 恒 false。
 - `cluster-eta` 隐藏时整层 `visible:false`，不画 `--`、不留空块；`renderedKey` 不变零重绘；`ready` 重灌整帧。
+- `cluster-eta` 样式 v6（`v0.11.1-dev` 生效，2026-12-31，`STYLE_REV='xview-v1'`，取代 v4 旧样式；设计稿 `docs/hud-design-v6-cluster-eta.svg` / `.png`，实现预览 `docs/hud-design-v6-eta-preview.png`，变更说明 `docs/v0.11.1-changes.md`）：三组 `[时钟] {t} 分钟 │ [道路] {d} km │ [旗帜] {HH:MM}`；`S_VALUE=28` 粗体 `#F2F6FB`、`S_UNIT=16` 非粗体 `#8EA6BF`（`km` 无前导空格）、图标 `C_ICON=#CBD8E6` + `C_ACCENT=#FF9A4A` + `C_HUB=#F2F6FB`（30 单位设计框，圆头，`HudCanvas` 自绘，无描边）、文字 1px 八向 `C_OUTLINE=#02060C@94%` 描边（数值与单位同）、组间渐隐竖线 `SEP_RGB=[210,224,240]` 逐行 `a=sin(πt)*70` y=9..31（估算态改 `C_UNIT` RGB 142,166,191）、`ICON_BOX=30`/`ICON_GAP=8`/`VALUE_GAP=5`/`SEP_GAP=14`/`SEP_W=1`（分隔块 29）、`CY=20`、`BASELINE=31`、`x0=round((400-total)/2)`；透明无底卡。基准实测 A=387.78（x0=6）/ B=246.11（x0=77）/ C=107.67（x0=146）/ 估算 A=436.78→B=278.78（x0=61）；`999/999`→B 269.44、`9999/9999`→B 302.11、`9999999/9999999`→B 400.11>400→C 189.33；极小值估算 1/1 三组仍 A=394.78。回退按真实 `textWidth` 只减组、不缩字号；C 档仅 `[时钟] {t} 分钟`（修正旧 C 旗帜错配）。估算态 `etaShowEstimate===true && eta.estimate===true`：`~` 前缀 + 文字/图标/分隔线全部 `C_UNIT`，仍走回退。`renderedKey`：`[2, combo, texts, est?1:0, est?'~':'', 31, 'xview-v1'].join('|') + '|y=' + y`；`cluster-eta.json` 追加 `style`/`combo`/`width`（隐藏态若可算也写入，不可算 `combo:""`、`width:null`），其余诊断字段与 `eta.json` v1 契约未改。
 
 ## 4. 离线用法与验证
 
@@ -61,21 +62,25 @@ python tools/eta_templates_build.py --check
 # 离线渲染 PNG（不连接 socket）
 node packages/receiver-tool/payload/cluster/hud_nav.js --dump-dir /tmp/hud --fixture tests/fixtures/hud/fc-approach.json
 node packages/receiver-tool/payload/cluster/cluster_eta.js --dump-dir /tmp/eta --fixture tests/fixtures/hud/eta-basic.json
+node packages/receiver-tool/payload/cluster/cluster_eta.js --dump-dir /tmp/eta --fixture tests/fixtures/hud/eta-wide.json
+node packages/receiver-tool/payload/cluster/cluster_eta.js --dump-dir /tmp/eta --fixture tests/fixtures/hud/eta-estimate.json
 ```
 
 实车字体差异：使用 `tools/eta_templates_calib.py --font-dir <含 font-meta.json/font-atlas.bin.gz 的目录> --out /var/opt/carwith/eta-templates.json` 生成覆盖文件（不抽截图字形），重启 `carwith-vision` 生效。
 
-离线预览图（v0.11.0-dev，由上述 dump 生成后复制到 `docs/`，HUD/ETA 合成到深色底 `#070C12`）：
+离线预览图（v0.11.0-dev / v0.11.1-dev，由上述 dump 生成后复制到 `docs/`，HUD/ETA 合成到深色底 `#070C12`）：
 - `docs/hud-v0.11.0-fc-approach.png`（800×480，全高 F-C approach）
 - `docs/hud-v0.11.0-fc-action.png`（800×480，全高 F-C action）
 - `docs/hud-v0.11.0-fc-unknown.png`（800×480，L2 + L1 `?`）
 - `docs/hud-v0.11.0-half-approach.png`（800×480，半屏 S-B）
 - `docs/hud-v0.11.0-l2-no-lanes.png`（800×480，L2 无车道）
 - `docs/hud-v0.11.0-l3-minimal.png`（800×480，L3 仅转向）
-- `docs/hud-v0.11.0-cluster-eta.png`（400×40，底部 ETA C1 组合 A）
+- `docs/hud-v0.11.1-cluster-eta.png`（400×40，底部 ETA C1 组合 A，**v6 对齐 xView**：`[时钟] 13 分钟 │ [道路] 8.6 km │ [旗帜] 15:06`，由实现 `cluster_eta.js --dump-dir` 的透明层合成 `#070C12`；原名 `docs/hud-v0.11.0-cluster-eta.png`，`v0.11.1-dev` 改名；与 `docs/hud-v0.11.0-cluster-eta-preview.png` 字节一致，6871 字节）
+- `docs/hud-design-v6-eta-preview.png`（1600 宽 v6 评审板，由 `tools/eta_style_preview.js` 生成，评审/对照用不改生产代码）
+- `docs/hud-design-v6-cluster-eta.svg`（1800×3360 手写设计板）/ `docs/hud-design-v6-cluster-eta.png`（Edge headless 渲染，取代 `hud-design-v4-cluster-eta.svg` §样式；v4 文件只读保留）
 - `docs/hud-design-v5-icons-simple.png`（1800×6270）/ `docs/hud-design-v5-icons-context.png`（1800×2340，Edge headless 渲染）
 
-对应 fixture：`tests/fixtures/hud/{fc-approach,fc-action,fc-unknown,half-approach,l2-no-lanes,l3-minimal,eta-basic}.json`。
+对应 fixture：`tests/fixtures/hud/{fc-approach,fc-action,fc-unknown,half-approach,l2-no-lanes,l3-minimal,eta-basic,eta-wide,eta-estimate}.json`（后两个为 `v0.11.1-dev` 新增可选 fixture：`9999/9999` 回退 B、估算 B）。
 
 ## 5. 回滚
 
@@ -98,4 +103,5 @@ node packages/receiver-tool/payload/cluster/cluster_eta.js --dump-dir /tmp/eta -
 - 视觉抓帧失败时 `eta.json` 的 `rejectReason` 枚举不含 `capture_failed/grabber_missing`，映射为 `stale`（无新鲜帧）；模板缺失/损坏分别为 `templates_missing` / `templates_invalid`。
 - 车道识别在无分隔线的宽 ROI（`laneSplitTopWide`）要求至少 2 个等宽 span，避免把路面喷涂箭头误当车道；彩色卡分类函数已实现但 S1/S3 导航不展示彩色卡车道。
 - 等待 `ready` 或渲染层尺寸不可用等内部原因写入 `hud.json.rejectReason` 的字符串（如 `font_unavailable`、`target_transient_timeout`）为诊断扩展值，不改变外部让出优先级语义。
-- 估算态样式（`etaShowEstimate` + `estimate=true`）给时间/里程/时刻加 `~` 前缀并整组使用 `#8EA6BF`；本期 OCR 恒输出 `estimate=false`，仅单测覆盖。
+- 估算态样式（`etaShowEstimate` + `estimate=true`）给各显示数值加 `~` 前缀，文字/图标（stroke·accent·hub）/分隔竖线全部使用 `C_UNIT #8EA6BF`，仍按宽度回退（基准自然落 B）；本期 OCR 恒输出 `estimate=false`，仅单测/离线 fixture 覆盖。
+- 底部 ETA v6 的 1px 八向 `#02060C@94%` 文字描边为**有意差异**：顶部 xView 代码用 `drawPlainText` 无描边；底部 ETA 叠在原厂状态行带，需保证深浅底均可读。图标不描边。

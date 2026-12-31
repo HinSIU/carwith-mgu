@@ -298,7 +298,9 @@ S1 全屏导航 / S2 全屏非导航 / S3 非全屏导航 / S4 非全屏非导�
 
 我方可视层（参考）：`layer.base` map `(416,120,1088,480)`、`layer.top` xView `(720,xviewY=22,480,78)`、`layer.bc` `(1268,186,392,338)`；原厂：底缺口 x≈694..1226、底白线 y≈644、状态行基线 y=700（`195 km` x=210、`23:41` x=352、`COMFORT` x=880、`D` x=1018、`+7.0°C` x=1074）。
 
-### 5.7 样式
+### 5.7 样式（v4 原稿）
+> **注（v0.11.1-dev，2026-12-31）**：本节样式已由 v6 改版取代，见 §5.10 与 `docs/hud-design-v6-cluster-eta.svg`（`docs/hud-design-v6-cluster-eta.png`）。下方内容保留为 v4 历史结论；槽位/生命周期/三分组仍有效，`docs/hud-design-v4-cluster-eta.svg` 只读保留不被覆盖。
+
 - 剩余时间 26 px 粗体 `#F2F6FB`（`13分钟`）+ 剩余里程 26 px 粗体 `8.5` + 单位 16 px `#8EA6BF` `km` + 到达时刻 24 px 粗体 `#FF9A4A`（`13:02`）；分隔符 ` · ` `#8EA6BF@60%`；细线时钟（ETA 前）+ 细线旗帜（到达前，旗杆橙点 `#FF9A4A`）；1 px `#02060C@94%` 描边；**无底卡、无边框**
 - 三种组合：A 时间 + 里程 + 时刻（宽≈345 ≤400）/ B 时间 + 里程 / C 仅时刻；超宽先省时刻再省里程，不缩到 20 px 以下
 - 无数据：整层隐藏，不画 `--`、不留空块
@@ -308,6 +310,23 @@ S1 全屏导航 / S2 全屏非导航 / S3 非全屏导航 / S4 非全屏非导�
 
 ### 5.9 独立服务
 `packages/receiver-tool/units/carwith-cluster-eta.service`（新增）+ `payload/vision/carwith_cluster_eta`（共享抓帧 + 模板 OCR + 写 `eta.json`）；不并入 `cluster_media.js`；`DisplaySettings` 增 `etaOnCluster` / `etaShowEstimate` / `etaClusterY`。
+
+### 5.10 v0.11.x 视觉改版：底部 ETA 对齐 xView 令牌（v6 · `STYLE_REV='xview-v1'`）
+
+> `v0.11.1-dev` 正式记录（2026-12-31，随预发布 `v0.11.1-dev` 交付，不进入 catalog；`v0.11.0-dev` 发布时底部 ETA 仍为 v4 旧样式）。本改版只改 `cluster_eta.js` 的绘制/令牌/组合/回退/`renderedKey`/诊断字段，**不改**层与几何（`target panel` z=22、`(470, etaClusterY, 400, 40)`、`etaClusterY` 600..690 默认 668、120 ms 轮询、eligibility/ready 重灌/隐藏逻辑）、`etaText` 诊断格式、`eta.json` v1 契约、OCR/模板/ROI、`payload/vision/*`、display 键、systemd unit。`docs/hud-design-v4-cluster-eta.svg` 只读保留，其 §样式由本稿取代；新设计稿为 `docs/hud-design-v6-cluster-eta.svg`（渲染 `docs/hud-design-v6-cluster-eta.png`），离线预览 `docs/hud-design-v6-eta-preview.png` / `docs/hud-v0.11.1-cluster-eta.png`（实现 dump 合成深底，原名 `hud-v0.11.0-cluster-eta.png`，与 `docs/hud-v0.11.0-cluster-eta-preview.png` 字节一致）。实现：`packages/receiver-tool/payload/cluster/cluster_eta.js`，`KEY_VERSION=2`、`STYLE_REV='xview-v1'`。变更摘要见 `docs/v0.11.1-changes.md`。
+
+- **令牌（对齐顶部 xView）**：`S_VALUE=28` 粗体 `#F2F6FB` [242,246,251,255]；`S_UNIT=16` 非粗体 `#8EA6BF` [142,166,191,255]；图标线 `C_ICON=#CBD8E6` [203,216,230,255]；点缀 `C_ACCENT=#FF9A4A` [255,154,74,255]；时钟中心白点 `C_HUB=#F2F6FB` [242,246,251,255]；文字 1px 八向描边 `C_OUTLINE=#02060C@94%` [2,6,12,240]（数值与单位同样描边；图标不描边）；渐隐竖线 `SEP_RGB=[210,224,240]`、`SEP_ALPHA_PEAK=70`（逐行 `t=(y-9)/22; a=sin(πt)*70; if(a>1)` blend `a/255`，y=9..31，1px）；旧 `C_SEP` 仅保留导出兼容（不用于绘制）。
+- **布局与宽度**：`ICON_BOX=30`、`ICON_GAP=8`、`VALUE_GAP=5`、`SEP_GAP=14`、`SEP_W=1`（分隔块 `SEP_BLOCK=29`）、`CY=20`、`BASELINE=round(20+0.40*28)=31`、`SEP_Y0=9`、`SEP_Y1=31`；`x0=round((400-total)/2)` 水平居中，整行按真实 `textWidth` 测量，**不缩字号**。三组：`G1=[时钟槽] 8 {prefix}{round(minutes)}@28白 5 分钟@16蓝灰`；`G2=[道路槽] 8 {prefix}{formatKmNumber(km)}@28白 5 km@16蓝灰`（整数不带小数，否则 1 位小数；`km` 无前导空格字符）；`G3=[旗帜槽] 8 {prefix}{HH:MM}@28白`（无单位、无“到达”后缀）。组间分隔竖线局部 `x=round(该列) y9..31`。
+- **实测宽度（1× px，本机字体）**：`G1=107.67`、`G2=109.44`、`G3=112.67`、分隔块 29；基准 `A=387.78`（≤400，x0=6）、`B=246.11`（x0=77）、`C=107.67`（x0=146）；估算态 `G1=124.00`、`G2=125.78`、`G3=129.00`，估算 A=436.78>400 自然落 B=278.78（x0=61）；`999/999`→B 269.44、`9999/9999`→B 302.11、`9999999/9999999`→B 400.11>400→C 189.33；极小值估算（1/1，`~` 前缀）三组仍 A=394.78。
+- **组合回退**：`total≤400`→A（三组：时间+里程+到达）；否则 B（`[时钟] {t} 分钟 │ [道路] {d} km`）；否则 C（仅时间 `[时钟] {t} 分钟`，修正旧 C 仍带旗帜槽的错配）；按真实测量只减组、不缩 28/16 字号与 30px 图标槽。
+- **图标几何（30 单位设计框中心 `(cx,cy)`，圆头，全部 `HudCanvas` 自绘，图标不描边）**：
+  - 时钟：外环 `strokeCircle(cx,cy,13.2,1.55,银@α220)`；四向刻度宽 1.5（上 `(cx,cy−12.3)→(cx,cy−9.8)` α230；右 `(cx+9.8,cy)→(cx+12.3,cy)`、下 `(cx,cy+9.8)→(cx,cy+12.3)`、左 `(cx−12.3,cy)→(cx−9.8,cy)` α140）；分针橙 `(cx,cy)→(cx,cy−8.4)` 宽 2.3；时针橙 `(cx,cy)→(cx+4.8,cy+2.9)` 宽 2.3；中心白点 `fillCircle(cx,cy,2.1,hub)`。
+  - 道路：左/右路缘 `(cx∓9.5,cy+12.0)→(cx∓4.8,cy−11.0)` 宽 1.9 银；中线虚线银宽 1.5 `(cx,cy+10.0)→(cx,cy+6.0)`、`(cx,cy+3.4)→(cx,cy−0.6)`；橙线宽 1.7 `(cx,cy−3.8)→(cx,cy−8.8)`；终点 `fillCircle(cx,cy−11.0,2.0,accent)`。
+  - 旗帜：旗杆 `(cx−6.5,cy+14.0)→(cx−6.5,cy−11.0)` 宽 1.9 银；旗面 `polyline([[cx−6.5,cy−10.5],[cx+8.0,cy−6.0],[cx−6.5,cy−1.5]],1.9,银,不填充)`；旗杆底橙点 `fillCircle(cx−6.5,cy+14.0,2.2,accent)`（底点下沿 `cy+16.2`，略超 30 框 1.2 单位，仍在 40px 层内）。
+- **估算态与隐藏**：`display.etaShowEstimate===true && eta.estimate===true` 时，文字、图标（stroke/accent/hub）、分隔线全部改 `C_UNIT`，各显示数值前加 `~`，仍走宽度回退（基准估算 B）；隐藏态整层 `visible:false`，不画 `--`、不留空块。
+- **`renderedKey` / 诊断**：`key = [2, combo, texts, est?1:0, est?'~':'', 31, 'xview-v1'].join('|')`，控制器再拼 `|y=`；样例 `2|A|13分钟8.6km15:06|0||31|xview-v1|y=668`、估算 B `2|B|~13分钟~8.6km|1|~|31|xview-v1|y=668`。`cluster-eta.json` 现有字段不变，追加 `style:'xview-v1'`、`combo`（A/B/C）、`width`（本次整行宽度；隐藏态若可算也写入，不可算 `combo:""`、`width:null`）。
+- **与 v4 差异 / 有意差异**：主读数 26→28px 粗体、到达时刻 24px 橙→28px 白（无“到达”）、分隔 `·` 圆点→渐隐竖线、旗帜槽由最左→到达组最右、图标 20px 简化→30 单位设计框（新增道路图标）、描边覆盖单位、`km` 去掉前导空格、C 档改时钟图标。**1px 描边为有意差异**：顶部 xView 代码用 `drawPlainText` 无描边；底部 ETA 叠在原厂状态行带需保证深浅底可读，故保留文字 1px 八向 `#02060C@94%` 描边（图标不描边）。
+- **测试**：`tests/node/cluster-eta.test.js` 更新为 v6（key `2|A|…|xview-v1`、图标 clock/road/flag、28/16px 文本、`km` 无前导空格、A/B/C 宽度与 `999/999`/`9999/9999`/7 位回退、估算 B 全 `C_UNIT`/橙 0、极小值估算仍 A、SEP 峰值 α≤70、诊断 style/combo/width、层像素统计）；新增可选 `tests/fixtures/hud/eta-wide.json`、`eta-estimate.json` 用于 dump 回退 B/估算 B。
 
 ---
 
@@ -466,7 +485,8 @@ WantedBy=multi-user.target
 | `hud-design-v4-icons-ar.svg` | 112 基线参数、6 图层、9 张金值卡（图形直接取自 `hud-design-icons.svg`，只读复用）、P1/P2 对照、unknown L0/L1、环岛几何 | 金值、`HUD_ICON_GRID_MIN_PX=88`、`HUD_ICON_RAIL_MIN_PX=48`、`k=0.28`、金值坐标 |
 | `hud-design-v4-lanes-nonnav.svg` | L-lane 右上安全带、L-laneh 默认 HIDDEN、`oemSpeedCluster` 三种相交、车道格四状态、尺寸档 | `main set({y:108})`→`(408,108,268,240)`；车道 6 格 44×54 世界 x410..674 y114..168；`half_nonnav_uncalibrated`、`oem_speed_cluster` |
 | `hud-design-v4-vision-roi.svg` | 9 张实拍底图（URL 编码引用）+ 新/旧 ROI 叠加 + ROI 表 | `laneFullCard`、`laneSplitTopCenter`、`laneSplitTopWide`、`laneFullCardFallback`、`F-full`、`F-split`；旧 `laneUpper`/`laneDashboard` 标「实测不符」 |
-| `hud-design-v4-cluster-eta.svg` | 1920×720 仪表盘底部 ETA：槽位 C1–C4、三组合、估算态、无数据、生命周期 | C1 `(470,668,400,40)`；26/16/24 px；`·` @60%；无底卡；导航结束立即隐藏 |
+| `hud-design-v4-cluster-eta.svg` | 1920×720 仪表盘底部 ETA：槽位 C1–C4、三组合、估算态、无数据、生命周期 | C1 `(470,668,400,40)`；26/16/24 px；`·` @60%；无底卡；导航结束立即隐藏（**§样式已被 v6 取代，文件只读保留**） |
+| `hud-design-v6-cluster-eta.svg`（v6 增补） | （同 `docs/hud-design-v6-cluster-eta.png`）v6 对齐 xView：1920×720 上下文/槽位 C1、令牌对照表、1×/3× 的 A/B/C/估算 B/隐藏态、图标 30 框几何、渐隐竖线、实测宽度与回退规则、`renderedKey` 样例 | C1 `(470,668,400,40)` z=22；28/16 px；`S_VALUE/S_UNIT/ICON_BOX=30/ICON_GAP=8/VALUE_GAP=5/SEP_GAP=14/SEP_W=1/CY=20/BASELINE=31/SEP_RGB/SEP_ALPHA_PEAK=70`；渐隐竖线 y=9..31；`STYLE_REV='xview-v1'`、`KEY_VERSION=2`；A 387.78 / B 246.11 / C 107.67 / 估算 B 278.78；无底卡 |
 | `hud-design-v4-state-machine.svg` | 显隐状态图、阶段机、双图标显隐、车道新鲜度、让出八级 + oemSpeedCluster、ETA 生命周期 | 八级顺序照 v2.2 §4.1；新增门控在优先级 6 内 |
 
 ### 10.2 现有设计稿处置（**不修改任何现有文件**）

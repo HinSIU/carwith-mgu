@@ -2,7 +2,9 @@
 
 更新时间：2026-12-31
 
-当前版本：`v0.11.0-dev`（dev 分支预发布，tag `v0.11.0-dev`，不进入 Store catalog；最近正式发布 `v0.10.7`）
+当前版本：`v0.11.1-dev`（dev 分支预发布，tag `v0.11.1-dev`，不进入 Store catalog；最近正式发布 `v0.10.7`）
+
+> 2026-12-31 `v0.11.1-dev`（预发布，不进入 catalog）：**底部 ETA 视觉对齐 xView（v6）**——`cluster_eta.js` 改用 `STYLE_REV='xview-v1'`（`KEY_VERSION=2`；28/16px、银灰图标+橙点缀、渐隐竖线、1px 描边有意差异、无底卡）、按真实字宽 A/B/C 回退（基准 A 387.78 / B 246.11 / C 107.67，C 仅时间修正旧旗帜错配）、估算态全 `C_UNIT`、`cluster-eta.json` 追加 `style/combo/width`；新增设计稿 `docs/hud-design-v6-cluster-eta.svg` / `.png` 与评审板 `docs/hud-design-v6-eta-preview.png`，`docs/hud-v0.11.0-cluster-eta.png` 按 v6 重新生成并改名为 `docs/hud-v0.11.1-cluster-eta.png`（与 `docs/hud-v0.11.0-cluster-eta-preview.png` 字节一致）；详见 `docs/v0.11.1-changes.md`、`docs/hud-design-plan-v3.md §5.10`；v0.11.0 历史见 `docs/v0.11.0-changes.md`。
 
 完整路线、里程碑与验收原则见 [project-plan.md](project-plan.md)。v0.6.0 后产品主线只保留两块：**仪表盘展示（中央屏 + BC 多功能卡）** 和 **HUD 展示（导航相关数据，内容/布局待定）**。
 
@@ -18,7 +20,7 @@
 | WP5 应用与 MGU Store 打包 | 进行中 | 接收器工具/OAP 应用打包、GitHub Actions Release 与 catalog、U盘离线安装、诊断收集（含 vehicle/ui 与应用日志 `carwith-ui.log`，调试包新增 `system.json` 重启诊断） | 应用实车验证后按反馈修正；应用连接控制/导航调试等支撑界面按需完善 |
 | WP6 导航态 HUD 图标（v0.11.0） | 已实现，待实车验证（M1-H） | `carwith-hud.service` + `payload/cluster/hud_{util,icons_simple,layout,stage,yield,render,nav}.js`、`hud_maneuver_map.json`；仅导航态触发（`active && !stale && actionCode∈{1,2}` 且 ≤7 s、2 次轮询确认），非导航隐藏并释放 claim；v5 简洁图标 19 kind（含 `fork_left`/`ramp_left` 镜像）、unknown L0 `nav-icon.png|jpg`/L1 `?`；F-C 双图标（主 96 + 副 48 去橙单色 + `随后 …`）、半屏 S-B（header + 主 84 + 5 格车道）、L2/L3 降级；阶段机 T=18s/MIN=300/MAX=800/回退 500/滞回 50/dwell 150；`status.txt`+claim 让出优先级；`/run/carwith/hud.json` v2（无 ETA）；`docs/hud-implementation-notes.md`、`docs/v0.11.0-changes.md` | 实车确认 `target hud` 通道/800×480 安全盒 `x132..676,y100..380`/半屏标称 `y228..384` 与 ≤20 px 溢出、`status.txt` 文本格式、claim 权限、48/84/96 px 风挡可读性、让出八级与 `hud.json` 字段 |
 | WP6 中控视觉车道（v0.11.0） | 已实现，待实车验证（M1-V） | `carwith-vision.service`（Python 3.12 标准库）+ `payload/vision/*`：`winston-grabber -s center -n 1` 共享抓帧 1 次/2 s（与 ETA 同帧、不落帧文件）；仅 S1/S3 导航车道，ROI `laneFullCard`/`laneFullCardFallback`/`laneSplitTopCenter`/`laneSplitTopWide`；深/亮/彩色卡分类、相对亮度高亮、`info=LABEL`（`未划线`）不拒整条；严格接受条件与失败/低置信/关闭切 L2；非导航不抓帧只写一次 inactive；抓帧失败退避 3/10/30/60 s；`lanes.json` v2（`mapContext=null`、`profile=nav-only`）与 `vision.json`；`vision-config.json` ROI 覆盖 | 实车确认 `winston-grabber` root/Wayland 权限与输出尺寸格式、ROI 实拍标定与偏移、竖缝阈值、蓝底彩色卡、LABEL 格、抓帧时序与失败降级 |
-| WP6 仪表盘底部 ETA（v0.11.0） | 已实现，待实车验证（M1-C） | `carwith-cluster-eta.service` + `payload/cluster/cluster_eta.js`（`target panel` z=22，C1 槽位 `(470,etaClusterY,400,40)`，`etaClusterY` 600..690 默认 668）；`payload/vision/eta_ocr.py`+`eta_templates.json`（26 字符 16×24 由 Noto 字体图集离线生成，`tools/eta_templates_build.py --check`/`eta_templates_calib.py` 本车字模覆盖）；F-full/F-split ROI；5 重校验（present/format/range/continuity/cross）；`etaText={t}分钟 · {d}公里 · {HH:MM}到达`；失败/过期/导航结束立即隐藏不画 `--`；估算样式仅单测覆盖；`/run/carwith/eta.json` v1 与 `cluster-eta.json` | 实车确认 C1 槽位不遮挡 `23:41/COMFORT/D/+7.0°C`、全屏/非全屏 OCR 命中率与本车字体模板标定、反光/夜间/字号、导航结束隐藏时延、panel 双客户端（xView/BC 与 ETA）共存无闪烁残留、`etaClusterY` 避让状态行 |
+| WP6 仪表盘底部 ETA（v0.11.0 → v0.11.1-dev v6） | 已实现，待实车验证（M1-C） | `carwith-cluster-eta.service` + `payload/cluster/cluster_eta.js`（`target panel` z=22，C1 槽位 `(470,etaClusterY,400,40)`，`etaClusterY` 600..690 默认 668）；`payload/vision/eta_ocr.py`+`eta_templates.json`（26 字符 16×24 由 Noto 字体图集离线生成，`tools/eta_templates_build.py --check`/`eta_templates_calib.py` 本车字模覆盖）；F-full/F-split ROI；5 重校验（present/format/range/continuity/cross）；`etaText={t}分钟 · {d}公里 · {HH:MM}到达`；失败/过期/导航结束立即隐藏不画 `--`；**v0.11.1-dev：底部 ETA 视觉对齐 xView（v6）**——三组 `[时钟] 13 分钟 │ [道路] 8.6 km │ [旗帜] 15:06`、28/16px、银灰线+橙点缀、渐隐竖线、无底卡、文字 1px 描边（有意差异）、A/B/C 真实字宽回退（C 仅时间，修旧旗帜错配）、估算态全 `C_UNIT`、`renderedKey` 版本 2、`cluster-eta.json` 追加 `style/combo/width`，设计稿 `docs/hud-design-v6-cluster-eta.svg`、`docs/v0.11.1-changes.md`；估算样式仅单测/离线 fixture 覆盖；`/run/carwith/eta.json` v1 与 `cluster-eta.json` | 实车确认 C1 槽位不遮挡 `23:41/COMFORT/D/+7.0°C`、全屏/非全屏 OCR 命中率与本车字体模板标定、反光/夜间/字号、导航结束隐藏时延、panel 双客户端（xView/BC 与 ETA）共存无闪烁残留、`etaClusterY` 避让状态行、v6 与顶部 xView 同风格观感与描边可读性 |
 | WP5 应用界面与手机调试 | v0.7.0/v0.8.0/v0.8.2 已实现，待实车验证 | 四页中文原生 RHMI 界面（CarWith 连接 / Wi-Fi 设置 / 忘记已保存网络 / 手机调试）；手动连接/取消/断开并暂停自动连接；Wi-Fi 开关/5GHz/扫描/系统密码键盘/忘记网络；只读调试 HTTP API（仅绑定手机热点 IP、默认 8787、端口可改 1024–65535、占用提示）；`v0.8.0` 增加调试 Web 页面（实时数据/日志/下载调试数据包）与应用内二维码（Nayuki qrcodegen）；`v0.8.2` 起服务启动后随热点自动开启（`--no-auto-debug` 可关闭，应用内关闭开关后本次运行不再自动开启），状态写入 `/run/carwith/debug-api.json`；新增 `carwith-ui.service`、nft 入站规则与 `transportd` 手动控制 socket | 实车验证 `mgu-uplink` 控制转发、应用 UID 访问 `/run/carwith-ui.sock`、系统 Speller、热点 IP/调试 Web/二维码/数据包连通性、二维码显示；按实车结果修正 |
 
 | WP5 实车问题修复（v0.8.1） | 已实现，待实车复测 | 媒体底图缓存/进度小图层、去掉封面光环与音乐图标、歌词最新句高亮、深色底轨+明亮填充；应用启动容错；安装不再自动重启仅提示重启；天气以 UID 61010 抓取；SOME/IP 直接 schema 后备与多模块路径；`docs/v0.8.1-fixes.md` | 实车确认卡顿/应用打开、天气、车辆数据/BC 按键、歌词/进度条与安装重启提示 |
@@ -53,7 +55,7 @@
 | B2 HUD 渲染通道能力验证 | 待开始 | 无 | 实车确认可用 HUD 渲染目标/API、可绘制区域、刷新/颜色能力、隐藏/恢复与冲突让出 |
 | B3 HUD 展示设计与实现 | 待定 | 无 | **展示内容、布局、字号/配色、字段优先级与刷新频率待确认**；确认后出 HUD 设计稿，再实现与道路验证 |
 
-> HUD 自 v0.11.0-dev 起已有导航态独立渲染（`carwith-hud`，默认关闭、仅导航态）；不向 HUD 直接投放 CarLife 视频流。非导航 L-lane/半屏与 `reserved.oemSpeedCluster` 未实现，待 M1-H 实车标定；逐项验证见 [v0.11.0-vehicle-verify.md](v0.11.0-vehicle-verify.md)。
+> HUD 自 v0.11.0-dev 起已有导航态独立渲染（`carwith-hud`，默认关闭、仅导航态）；v0.11.1-dev 修订底部 ETA 视觉（v6 对齐 xView）；不向 HUD 直接投放 CarLife 视频流。非导航 L-lane/半屏与 `reserved.oemSpeedCluster` 未实现，待 M1-H 实车标定；逐项验证见 [v0.11.0-vehicle-verify.md](v0.11.0-vehicle-verify.md)，v0.11.1 变更见 [v0.11.1-changes.md](v0.11.1-changes.md)。
 
 ## 当前可运行检查
 
