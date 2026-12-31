@@ -2,11 +2,10 @@
 
 BMW MGU / iDrive 7 的 CarWith / CarLife 无线接收、仪表盘扩展显示、车辆数据与手机调试项目，采用 **GPL-3.0-only**。不修改原厂固件或原厂二进制文件。
 
-- 正式发布：**v0.10.2**（MGU Store catalog）
-- 开发预发布：**v0.10.7-dev**（`dev` 分支，不进入 catalog）
-- 开发版 Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.10.7-dev>
+- 当前最新版本：**v0.10.7**（正式发布，MGU Store catalog）
+- Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.10.7>
 - MGU Store 目录：<https://github.com/HinSIU/carwith-mgu/releases/tag/catalog>
-- 测试 U 盘包：`dist/carwith-mgu-usb-0.10.7.zip`（以构建输出为准）
+- 离线 U 盘包：`dist/carwith-mgu-usb-0.10.7.zip`（大小与 SHA256 见 Release 说明）
 
 ## 最新设计图
 
@@ -116,7 +115,7 @@ http://<车机热点IP>:8787/
 python tools/run-checks.py
 
 # 本地构建
-python tools/build-release.py --out dist --tag v0.10.7-dev --repo HinSIU/carwith-mgu
+python tools/build-release.py --out dist --tag v0.10.7 --repo HinSIU/carwith-mgu
 ```
 
 - `dev` 推送自动运行 Checks；开发测试使用 `v*-dev` tag（预发布，不更新 Store catalog）。
