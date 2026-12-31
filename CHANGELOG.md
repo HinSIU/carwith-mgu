@@ -11,6 +11,7 @@
 - **诊断**：`ui_service.py::make_bundle()` 复用 `collect_diag.py` 命令定义新增 `commands/journal-mediasource.txt`（`-b 0 --since <会话前120s>`，缺 `startedAt` 用 `-800s`）、`systemctl-mediasource.txt`、`systemctl-show-mediasource.txt`（`-p ActiveState,...`），并加入 `knob.json`、`media-config.json`、脱敏 `config.json`、`trace.log` 尾部（64 KiB）；`default_logs_provider` 优先 `--since` 并过滤旧日期 `carwith-ui.log`；`collect_diag.py` 同步新增 `media-config.json`/`knob.json` 与命令参数。
 - **Bridge 诊断字段**：`factory-bridge.c` 状态 JSON 新增 `musicOemRouteState`（始终输出 OEM 源状态，安全返回 -1）、`musicRouteOwned`、`pendingMusicActive`、`pendingMusicFormat`、`musicSourceAvailable`；`stop_wireless_music()` 记录停止前后 OEM 源状态；重新生成 `payload/display/factory-bridge.so`（导出符号一致，GLIBC 需求 ≤2.17）。
 - **测试/文档**：更新/新增 Node `media-source` 与 Python `test_ui_service`/`test_diag`/`test_receiver_build` 断言；新增 `docs/v0.10.7-changes.md`；版本号更新为 `0.10.7`。
+- **U盘离线包**：`carwith-mgu-usb-0.10.7.zip`（10,124,860 字节，SHA256 `5dc3353f7e1fefa852bd766aab6823e5d4cf3a781b84cf7de4be95785b193267`），包含 `carwith-receiver@0.10.7.tgz`、`carwith_projection@0.10.7.tgz`、`cluster-render@0.11.4.tgz`。
 
 ## 0.10.6 · 删除顶部 ETA、xView 固定顶部并支持旋钮调节、修复连接后无声
 
