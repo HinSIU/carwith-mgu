@@ -1,6 +1,6 @@
 # Projection App
 
-OAP 应用 ID：`carwith_projection`，当前版本：`0.10.7`。
+OAP 应用 ID：`carwith_projection`，当前版本：`0.11.0`。
 
 当前实现：
 

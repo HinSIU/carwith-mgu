@@ -266,19 +266,23 @@ class UplinkClient:
 
 
 class DisplaySettings:
-    """Persisted display switches (media area / shared panel target / xView Y).
+    """Persisted display switches.
 
-    The top xView and BC card share one cluster-render panel target, so they
-    are a single on/off switch. xView is pinned to the top of the cluster; its
-    y coordinate (default 22, adjustable 8-120) is stored in /var/opt/carwith/
-    config.json under "display" and mirrored to /run/carwith/display.json for
-    carwith-cluster to poll.
+    Boolean switches (media / panel / HUD / HUD lanes / goal hint / bottom ETA
+    / ETA estimate) are writable through the UI; xviewY, hudProfile and
+    etaClusterY are config-file items that are still loaded/saved here so a UI
+    toggle never wipes them. The runtime mirror /run/carwith/display.json is
+    polled by the cluster / hud / vision / cluster-eta services.
     """
 
-    KEYS = ("media", "panel")
+    KEYS = ("media", "panel", "hud", "hudShowLanes", "hudGoalHint", "etaOnCluster", "etaShowEstimate")
     XVIEW_Y_MIN = 8
     XVIEW_Y_MAX = 120
     XVIEW_Y_DEFAULT = 22
+    HUD_PROFILES = ("auto", "full", "half")
+    ETA_CLUSTER_Y_MIN = 600
+    ETA_CLUSTER_Y_MAX = 690
+    ETA_CLUSTER_Y_DEFAULT = 668
 
     def __init__(self, runtime_dir, config_dir):
         self.runtime_path = Path(runtime_dir) / "display.json"
@@ -287,6 +291,13 @@ class DisplaySettings:
             "media": True,
             "panel": True,
             "xviewY": self.XVIEW_Y_DEFAULT,
+            "hud": False,
+            "hudProfile": "auto",
+            "hudShowLanes": True,
+            "hudGoalHint": True,
+            "etaOnCluster": False,
+            "etaShowEstimate": False,
+            "etaClusterY": self.ETA_CLUSTER_Y_DEFAULT,
         }
         self.load()
         if self.runtime_path.parent.exists():
@@ -307,11 +318,22 @@ class DisplaySettings:
             panel = raw.get("top", True) is not False and raw.get("bc", True) is not False
         else:
             panel = True
+        hud_profile = raw.get("hudProfile")
+        if not isinstance(hud_profile, str) or hud_profile not in self.HUD_PROFILES:
+            hud_profile = "auto"
         self.state = {
             "media": media,
             "panel": panel,
             "xviewY": self._position_value(raw.get("xviewY"), self.XVIEW_Y_MIN,
                                              self.XVIEW_Y_MAX, self.XVIEW_Y_DEFAULT),
+            "hud": raw.get("hud") is True,
+            "hudProfile": hud_profile,
+            "hudShowLanes": raw.get("hudShowLanes") is not False,
+            "hudGoalHint": raw.get("hudGoalHint") is not False,
+            "etaOnCluster": raw.get("etaOnCluster") is True,
+            "etaShowEstimate": raw.get("etaShowEstimate") is True,
+            "etaClusterY": self._position_value(raw.get("etaClusterY"), self.ETA_CLUSTER_Y_MIN,
+                                                self.ETA_CLUSTER_Y_MAX, self.ETA_CLUSTER_Y_DEFAULT),
         }
 
     def snapshot(self):
@@ -1159,7 +1181,8 @@ class DebugApi:
                 "包含当前状态、transport/nav/media/vehicle/protocol 快照、媒体封面与导航图标（如有）、\n"
                 "应用日志、最近日志，以及 system.json（开机时长、内核/内存摘要、上电与上次启动的 systemd/内核告警，用于分析重启）。\n"
                 "protocol.json 记录当前会话收到的各控制服务计数、最近一次 JSON 安全 protobuf 字段摘要与短 hex 预览；\n"
-                "另有 commands/ 下的 mediasource journal/systemctl 输出，knob.json、media-config.json、脱敏 config.json 与 trace.log 尾部。\n"
+                "另有 commands/ 下的 mediasource journal/systemctl 输出，knob.json、media-config.json、脱敏 config.json 与 trace.log 尾部；\n"
+                "以及 hud.json / lanes.json / eta.json / vision.json / cluster-eta.json（不含原始抓帧与 OCR 模板）。\n"
                 "可能包含路名、媒体信息、设备地址等隐私数据，调试结束后请删除。\n"
             ).encode("utf-8"))
             try:
@@ -1176,7 +1199,7 @@ class DebugApi:
             netd = read_json(self.runtime_dir / "status.json")
             if netd is not None:
                 add_bytes("netd-status.json", (json.dumps(netd, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
-            for name in ("transport", "nav", "media", "vehicle", "vehicle-extra", "mediasource", "debug-api", "display", "protocol"):
+            for name in ("transport", "nav", "media", "vehicle", "vehicle-extra", "mediasource", "debug-api", "display", "protocol", "hud", "lanes", "eta", "vision", "cluster-eta"):
                 value = read_json(self.runtime_dir / (name + ".json"))
                 if value is not None:
                     add_bytes(name + ".json", (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
@@ -1281,7 +1304,7 @@ class DebugApi:
                 log("debug status failed: " + str(exc))
                 payload["statusError"] = "状态读取失败"
             files = {}
-            for name in ("status", "transport", "nav", "media", "vehicle", "mediasource", "display", "protocol"):
+            for name in ("status", "transport", "nav", "media", "vehicle", "mediasource", "display", "protocol", "hud", "lanes", "eta", "vision", "cluster-eta"):
                 files[name] = read_json(self.runtime_dir / (name + ".json"))
             payload["files"] = files
             payload["debug"] = self.snapshot()

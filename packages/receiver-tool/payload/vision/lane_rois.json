@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "profile": "nav-only",
+  "rois": [
+    {
+      "name": "laneFullCard",
+      "x": 6.0,
+      "y": 15.5,
+      "w": 36.0,
+      "h": 15.0,
+      "states": ["S1"],
+      "priority": 1
+    },
+    {
+      "name": "laneFullCardFallback",
+      "x": 5.0,
+      "y": 12.0,
+      "w": 45.0,
+      "h": 22.0,
+      "states": ["S1"],
+      "priority": 2
+    },
+    {
+      "name": "laneSplitTopCenter",
+      "x": 14.0,
+      "y": 2.5,
+      "w": 42.0,
+      "h": 18.0,
+      "states": ["S3"],
+      "priority": 1
+    },
+    {
+      "name": "laneSplitTopWide",
+      "x": 8.0,
+      "y": 2.0,
+      "w": 62.0,
+      "h": 22.0,
+      "states": ["S3"],
+      "priority": 2
+    }
+  ]
+}

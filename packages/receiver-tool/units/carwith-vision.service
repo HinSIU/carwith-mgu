@@ -1,0 +1,20 @@
+[Unit]
+Description=CarWith center-display vision (shared CID grab + nav lanes + bottom ETA OCR)
+After=carwith-navd.service carwith-transport.service carwith-netd.service local-fs.target
+Wants=carwith-navd.service
+
+[Service]
+Type=simple
+RuntimeDirectory=carwith
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+Environment=XDG_RUNTIME_DIR=/run/wayland
+Environment=WAYLAND_DISPLAY=wayland-0
+Nice=10
+ExecStart=/var/opt/mgu-python/current/bin/python3 /var/opt/carwith-receiver/current/payload/vision/carwith_vision.py --nav /run/carwith/nav.json --display-settings /run/carwith/display.json --runtime-dir /run/carwith --shm-dir /run/carwith/vision --lane-rois /var/opt/carwith-receiver/current/payload/vision/lane_rois.json --eta-rois /var/opt/carwith-receiver/current/payload/vision/eta_rois.json --templates /var/opt/carwith-receiver/current/payload/vision/eta_templates.json --templates-override /var/opt/carwith/eta-templates.json --config /var/opt/carwith/vision-config.json --grabber /usr/bin/winston-grabber
+Restart=on-failure
+RestartSec=5
+SyslogIdentifier=carwith-vision
+
+[Install]
+WantedBy=multi-user.target

@@ -85,7 +85,30 @@ display = model.displayView(baseStatus({ display: { media: false, panel: false }
 assert.strictEqual(display.status, '显示区域 0/2 已开启');
 assert.strictEqual(display.media.right, '关');
 assert.strictEqual(display.panel.right, '关');
-assert.strictEqual(display.label, '媒体关 · 扩展区关');
+assert.strictEqual(display.label, '媒体关 · 扩展区关 · HUD关');
+// Five HUD / ETA boolean rows (defaults: HUD off, lanes on, goal hint on, ETA off, estimate off).
+assert.strictEqual(display.hud.right, '关');
+assert.strictEqual(display.hudShowLanes.right, '开');
+assert.strictEqual(display.hudGoalHint.right, '开');
+assert.strictEqual(display.etaOnCluster.right, '关');
+assert.strictEqual(display.etaShowEstimate.right, '关');
+assert.strictEqual(display.hud.on, false);
+assert.strictEqual(display.hudShowLanes.on, true);
+assert.strictEqual(display.hudGoalHint.on, true);
+assert.strictEqual(display.etaOnCluster.on, false);
+assert.strictEqual(display.etaShowEstimate.on, false);
+display = model.displayView(baseStatus({ display: {
+    media: true, panel: true, hud: true, hudShowLanes: false, hudGoalHint: false,
+    etaOnCluster: true, etaShowEstimate: true, hudProfile: 'half', etaClusterY: 620,
+} }), '');
+assert.strictEqual(display.hud.right, '开');
+assert.strictEqual(display.hudShowLanes.right, '关');
+assert.strictEqual(display.hudGoalHint.right, '关');
+assert.strictEqual(display.etaOnCluster.right, '开');
+assert.strictEqual(display.etaShowEstimate.right, '开');
+assert.strictEqual(display.label, '媒体开 · 扩展区开 · HUD开');
+assert.strictEqual(display.hud.on, true);
+assert.strictEqual(display.etaOnCluster.on, true);
 // Legacy top/bc display objects still map to the unified panel switch.
 display = model.displayView(baseStatus({ display: { media: true, top: true, bc: false } }), '');
 assert.strictEqual(display.status, '显示区域 1/2 已开启');

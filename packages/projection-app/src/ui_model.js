@@ -73,7 +73,7 @@ function parseXviewY(text) {
 
 function displayLabel(display) {
     const d = display && typeof display === 'object' ? display : {};
-    const items = [['媒体', d.media !== false], ['扩展区', displayPanelOn(d)]];
+    const items = [['媒体', d.media !== false], ['扩展区', displayPanelOn(d)], ['HUD', d.hud === true]];
     return items.map(function (item) { return item[0] + (item[1] ? '开' : '关'); }).join(' · ');
 }
 
@@ -83,6 +83,11 @@ function displayView(status, note, local) {
     const panel = displayPanelOn(d);
     const xviewY = xviewYValue(d);
     const adjusting = d.adjusting === true;
+    const hud = d.hud === true;
+    const hudShowLanes = d.hudShowLanes !== false;
+    const hudGoalHint = d.hudGoalHint !== false;
+    const etaOnCluster = d.etaOnCluster === true;
+    const etaShowEstimate = d.etaShowEstimate === true;
     const count = (media ? 1 : 0) + (panel ? 1 : 0);
     const row = function (on) { return on ? '开' : '关'; };
     let viewNote = note ? String(note) : '关闭后对应区域恢复原厂显示；设置会保存到车机配置';
@@ -97,6 +102,11 @@ function displayView(status, note, local) {
         panel: { left: '扩展区', right: row(panel), on: panel },
         xviewY: { left: 'xView 垂直位置', right: xviewRight, y: xviewY, adjusting: adjusting },
         xviewInput: { left: 'xView 精确输入', right: String(xviewY) + ' · 输入', y: xviewY },
+        hud: { left: 'HUD 导航', right: row(hud), on: hud },
+        hudShowLanes: { left: 'HUD 车道', right: row(hudShowLanes), on: hudShowLanes },
+        hudGoalHint: { left: '目标预告', right: row(hudGoalHint), on: hudGoalHint },
+        etaOnCluster: { left: '底部 ETA', right: row(etaOnCluster), on: etaOnCluster },
+        etaShowEstimate: { left: 'ETA 估算', right: row(etaShowEstimate), on: etaShowEstimate },
         label: displayLabel(d),
     };
 }

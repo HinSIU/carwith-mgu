@@ -1,0 +1,1024 @@
+'use strict';
+
+/**
+ * CarWith HUD navigation service (navigation-only release).
+ *
+ * Polls nav.json / display.json / lanes.json / vehicle.json / status.txt and
+ * the mgu-hud claim directory every 120 ms, runs the stage machine, renders
+ * layers with hud_render.js and drives cluster-render on target 'hud'.
+ * Non-navigation states are always hidden (no lane-only or hold mode).
+ *
+ * Node 8.16.2 / ES2017 only.
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+const util = require('./hud_util.js');
+const layout = require('./hud_layout.js');
+const stageMod = require('./hud_stage.js');
+const yieldMod = require('./hud_yield.js');
+const renderMod = require('./hud_render.js');
+const mediaMod = require('./cluster_media.js');
+const { ClusterRender } = require('./cluster_render_client.js');
+
+const NAV_MAX_AGE_MS = 7000;
+const NAV_CONFIRM_POLLS = 2;
+const LANES_MAX_AGE_MS = 3000;
+const CLAIM_TOUCH_MS = 2000;
+const TARGET_TRANSIENT_MS = 5000;
+const HUD_W = 800;
+const HUD_H = 480;
+const SELF_CLAIM = 'carwith_hud';
+const POLL_MS = 120;
+
+function log(message) {
+    process.stderr.write('carwith-hud: ' + String(message) + '\n');
+}
+
+function parseArgs(argv) {
+    const out = {
+        nav: '/run/carwith/nav.json',
+        displaySettings: '/run/carwith/display.json',
+        lanes: '/run/carwith/lanes.json',
+        vehicle: '/run/carwith/vehicle.json',
+        map: path.join(__dirname, 'hud_maneuver_map.json'),
+        mapOverride: '/var/opt/carwith/hud-maneuver-map.json',
+        tuning: '/var/opt/carwith/hud-tuning.json',
+        icon: '/run/carwith/nav-icon.png',
+        iconJpg: '/run/carwith/nav-icon.jpg',
+        socket: '/dev/shm/cluster-render/render.sock',
+        status: '/run/cluster-render/status.txt',
+        claims: process.env.MGU_HUD_CLAIMS || '/dev/shm/mgu-hud',
+        runtimeDir: '/run/carwith',
+        dumpDir: '',
+        noHud: false,
+        fixture: '',
+    };
+    for (let i = 0; i < argv.length; i++) {
+        const a = argv[i];
+        if (a === '--nav' && i + 1 < argv.length) out.nav = argv[++i];
+        else if (a === '--display-settings' && i + 1 < argv.length) out.displaySettings = argv[++i];
+        else if (a === '--lanes' && i + 1 < argv.length) out.lanes = argv[++i];
+        else if (a === '--vehicle' && i + 1 < argv.length) out.vehicle = argv[++i];
+        else if (a === '--map' && i + 1 < argv.length) out.map = argv[++i];
+        else if (a === '--map-override' && i + 1 < argv.length) out.mapOverride = argv[++i];
+        else if (a === '--tuning' && i + 1 < argv.length) out.tuning = argv[++i];
+        else if (a === '--icon' && i + 1 < argv.length) out.icon = argv[++i];
+        else if (a === '--icon-jpg' && i + 1 < argv.length) out.iconJpg = argv[++i];
+        else if (a === '--socket' && i + 1 < argv.length) out.socket = argv[++i];
+        else if (a === '--status' && i + 1 < argv.length) out.status = argv[++i];
+        else if (a === '--claims' && i + 1 < argv.length) out.claims = argv[++i];
+        else if (a === '--runtime-dir' && i + 1 < argv.length) out.runtimeDir = argv[++i];
+        else if (a === '--dump-dir' && i + 1 < argv.length) out.dumpDir = argv[++i];
+        else if (a === '--no-hud') out.noHud = true;
+        else if (a === '--fixture' && i + 1 < argv.length) out.fixture = argv[++i];
+    }
+    return out;
+}
+
+/* ---------- file cache (size:mtime key) ---------- */
+
+function fileKey(file, fsImpl) {
+    try {
+        const st = (fsImpl || fs).statSync(file);
+        return st.size + ':' + st.mtime.getTime();
+    } catch (e) { return ''; }
+}
+
+function readJsonCached(cache, key, file, fsImpl) {
+    const impl = fsImpl || fs;
+    const fk = fileKey(file, impl);
+    const token = file + '|' + fk;
+    if (cache[key] && cache[key].token === token) return cache[key].value;
+    let value = null;
+    if (fk) {
+        try { value = JSON.parse(impl.readFileSync(file, 'utf8')); } catch (e) { value = null; }
+    }
+    cache[key] = { token: token, value: value, key: fk };
+    return value;
+}
+
+function readTextCached(cache, key, file, fsImpl) {
+    const impl = fsImpl || fs;
+    const fk = fileKey(file, impl);
+    const token = file + '|' + fk;
+    if (cache[key] && cache[key].token === token) return cache[key].value;
+    let value = '';
+    if (fk) {
+        try { value = impl.readFileSync(file, 'utf8'); } catch (e) { value = ''; }
+    }
+    cache[key] = { token: token, value: value, key: fk };
+    return value;
+}
+
+/* ---------- display settings ---------- */
+
+function parseDisplay(raw) {
+    const d = raw && typeof raw === 'object'
+        ? (raw.display && typeof raw.display === 'object' ? raw.display : raw)
+        : {};
+    let profile = 'auto';
+    if (d.hudProfile === 'full' || d.hudProfile === 'half' || d.hudProfile === 'auto') profile = d.hudProfile;
+    return {
+        hud: d.hud === true,
+        hudProfile: profile,
+        hudShowLanes: d.hudShowLanes !== false,
+        hudGoalHint: d.hudGoalHint !== false,
+        etaOnCluster: d.etaOnCluster === true,
+        raw: d,
+    };
+}
+
+/* ---------- nav / lanes validation ---------- */
+
+function navActiveCheck(nav, now) {
+    const out = { valid: false, staleFail: false, reason: 'nav_inactive', ageMs: null, actionCode: null, modifierCode: null };
+    if (!nav || typeof nav !== 'object') return out;
+    const maneuver = nav.maneuver && typeof nav.maneuver === 'object' ? nav.maneuver : null;
+    const actionCode = maneuver ? maneuver.actionCode : null;
+    out.actionCode = actionCode;
+    out.modifierCode = maneuver ? maneuver.modifierCode : null;
+    if (nav.active !== true) return out;
+    if (nav.stale === true) { out.staleFail = true; out.reason = 'stale_failsafe'; return out; }
+    if (!maneuver || (actionCode !== 1 && actionCode !== 2)) return out;
+    const ts = Number(nav.timestamp);
+    if (!isFinite(ts) || ts <= 0) { out.staleFail = true; out.reason = 'stale_failsafe'; return out; }
+    const age = now - ts;
+    out.ageMs = age;
+    if (age < 0 || age > NAV_MAX_AGE_MS) { out.staleFail = true; out.reason = 'stale_failsafe'; return out; }
+    out.valid = true;
+    out.reason = '';
+    return out;
+}
+
+const LANE_INFO = ['NONE', 'BLOCKED', 'ELLIPSIS', 'LABEL'];
+const LANE_FOLLOW_ENUM = ['straight', 'slight_left', 'left', 'sharp_left', 'uturn_left',
+    'slight_right', 'right', 'sharp_right', 'uturn_right', 'straight_left', 'straight_right',
+    'fork_left', 'fork_right', 'keep_left', 'keep_right', 'bus', 'variable'];
+
+function lanesSchemaOk(lanes) {
+    if (!Array.isArray(lanes.lanes)) return false;
+    if (lanes.lanes.length < 1 || lanes.lanes.length > 8) return false;
+    for (let i = 0; i < lanes.lanes.length; i++) {
+        const item = lanes.lanes[i];
+        if (!item || typeof item !== 'object') return false;
+        if (LANE_INFO.indexOf(item.info) < 0) return false;
+        if (!Array.isArray(item.follows) || !Array.isArray(item.others)) return false;
+        if (typeof item.hi !== 'boolean') return false;
+        for (let k = 0; k < item.follows.length; k++) if (LANE_FOLLOW_ENUM.indexOf(item.follows[k]) < 0) return false;
+        for (let k = 0; k < item.others.length; k++) if (LANE_FOLLOW_ENUM.indexOf(item.others[k]) < 0) return false;
+    }
+    return true;
+}
+
+function lanesValidCheck(lanes, now, navActive, settings) {
+    const out = { valid: false, reason: '' };
+    if (settings && settings.hudShowLanes === false) { out.reason = 'lanes_disabled'; return out; }
+    if (!lanes || typeof lanes !== 'object') { out.reason = 'missing'; return out; }
+    if (lanes.version !== 2) { out.reason = 'schema'; return out; }
+    if (lanes.active !== true) { out.reason = 'inactive'; return out; }
+    if (lanes.displayable !== true) { out.reason = 'not_displayable'; return out; }
+    if (lanes.stale !== false) { out.reason = 'stale'; return out; }
+    if (lanes.state !== 'S1' && lanes.state !== 'S3') { out.reason = 'state'; return out; }
+    if (lanes.navActive !== true || navActive !== true) { out.reason = 'nav_active'; return out; }
+    if (lanes.rejectReason !== '') { out.reason = 'reject'; return out; }
+    if (lanes.displayReason !== 'nav_lane') { out.reason = 'display_reason'; return out; }
+    const ts = Number(lanes.timestamp);
+    if (!isFinite(ts) || ts <= 0) { out.reason = 'timestamp'; return out; }
+    const age = now - ts;
+    if (age < 0 || age > LANES_MAX_AGE_MS) { out.reason = 'stale'; return out; }
+    if (!lanesSchemaOk(lanes)) { out.reason = 'schema'; return out; }
+    out.valid = true;
+    out.reason = '';
+    return out;
+}
+
+/* ---------- state/render inputs ---------- */
+
+function buildRenderState(input) {
+    const now = input.now;
+    const settings = input.settings;
+    const map = input.map;
+    const profile = layout.resolveProfile(settings.hudProfile);
+    const nav = input.nav;
+    const lanes = input.lanes;
+    const lanesCheck = lanesValidCheck(lanes, now, true, settings);
+    const stage = stageMod.stepStage(input.stageState, {
+        nav: nav, vehicle: input.vehicle, map: map, tuning: input.tuning, hudGoalHint: settings.hudGoalHint,
+    }, now);
+    const roadName = (nav && typeof nav.roadName === 'string') ? nav.roadName : '';
+    const hasRoadOrHint = !!(roadName || stage.hintSource || stage.hintText);
+    const stageLayout = layout.selectLayout(profile, lanesCheck.valid, hasRoadOrHint);
+    const actionText = stage.stage === 'approach' ? stageMod.labelForKind('straight', map) : stage.label;
+    const renderState = {
+        profile: profile,
+        layout: stageLayout,
+        kind: stage.kind,
+        variant: stage.variant,
+        actionText: actionText,
+        label: stage.label,
+        distanceMeters: stage.distanceMeters,
+        distanceInfo: stage.distanceInfo,
+        progressQ: stage.progressQ,
+        lanes: lanesCheck.valid ? lanes.lanes : null,
+        goalHint: stage.goalHint,
+        hintSource: stage.hintSource,
+        hintText: stage.hintText,
+        roadName: roadName,
+        roundaboutExit: nav && nav.maneuver ? nav.maneuver.roundaboutExit : undefined,
+        navIcon: input.navIcon || null,
+        iconL0Sig: input.iconL0Sig || '',
+    };
+    return { renderState: renderState, stage: stage, lanesCheck: lanesCheck, profile: profile, stageLayout: stageLayout };
+}
+
+function packRects(layer, rects) {
+    const clipped = [];
+    for (let i = 0; i < rects.length; i++) {
+        const r = rects[i];
+        const x0 = Math.max(0, r.x), y0 = Math.max(0, r.y);
+        const x1 = Math.min(layer.rect.w, r.x + r.w), y1 = Math.min(layer.rect.h, r.y + r.h);
+        if (x1 > x0 && y1 > y0) clipped.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+    }
+    if (!clipped.length) return null;
+    const parts = [];
+    for (let i = 0; i < clipped.length; i++) {
+        const r = clipped[i];
+        const row = Buffer.alloc(r.w * 4);
+        for (let y = 0; y < r.h; y++) {
+            const start = ((r.y + y) * layer.rect.w + r.x) * 4;
+            layer.buffer.copy(row, 0, start, start + r.w * 4);
+            parts.push(Buffer.from(row));
+        }
+    }
+    return { rects: clipped, data: Buffer.concat(parts) };
+}
+
+function compositePng(layers, w, h) {
+    const bg = new util.HudCanvas(w, h);
+    bg.fillRect(0, 0, w, h, [7, 12, 18, 255]);
+    for (let i = 0; i < layers.length; i++) {
+        const l = layers[i];
+        const rect = l.rect;
+        const src = l.buffer;
+        for (let y = 0; y < rect.h; y++) {
+            for (let x = 0; x < rect.w; x++) {
+                const si = (y * rect.w + x) * 4;
+                const a = src[si + 3] / 255;
+                if (a <= 0) continue;
+                const dx = rect.x + x, dy = rect.y + y;
+                if (dx < 0 || dy < 0 || dx >= w || dy >= h) continue;
+                bg.blend(dx, dy, src[si], src[si + 1], src[si + 2], a);
+            }
+        }
+    }
+    return util.encodePng(bg);
+}
+
+function dumpLayers(dir, name, rendered) {
+    util.mkdirp(dir);
+    for (let i = 0; i < rendered.layers.length; i++) {
+        const l = rendered.layers[i];
+        util.writeFileAtomic(path.join(dir, name + '-' + l.name + '.png'), util.encodePng(l.buffer, l.rect.w, l.rect.h));
+    }
+    if (rendered.layers.length) {
+        util.writeFileAtomic(path.join(dir, name + '.png'), compositePng(rendered.layers, HUD_W, HUD_H));
+    }
+}
+
+/* ---------- controller ---------- */
+
+function createHudController(options) {
+    const opts = options || {};
+    const args = opts.args || parseArgs([]);
+    const clock = opts.clock || function () { return Date.now(); };
+    const fsImpl = opts.fs || fs;
+    const cr = opts.cr || null;
+    const cache = {};
+
+    const self = {
+        args: args,
+        cr: cr,
+        ready: false,
+        crQuarantine: '',
+        targets: opts.targets || '',
+        hudSize: opts.hudSize || (cr && cr.hudSize) || null,
+        buildBlocked: false,
+        layers: {},            // name -> { ref, rect, w, h }
+        layerProfile: '',
+        layersReady: false,
+        needFullResend: false,
+        prevState: null,
+        rendered: null,
+        renderedKey: '',
+        visibleLayers: {},
+        targetState: '',
+        targetStartedAt: 0,
+        targetHolder: '',
+        navConfirmCount: 0,
+        navConfirmed: false,
+        stageState: stageMod.createStageState(),
+        lastStatusOkAt: 0,
+        statusMissingSince: 0,
+        claimHeld: false,
+        claimAt: 0,
+        claimReleasedOnce: false,
+        claimNames: [],
+        claimFailed: false,
+        iconKey: '',
+        navIcon: null,
+        iconL0Sig: '',
+        font: opts.font || null,
+        upload: { bytesTotal: 0, lastFrameBytes: 0, frames: 0 },
+        errors: [],
+        lastHudJson: '',
+        lastHudWriteAt: 0,
+        lastDumpKey: '',
+        mode: 'hidden',
+        visible: false,
+        yieldReason: '',
+        rejectReason: '',
+        displayReason: '',
+        stageLayout: '',
+        profile: 'full',
+        profileSource: 'auto-full',
+        settings: parseDisplay(null),
+        lanesInfo: null,
+        lastNavInfo: null,
+        lastStepAt: 0,
+        stopped: false,
+    };
+
+    function pushError(msg) {
+        const text = String(msg || '').slice(0, 200);
+        if (self.errors.indexOf(text) < 0) self.errors.push(text);
+        if (self.errors.length > 8) self.errors.shift();
+        log(text);
+    }
+
+    function readMap() {
+        const base = readJsonCached(cache, 'map', args.map, fsImpl);
+        const override = readJsonCached(cache, 'mapOverride', args.mapOverride, fsImpl);
+        return stageMod.mergeManeuverMap(base, override);
+    }
+
+    function readTuningRaw() {
+        const raw = readJsonCached(cache, 'tuning', args.tuning, fsImpl);
+        return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : null;
+    }
+
+    function getFont() {
+        if (self.font) return self.font;
+        try {
+            self.font = mediaMod.loadFont(__dirname);
+        } catch (e) {
+            pushError('font load failed: ' + (e && e.message || e));
+            self.font = null;
+        }
+        return self.font;
+    }
+
+    function writeClaim(held, now) {
+        try {
+            util.writeJsonAtomic(path.join(args.claims, SELF_CLAIM), { held: !!held, at: now });
+        } catch (e) {
+            self.claimFailed = true;
+            pushError('claim write failed: ' + (e && e.message || e));
+        }
+    }
+
+    function holdClaim(held, now) {
+        if (held) {
+            if (!self.claimHeld || now - self.claimAt >= CLAIM_TOUCH_MS) {
+                writeClaim(true, now);
+                self.claimAt = now;
+                self.claimHeld = true;
+                self.claimReleasedOnce = false;
+            }
+            return;
+        }
+        if (self.claimHeld || !self.claimReleasedOnce) {
+            writeClaim(false, now);
+            self.claimHeld = false;
+            self.claimReleasedOnce = true;
+            self.claimAt = now;
+        }
+    }
+
+    function createLayersFor(profile, rendered) {
+        self.layers = {};
+        for (let i = 0; i < rendered.layers.length; i++) {
+            const l = rendered.layers[i];
+            const r = l.rect;
+            if (!cr) continue;
+            const ref = cr.image({
+                target: 'hud', klass: 'overlay', z: r.z, x: r.x, y: r.y, w: r.w, h: r.h,
+                iw: r.w, ih: r.h, visible: false, contend: false,
+            });
+            if (ref) self.layers[l.name] = { ref: ref, rect: r, w: r.w, h: r.h };
+        }
+        self.layerProfile = profile;
+        self.layersReady = true;
+        self.visibleLayers = {};
+    }
+
+    function dropLayers() {
+        if (cr) {
+            const names = Object.keys(self.layers);
+            for (let i = 0; i < names.length; i++) {
+                try { cr.drop(self.layers[names[i]].ref); } catch (e) {}
+            }
+        }
+        self.layers = {};
+        self.layerProfile = '';
+        self.layersReady = false;
+        self.visibleLayers = {};
+    }
+
+    function hideAllLayers() {
+        if (!cr) return;
+        const names = Object.keys(self.layers);
+        for (let i = 0; i < names.length; i++) {
+            const name = names[i];
+            if (self.visibleLayers[name] !== false) {
+                try { cr.set(self.layers[name].ref, { visible: false }); } catch (e) {}
+            }
+        }
+        self.visibleLayers = {};
+    }
+
+    function uploadRendered(rendered, mode, dirtyRects, forceFull) {
+        if (!cr) return;
+        for (let i = 0; i < rendered.layers.length; i++) {
+            const layer = rendered.layers[i];
+            const entry = self.layers[layer.name];
+            if (!entry) continue;
+            // Partial distance/progress updates only touch the main layer;
+            // banner / other layers are unchanged in that path.
+            if (!forceFull && mode === 'partial' && layer.name !== 'main' && layer.name !== 'main_h') continue;
+            let sent = null;
+            if (!forceFull && mode === 'partial' && dirtyRects && dirtyRects.length && self.renderedKey && self.visibleLayers[layer.name]) {
+                const packed = packRects(layer, dirtyRects);
+                if (packed && cr.pixels(entry.ref, packed.rects, packed.data)) {
+                    sent = packed.data;
+                }
+            }
+            if (!sent) {
+                if (cr.pixels(entry.ref, null, layer.buffer)) sent = layer.buffer;
+            }
+            if (sent) {
+                self.upload.frames++;
+                self.upload.lastFrameBytes = sent.length;
+                self.upload.bytesTotal += sent.length;
+            }
+            if (self.visibleLayers[layer.name] !== true) {
+                cr.set(entry.ref, { visible: true });
+                self.visibleLayers[layer.name] = true;
+            }
+        }
+        // Hide layers that this layout no longer renders (e.g. banner hidden in L3).
+        const present = {};
+        for (let i = 0; i < rendered.layers.length; i++) present[rendered.layers[i].name] = true;
+        const names = Object.keys(self.layers);
+        for (let i = 0; i < names.length; i++) {
+            const n = names[i];
+            if (!present[n] && self.visibleLayers[n] === true) {
+                cr.set(self.layers[n].ref, { visible: false });
+                self.visibleLayers[n] = false;
+            }
+        }
+    }
+
+    function refreshIcon(nav, now) {
+        if (!nav || nav.maneuver === null || nav.maneuver === undefined) { self.navIcon = null; self.iconL0Sig = ''; return; }
+        const j = nav.junctionImage;
+        if (!j || typeof j !== 'object' || !(Number(j.bytes) > 0)) { self.navIcon = null; self.iconL0Sig = ''; return; }
+        let file = args.icon;
+        if (j.mime === 'image/jpeg') file = args.iconJpg;
+        else if (j.mime === 'image/png') file = args.icon;
+        else { self.navIcon = null; self.iconL0Sig = ''; return; }
+        const fk = fileKey(file, fsImpl);
+        if (!fk) { self.navIcon = null; self.iconL0Sig = ''; return; }
+        let st;
+        try { st = fsImpl.statSync(file); } catch (e) { self.navIcon = null; self.iconL0Sig = ''; return; }
+        const mtime = st.mtime ? new Date(st.mtime).getTime() : 0;
+        const navTs = Number(nav.timestamp) || 0;
+        const fresh = mtime >= navTs - 1500 && mtime <= now + 1000;
+        if (!fresh) { self.navIcon = null; self.iconL0Sig = ''; return; }
+        if (self.iconKey !== fk) {
+            self.iconKey = fk;
+            let decoded = null;
+            try {
+                decoded = mediaMod.decodeCover(fsImpl.readFileSync(file));
+            } catch (e) { decoded = null; }
+            if (decoded && decoded.w >= 64 && decoded.h >= 64) self.navIcon = decoded;
+            else self.navIcon = null;
+        }
+        if (self.navIcon) self.iconL0Sig = 'L0:' + fk;
+        else self.iconL0Sig = '';
+    }
+
+    function writeHudJson(now, extra) {
+        const nav = self.lastNavInfo ? self.lastNavInfo.nav : null;
+        const navInfo = self.lastNavInfo ? self.lastNavInfo.check : null;
+        const st = self.stageState || stageMod.createStageState();
+        const stageObj = self.lastStageInfo ? self.lastStageInfo.stage : st;
+        const lanes = self.lanesInfo || { present: false, check: { valid: false, reason: 'missing' }, file: null };
+        const lanesFile = lanes.file || {};
+        const vision = readJsonCached(cache, 'vision', path.join(args.runtimeDir, 'vision.json'), fsImpl) || {};
+        const layerNames = Object.keys(self.layers);
+        const layersObj = { banner: false, main: false, then: false, main_h: false };
+        for (let i = 0; i < layerNames.length; i++) {
+            const n = layerNames[i];
+            if (n in layersObj) layersObj[n] = self.visibleLayers[n] === true || (self.mode === 'nav' && self.layers[n] && self.rendered && self.rendered.byName[n]);
+        }
+        const maneuverPlan = {
+            kind: stageObj.kind || (stageObj.stageState ? stageObj.stageState.kind : 'unknown'),
+            split: !!stageObj.split,
+            stage: stageObj.stage || '',
+            displayKind: stageObj.displayKind || 'unknown',
+            displayLabel: stageObj.label || '',
+            stageThresholdM: stageObj.thresholdM === undefined ? null : stageObj.thresholdM,
+            stageThresholdRawM: stageObj.thresholdRawM === undefined ? null : stageObj.thresholdRawM,
+            hysteresisM: (stageObj.tuning && stageObj.tuning.hysteresis !== undefined) ? stageObj.tuning.hysteresis : stageMod.DEFAULT_TUNING.hysteresis,
+            speedKmh: stageObj.speedKmh === undefined ? null : stageObj.speedKmh,
+            speedSource: stageObj.speedSource || 'fallback',
+            thresholdT: stageObj.tuning ? stageObj.tuning.T : stageMod.DEFAULT_TUNING.T,
+            thresholdMin: stageObj.tuning ? stageObj.tuning.MIN : stageMod.DEFAULT_TUNING.MIN,
+            thresholdMax: stageObj.tuning ? stageObj.tuning.MAX : stageMod.DEFAULT_TUNING.MAX,
+            distanceAtSwitchM: stageObj.distanceAtSwitchM === undefined ? null : stageObj.distanceAtSwitchM,
+            stageChangedAt: stageObj.stageChangedAt || 0,
+            stageReason: stageObj.stageReason || '',
+            maneuverKey: stageObj.maneuverKey || '',
+            locked: !!stageObj.latched,
+            goalHint: stageObj.goalHint || null,
+            goalHintEnabled: stageObj.goalHintEnabled !== false,
+            hintSource: stageObj.hintSource || '',
+            hintText: stageObj.hintText || '',
+            variant: stageObj.variant || '',
+        };
+        const doc = {
+            version: 2,
+            updatedAt: now,
+            enabled: !args.noHud,
+            configHud: self.settings.hud,
+            visible: !!self.visible,
+            profile: self.profile,
+            profileSource: self.profileSource,
+            mode: self.mode,
+            layout: self.stageLayout || '',
+            stageLayout: self.stageLayout || '',
+            yieldReason: self.yieldReason || '',
+            rejectReason: self.rejectReason || '',
+            displayReason: self.displayReason || '',
+            nav: {
+                active: !!(nav && nav.active === true),
+                stale: !!(nav && nav.stale === true),
+                ageMs: navInfo ? navInfo.ageMs : null,
+                actionCode: nav && nav.maneuver ? nav.maneuver.actionCode : null,
+                modifierCode: nav && nav.maneuver ? nav.maneuver.modifierCode : null,
+                kind: stageObj.kind || 'unknown',
+                distanceMeters: nav ? nav.distanceToManeuverMeters : null,
+                distanceText: st.distanceText === undefined ? null : st.distanceText,
+                unit: st.distanceUnit || '',
+                roadName: nav && typeof nav.roadName === 'string' ? nav.roadName : '',
+                segmentTotalMeters: nav ? nav.segmentTotalMeters : null,
+                lanesValid: !!(lanes.check && lanes.check.valid),
+                laneCount: lanes.file && Array.isArray(lanes.file.lanes) ? lanes.file.lanes.length : 0,
+                lanesReason: lanes.check ? lanes.check.reason : '',
+                lanesRejectReason: lanes.file && lanes.file.rejectReason ? lanes.file.rejectReason : '',
+                thenPresent: false,
+                exitNumber: nav && nav.exitName ? nav.exitName : '',
+                confirmed: !!self.navConfirmed,
+            },
+            maneuverPlan: maneuverPlan,
+            lanesFile: {
+                present: !!(lanes.file),
+                ageMs: lanes.file && lanes.file.timestamp ? (now - Number(lanes.file.timestamp)) : null,
+                state: lanes.file ? lanes.file.state || null : null,
+                confidence: lanes.file && typeof lanes.file.confidence === 'number' ? lanes.file.confidence : null,
+                confidenceThreshold: lanes.file && typeof lanes.file.confidenceThreshold === 'number' ? lanes.file.confidenceThreshold : null,
+                stableFrames: lanes.file ? Number(lanes.file.stableFrames) || 0 : 0,
+                mapContextOk: lanes.file && lanes.file.mapContext && typeof lanes.file.mapContext.ok === 'boolean' ? lanes.file.mapContext.ok : null,
+                geometryOk: lanes.file && lanes.file.quality && typeof lanes.file.quality.geometryOk === 'boolean' ? lanes.file.quality.geometryOk : null,
+                highlightAdopted: lanes.file && typeof lanes.file.highlightAdopted === 'boolean' ? lanes.file.highlightAdopted : null,
+                displayReason: lanes.file && lanes.file.displayReason ? lanes.file.displayReason : '',
+                rejectReason: lanes.file && lanes.file.rejectReason ? lanes.file.rejectReason : '',
+                source: lanes.file && lanes.file.source ? lanes.file.source : null,
+                displayable: !!(lanes.file && lanes.file.displayable),
+                roi: lanes.file && lanes.file.roi ? lanes.file.roi : null,
+            },
+            vision: {
+                daemonAlive: vision.daemonAlive === true,
+                grabberAlive: vision.grabberAlive === true,
+                failureStreak: Number(vision.failureStreak) || 0,
+                backoffMs: Number(vision.backoffMs) || 0,
+                lastError: vision.lastError ? String(vision.lastError).slice(0, 200) : '',
+                captureMs: typeof vision.captureMs === 'number' ? vision.captureMs : null,
+                state: vision.state || null,
+            },
+            stageTransition: 'cut',
+            layers: layersObj,
+            renderedKey: self.renderedKey || '',
+            upload: {
+                bytesTotal: self.upload.bytesTotal,
+                lastFrameBytes: self.upload.lastFrameBytes,
+                frames: self.upload.frames,
+            },
+            claim: {
+                held: !!self.claimHeld,
+                others: self.claimNames || [],
+                standingOn: self.claimStandingOn === true,
+                failed: !!self.claimFailed,
+            },
+            target: {
+                state: self.targetState || '',
+                holder: self.targetHolder || '',
+                size: self.hudSize ? (self.hudSize.w + 'x' + self.hudSize.h) : '',
+                quarantine: self.crQuarantine || '',
+            },
+            errors: self.errors.slice(0, 8),
+        };
+        if (extra) Object.assign(doc, extra);
+        const text = JSON.stringify(doc);
+        if (text !== self.lastHudJson || now - self.lastHudWriteAt >= 1000) {
+            try {
+                util.writeJsonAtomic(path.join(args.runtimeDir, 'hud.json'), doc);
+            } catch (e) {
+                pushError('hud.json write failed: ' + (e && e.message || e));
+            }
+            self.lastHudJson = text;
+            self.lastHudWriteAt = now;
+        }
+        return doc;
+    }
+
+    function setOutcomeHidden(reason, now, extra) {
+        self.mode = 'hidden';
+        self.visible = false;
+        self.rejectReason = reason || '';
+        self.displayReason = '';
+        if (extra && extra.yieldReason !== undefined) self.yieldReason = extra.yieldReason;
+        hideAllLayers();
+        self.renderedKey = '';
+        self.prevState = null;
+        holdClaim(false, now);
+    }
+
+    self.step = function (nowMs) {
+        if (self.stopped) return null;
+        const now = typeof nowMs === 'number' ? nowMs : clock();
+        self.lastStepAt = now;
+        try {
+            return stepInner(now);
+        } catch (e) {
+            pushError('tick error: ' + (e && e.stack || e));
+            try { setOutcomeHidden('error', now); } catch (e2) {}
+            return writeHudJson(now);
+        }
+    };
+
+    function stepInner(now) {
+        const args2 = args;
+        self.errors = [];
+        // 1. files
+        const displayRaw = readJsonCached(cache, 'display', args2.displaySettings, fsImpl);
+        const settings = parseDisplay(displayRaw);
+        self.settings = settings;
+        self.profile = layout.resolveProfile(settings.hudProfile);
+        self.profileSource = layout.profileSource(settings.hudProfile);
+        const nav = readJsonCached(cache, 'nav', args2.nav, fsImpl);
+        const lanes = readJsonCached(cache, 'lanes', args2.lanes, fsImpl);
+        const vehicle = readJsonCached(cache, 'vehicle', args2.vehicle, fsImpl);
+        const map = readMap();
+        const tuningRaw = readTuningRaw();
+        const requireStatus = !(tuningRaw && tuningRaw.requireStatus === false);
+        const statusText = readTextCached(cache, 'status', args2.status, fsImpl);
+        const status = yieldMod.parseStatus(statusText);
+        self.lastNavInfo = { nav: nav, check: navActiveCheck(nav, now) };
+        const navCheck = self.lastNavInfo.check;
+        self.lanesInfo = { file: lanes || null, check: lanesValidCheck(lanes, now, navCheck.valid, settings) };
+
+        // 2. nav confirm (2 consecutive polls)
+        if (navCheck.valid) {
+            self.navConfirmCount++;
+            if (self.navConfirmCount >= NAV_CONFIRM_POLLS) self.navConfirmed = true;
+        } else {
+            self.navConfirmCount = 0;
+            self.navConfirmed = false;
+            self.stageState = stageMod.resetStageState(self.stageState);
+        }
+
+        // 3. status/claims tracking + yield evaluation
+        if (status.available) { self.lastStatusOkAt = now; self.statusMissingSince = 0; }
+        else if (!self.lastStatusOkAt) { if (!self.statusMissingSince) self.statusMissingSince = now; }
+        const statusUnavailableMs = status.available ? 0 : (self.lastStatusOkAt ? now - self.lastStatusOkAt : now - (self.statusMissingSince || now));
+        const claims = yieldMod.readClaims(args2.claims, SELF_CLAIM, now, fsImpl);
+        self.claimFailed = claims.failed;
+        self.claimNames = claims.names;
+        self.claimStandingOn = claims.standingOn;
+        const yReason = yieldMod.yieldReason({
+            otherClaim: claims.other,
+            standingOn: claims.standingOn,
+            status: status,
+            statusAvailable: status.available,
+            statusUnavailableMs: statusUnavailableMs,
+            requireStatus: requireStatus,
+        });
+
+        // target transient handling bookkeeping
+        const transientStates = ['waiting', 'suspended', 'stalled', 'loaded'];
+        const isTransient = transientStates.indexOf(self.targetState) >= 0;
+        if (isTransient && !self.targetStartedAt) self.targetStartedAt = now;
+        if (!isTransient) self.targetStartedAt = 0;
+
+        // Priority 1: disabled
+        if (args2.noHud || !settings.hud) {
+            self.yieldReason = '';
+            setOutcomeHidden('disabled', now);
+            return writeHudJson(now);
+        }
+        // Priority 2: quarantine / target availability / size
+        if (self.crQuarantine) {
+            self.buildBlocked = true;
+            self.yieldReason = 'quarantine';
+            setOutcomeHidden('quarantine', now);
+            return writeHudJson(now);
+        }
+        if (self.ready && !self.buildBlocked) {
+            const targets = String(self.targets || '');
+            if (targets && !(/(^|\s)hud(\s|$)/.test(targets))) {
+                self.buildBlocked = true;
+                setOutcomeHidden('hud_unavailable', now);
+                return writeHudJson(now);
+            }
+            if (self.hudSize && (self.hudSize.w !== HUD_W || self.hudSize.h !== HUD_H)) {
+                self.buildBlocked = true;
+                setOutcomeHidden('hud_wrong_size', now);
+                return writeHudJson(now);
+            }
+        }
+        if (self.buildBlocked) {
+            setOutcomeHidden(self.rejectReason || 'hud_unavailable', now);
+            return writeHudJson(now);
+        }
+        // Priority 3: nav not confirmed
+        if (!navCheck.valid || !self.navConfirmed) {
+            self.yieldReason = '';
+            setOutcomeHidden(navCheck.staleFail ? 'stale_failsafe' : 'nav_inactive', now);
+            return writeHudJson(now);
+        }
+        // Priority 4: yield (claims / stock guidance / popup / panel fallback / status)
+        if (yReason) {
+            self.yieldReason = yReason;
+            setOutcomeHidden(yReason, now, { yieldReason: yReason });
+            return writeHudJson(now);
+        }
+        self.yieldReason = '';
+        // Priority 5: target transient WAIT
+        if (isTransient && self.prevState) {
+            if (now - self.targetStartedAt > TARGET_TRANSIENT_MS) {
+                setOutcomeHidden('target_transient_timeout', now);
+                return writeHudJson(now);
+            }
+            self.mode = 'wait';
+            self.rejectReason = '';
+            holdClaim(true, now);
+            self.visible = false;
+            return writeHudJson(now);
+        }
+
+        // Priority 6: SHOW navigation layout
+        const font = getFont();
+        if (!font) {
+            setOutcomeHidden('font_unavailable', now);
+            return writeHudJson(now);
+        }
+        refreshIcon(nav, now);
+        const built = buildRenderState({
+            nav: nav, vehicle: vehicle, settings: settings, lanes: lanes, stageState: self.stageState,
+            map: map, tuning: tuningRaw, navIcon: self.navIcon, iconL0Sig: self.iconL0Sig, now: now,
+        });
+        self.stageState = built.stage;
+        self.lastStageInfo = built;
+        self.stageLayout = built.stageLayout;
+        self.profile = built.profile;
+
+        const rendered = renderMod.renderState(built.renderState, font);
+        if (self.layersReady && self.layerProfile && self.layerProfile !== built.profile) {
+            dropLayers();
+        }
+        if (!cr) {
+            // No renderer (dry run): still compute outputs for hud.json.
+            self.mode = 'nav';
+            self.rejectReason = '';
+            self.displayReason = built.lanesCheck.valid ? 'nav_lane' : '';
+            self.renderedKey = rendered.visualKey;
+            self.rendered = rendered;
+            self.prevState = built.renderState;
+            self.visible = true;
+            self.stageLayout = built.stageLayout;
+            return writeHudJson(now);
+        }
+        if (!self.ready) {
+            // Layers are created after the renderer says hello (ready).
+            self.mode = 'nav';
+            self.rejectReason = 'waiting_renderer';
+            self.visible = false;
+            self.rendered = rendered;
+            self.renderedKey = rendered.visualKey;
+            self.prevState = built.renderState;
+            return writeHudJson(now);
+        }
+        const diff = renderMod.diffMode(self.prevState, built.renderState);
+        const missingLayer = !self.layersReady || rendered.layers.some(function (l) { return !self.layers[l.name]; });
+        let uploadMode = diff.mode;
+        let dirty = diff.rects;
+        if (missingLayer) {
+            dropLayers();
+            createLayersFor(built.profile, rendered);
+            uploadMode = 'full'; dirty = [];
+        } else if (self.needFullResend) {
+            uploadMode = 'full'; dirty = [];
+        }
+        if (uploadMode !== 'none' || self.needFullResend) {
+            uploadRendered(rendered, uploadMode, dirty, uploadMode === 'full');
+            self.needFullResend = false;
+            if (uploadMode !== 'none') self.renderedKey = rendered.visualKey;
+        }
+        self.rendered = rendered;
+        self.prevState = built.renderState;
+        self.mode = 'nav';
+        self.rejectReason = '';
+        self.displayReason = built.lanesCheck.valid ? 'nav_lane' : '';
+        self.stageLayout = built.stageLayout;
+        self.visible = self.targetState === 'shown' || (self.targetState === '' && self.ready);
+        holdClaim(true, now);
+        if (args2.dumpDir && rendered.visualKey !== self.lastDumpKey) {
+            self.lastDumpKey = rendered.visualKey;
+            dumpLayers(args2.dumpDir, 'hud', rendered);
+        }
+        return writeHudJson(now);
+    }
+
+    // cluster-render events
+    self.handleReady = function () {
+        self.ready = true;
+        self.needFullResend = true;
+        if (self.buildBlocked) return;
+        if (self.layerProfile) {
+            // Reconnected: layers replayed by the client; resend full frames.
+            return;
+        }
+    };
+    self.handleTarget = function (target, state, holder, reason) {
+        if (target !== 'hud') return;
+        self.targetState = state || '';
+        self.targetHolder = holder || '';
+        if (self.targetState !== '' && self.targetState !== 'shown' && self.targetState !== 'waiting' &&
+            self.targetState !== 'suspended' && self.targetState !== 'stalled' && self.targetState !== 'loaded') {
+            // e.g. hidden/disabled/error
+        }
+        if (self.targetState === 'shown') self.visible = self.mode === 'nav';
+    };
+    self.handleQuarantine = function (reason) {
+        self.crQuarantine = reason || 'quarantined';
+    };
+    self.handleRefused = function (op, ref, reason) {
+        pushError('refused ' + op + ' ref=' + ref + ' ' + reason);
+    };
+    self.handleLayer = function (ref, state, reason) {
+        if (state === 'error') pushError('layer error ref=' + ref + ' ' + reason);
+    };
+    self.handleDisconnected = function () {
+        self.ready = false;
+        self.visible = false;
+    };
+
+    self.close = function () {
+        holdClaim(false, clock());
+        self.stopped = true;
+    };
+
+    if (cr && typeof cr.on === 'function') {
+        cr.on('ready', self.handleReady);
+        cr.on('target', self.handleTarget);
+        cr.on('quarantine', self.handleQuarantine);
+        cr.on('refused', self.handleRefused);
+        cr.on('layer', self.handleLayer);
+        cr.on('disconnected', self.handleDisconnected);
+    }
+    return self;
+}
+
+/* ---------- fixture / offline dump ---------- */
+
+function runFixture(args) {
+    const font = mediaMod.loadFont(__dirname);
+    let fixture;
+    try {
+        fixture = JSON.parse(fs.readFileSync(args.fixture, 'utf8'));
+    } catch (e) {
+        throw new Error('cannot read fixture ' + args.fixture + ': ' + (e && e.message || e));
+    }
+    const now = typeof fixture.now === 'number' ? fixture.now : Date.now();
+    const settings = parseDisplay({ display: Object.assign({
+        hud: true, hudProfile: fixture.profile || 'auto', hudShowLanes: true, hudGoalHint: true,
+    }, fixture.display || {}) });
+    const nav = fixture.nav || null;
+    const vehicle = fixture.vehicle || null;
+    const lanes = fixture.lanes || null;
+    const base = JSON.parse(fs.readFileSync(args.map, 'utf8'));
+    let override = null;
+    try { override = JSON.parse(fs.readFileSync(args.mapOverride, 'utf8')); } catch (e) { override = fixture.mapOverride || null; }
+    if (!override && fixture.mapOverride) override = fixture.mapOverride;
+    const map = stageMod.mergeManeuverMap(base, override);
+    let navIcon = null, iconL0Sig = '';
+    if (fixture.iconFile) {
+        try {
+            const img = mediaMod.decodeCover(fs.readFileSync(fixture.iconFile));
+            if (img && img.w >= 64 && img.h >= 64) { navIcon = img; iconL0Sig = 'L0:' + fileKey(fixture.iconFile); }
+        } catch (e) {}
+    }
+    // A fixture may set confirmPolls=0 to skip confirmation (offline render uses nav directly).
+    const built = buildRenderState({
+        nav: nav, vehicle: vehicle, settings: settings, lanes: lanes,
+        stageState: fixture.stageState || stageMod.createStageState(),
+        map: map, tuning: fixture.tuning || null, navIcon: navIcon, iconL0Sig: iconL0Sig, now: now,
+    });
+    // Optional forced layout/profile for layout-only fixtures.
+    if (fixture.layout) built.renderState.layout = fixture.layout;
+    const rendered = renderMod.renderState(built.renderState, font);
+    if (args.dumpDir) {
+        const name = fixture.name || 'hud-fixture';
+        dumpLayers(args.dumpDir, name, rendered);
+        util.writeFileAtomic(path.join(args.dumpDir, name + '.json'), Buffer.from(JSON.stringify({
+            profile: built.renderState.profile,
+            layout: built.renderState.layout,
+            visualKey: rendered.visualKey,
+            stage: built.stage.stage,
+            kind: built.stage.kind,
+            distanceText: built.stage.distanceText,
+            lanesValid: built.lanesCheck.valid,
+            layers: rendered.layers.map(function (l) { return { name: l.name, w: l.rect.w, h: l.rect.h, rect: l.rect }; }),
+        }, null, 2) + '\n', 'utf8'));
+    }
+    const summary = {
+        name: fixture.name || 'hud-fixture',
+        profile: rendered.byName.main ? built.renderState.profile : built.renderState.profile,
+        layout: built.renderState.layout,
+        stage: built.stage.stage,
+        kind: built.stage.kind,
+        variant: built.stage.variant,
+        visualKey: rendered.visualKey,
+        layers: rendered.layers.map(function (l) { return l.name; }),
+    };
+    console.log(JSON.stringify(summary));
+    return summary;
+}
+
+function main() {
+    const args = parseArgs(process.argv.slice(2));
+    if (args.dumpDir && args.fixture) {
+        runFixture(args);
+        return;
+    }
+    const cr = new ClusterRender('carwith_hud', args.socket);
+    const controller = createHudController({ args: args, cr: cr });
+    cr.connect();
+    controller.step(Date.now());
+    const timer = setInterval(function () {
+        try { controller.step(Date.now()); } catch (e) { log('loop: ' + (e && e.message || e)); }
+    }, POLL_MS);
+    function stop() {
+        clearInterval(timer);
+        try { controller.close(); } catch (e) {}
+        try { cr.close(); } catch (e) {}
+        process.exit(0);
+    }
+    process.once('SIGTERM', stop);
+    process.once('SIGINT', stop);
+}
+
+if (require.main === module) main();
+
+module.exports = {
+    POLL_MS: POLL_MS,
+    SELF_CLAIM: SELF_CLAIM,
+    NAV_MAX_AGE_MS: NAV_MAX_AGE_MS,
+    LANES_MAX_AGE_MS: LANES_MAX_AGE_MS,
+    TARGET_TRANSIENT_MS: TARGET_TRANSIENT_MS,
+    HUD_W: HUD_W,
+    HUD_H: HUD_H,
+    parseArgs: parseArgs,
+    parseDisplay: parseDisplay,
+    navActiveCheck: navActiveCheck,
+    lanesValidCheck: lanesValidCheck,
+    lanesSchemaOk: lanesSchemaOk,
+    buildRenderState: buildRenderState,
+    createHudController: createHudController,
+    runFixture: runFixture,
+    fileKey: fileKey,
+    readJsonCached: readJsonCached,
+};

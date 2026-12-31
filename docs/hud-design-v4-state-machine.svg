@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1800" height="2160" viewBox="0 0 1800 2160" font-family="'Noto Sans SC','Microsoft YaHei',sans-serif">
+<title>HUD v4 状态机与让出规则设计稿 · 导航/非导航/HIDDEN/WAIT · 阶段机 · 双图标显隐 · 车道新鲜度 · 让出八级 + oemSpeedCluster · ETA 生命周期（不覆盖 v2.2/v3）</title>
+<desc>carwith-mgu HUD v4 状态机设计稿（新增，不覆盖 v2.2/v3）：① 导航 S1/S3 ↔ 非导航 S2/S4 ↔ HIDDEN/WAIT 状态图；② 阶段机 approach→action（单向锁存 + 50m 滞回 + 连续 2 样本回退 + 150ms dwell）；③ 双图标显隐（then &gt; goalHint；unknown 无副图标）；④ 车道新鲜度（导航 ≤3s / 非导航 ≤5s / 导航结束保留 ≤5s）；⑤ 让出优先级八级（按 §4.1 原有顺序：自身 HIDDEN / 原厂 HUD 引导 0x01000200/0x01000201 / 其它 app claim /dev/shm/mgu-hud / panel fallback 0x01000400 / WAIT / 导航 SHOW / 非导航 SHOW / 保留 / 其它 HIDDEN），新增 reserved.oemSpeedCluster 避让分支（rejectReason=oem_speed_cluster）；⑥ ETA 生命周期（激活 / 过期&gt;15s / 失败 / 导航结束立即隐藏，无保留期，不画 --）。依据 docs/hud-design-plan-v3.md §2 / §4 / §5。</desc>
+
+<defs><radialGradient id="boardBg" cx="50%" cy="0%" r="115%"><stop offset="0" stop-color="#0F1A25"/><stop offset=".55" stop-color="#080E15"/><stop offset="1" stop-color="#04070B"/></radialGradient><linearGradient id="panelBg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0B121A"/><stop offset="1" stop-color="#080D13"/></linearGradient><marker id="arw" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7FD4FF"/></marker><marker id="arwO" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#FF9A4A"/></marker><marker id="arwR" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#FF8E8E"/></marker><marker id="arwG" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6EE7A8"/></marker></defs>
+
+<rect x="0" y="0" width="1800" height="2160" fill="url(#boardBg)"/>
+<text x="56" y="62" font-size="28" font-weight="700" fill="#F2F6FB">HUD v4 · 状态机与让出规则（导航 / 非导航 / 阶段机 / 八级让出 / ETA 生命周期）</text>
+<text x="56" y="92" font-size="12.6" fill="#8EA6BF">导航 S1/S3 ↔ 非导航 S2/S4 ↔ HIDDEN / WAIT · 阶段机 approach → action 单向锁存 · 让出八级沿用 v2.2 §4.1 顺序 · 新增 reserved.oemSpeedCluster 分支 · ETA 导航结束立即隐藏（无保留期）</text>
+<text x="1744" y="62" font-size="12.5" fill="#6F869D" text-anchor="end">v4 · 新增设计稿 · 不覆盖 v2.2/v3 · 仅供评审</text>
+<text x="1744" y="88" font-size="11.8" fill="#6F869D" text-anchor="end">2026-12-31 · 刷新 100–125 ms 轮询</text>
+<line x1="56" y1="110" x2="1744" y2="110" stroke="#1E2B38" stroke-width="1"/>
+<rect x="56" y="126" width="1688" height="52" rx="12" fill="#121A24" stroke="#2C3E52" stroke-width="1.2"/>
+<rect x="74" y="141" width="26" height="20" fill="url(#hatch)" stroke="#FF9A4A" stroke-width="1.4" stroke-dasharray="4 3"/>
+<text x="110" y="156" font-size="12.2" fill="#FFD7B0">状态框 / 箭头 / 判定文本 = 逻辑示意（class=&quot;board-annotation&quot;）· 无实车显示像素（本图为状态机，不含 display-content 图形）</text>
+<rect x="860" y="141" width="26" height="20" fill="none" stroke="#7FD4FF" stroke-width="1.2" stroke-dasharray="6 4"/>
+<text x="894" y="156" font-size="12.2" fill="#CBE8FF">所有阈值/常量均在文末单点清单：若实现与图不符只改对应常量</text>
+<text x="56" y="214" font-size="19" font-weight="700" fill="#E6EEF7">① HUD 显隐状态图 · 导航 SHOW（S1/S3）↔ 非导航 SHOW（S2/S4）↔ HIDDEN ↔ WAIT</text>
+<rect x="56" y="260" width="400" height="150" rx="12" fill="#0C1A18" stroke="#6EE7A8" stroke-width="1.8"/>
+<text x="72" y="288" font-size="16" font-weight="700" fill="#6EE7A8">导航 SHOW · S1 / S3</text>
+<text x="72" y="310.0" font-size="11.2" fill="#C9D3DE">navActiveNow &amp;&amp; navStateConfirmed</text>
+<text x="72" y="327.7" font-size="11.2" fill="#C9D3DE">lanesValid → L1/L1h（≤3s）</text>
+<text x="72" y="345.4" font-size="11.2" fill="#C9D3DE">否则有提示 → L2/L2h；否则 L3/L3h</text>
+<text x="72" y="363.1" font-size="11.2" fill="#C9D3DE">full: banner+main(+then)；half: main_h</text>
+<rect x="660" y="260" width="400" height="150" rx="12" fill="#0C1A18" stroke="#6EE7A8" stroke-width="1.8"/>
+<text x="676" y="288" font-size="16" font-weight="700" fill="#6EE7A8">非导航 SHOW · S2 / S4（L-lane / L-laneh）</text>
+<text x="676" y="310.0" font-size="11.2" fill="#C9D3DE">state∈{S2,S4} &amp;&amp; displayable &amp;&amp; conf≥0.85</text>
+<text x="676" y="327.7" font-size="11.2" fill="#C9D3DE">stableFrames≥3 &amp;&amp; mapContext.ok</text>
+<text x="676" y="345.4" font-size="11.2" fill="#C9D3DE">age≤5s &amp;&amp; !oemClusterHit</text>
+<text x="676" y="363.1" font-size="11.2" fill="#C9D3DE">full: L-lane（右上安全带）；half: HIDDEN</text>
+<rect x="1264" y="260" width="480" height="150" rx="12" fill="#1A1012" stroke="#FF8E8E" stroke-width="1.8"/>
+<text x="1280" y="288" font-size="16" font-weight="700" fill="#FF8E8E">HIDDEN（visible:false + hold(false)）</text>
+<text x="1280" y="310.0" font-size="10.4" fill="#C9D3DE">reason = disabled | quarantine | stock_guidance | stock_popup</text>
+<text x="1280" y="326.9" font-size="10.4" fill="#C9D3DE">| other_app_claim | panel_fallback | nav_inactive | no_non_nav_lanes</text>
+<text x="1280" y="343.8" font-size="10.4" fill="#C9D3DE">| lanes_stale | non_nav_rejected | nav_end_hold_expired</text>
+<text x="1280" y="360.7" font-size="10.4" fill="#C9D3DE">| stale_failsafe | nav_stopped | non_nav_disabled | oem_speed_cluster</text>
+<line x1="456" y1="320" x2="660" y2="320" stroke="#7FD4FF" stroke-width="1.8" marker-end="url(#arw)"/><text x="558" y="308" font-size="10.8" fill="#7FD4FF" text-anchor="middle">导航结束确认（≤250ms，2 次轮询）</text>
+<line x1="660" y1="350" x2="456" y2="350" stroke="#7FD4FF" stroke-width="1.8" marker-end="url(#arw)"/><text x="558" y="372" font-size="10.8" fill="#7FD4FF" text-anchor="middle">导航开始确认（≤250ms）</text>
+<line x1="1060" y1="310" x2="1264" y2="310" stroke="#FF8E8E" stroke-width="1.8" marker-end="url(#arwR)"/><text x="1160" y="298" font-size="10.8" fill="#FF8E8E" text-anchor="middle">任一 HIDDEN 条件 / 5s 保留期满 / 明确拒绝</text>
+<line x1="1264" y1="360" x2="1060" y2="360" stroke="#6EE7A8" stroke-width="1.8" marker-end="url(#arwG)"/><text x="1160" y="382" font-size="10.8" fill="#6EE7A8" text-anchor="middle">条件重新满足 → 整帧重传 + visible:true</text>
+<rect x="660" y="470" width="400" height="116" rx="12" fill="#1A1708" stroke="#FFD479" stroke-width="1.8"/>
+<text x="676" y="498" font-size="16" font-weight="700" fill="#FFD479">WAIT（保留已渲染内容，不发新帧）</text>
+<text x="676" y="520.0" font-size="11.2" fill="#C9D3DE">目标暂态 waiting / loaded / suspended</text>
+<text x="676" y="537.7" font-size="11.2" fill="#C9D3DE">不重绘；claim 维持 ≤5000 ms 防抖</text>
+<text x="676" y="555.4" font-size="11.2" fill="#C9D3DE">超过 5000ms 或明确 reason → HIDDEN</text>
+<line x1="860" y1="410" x2="860" y2="470" stroke="#FFD479" stroke-width="1.8" marker-end="url(#arw)"/><text x="870" y="446" font-size="10.8" fill="#FFD479" text-anchor="start">目标暂态</text>
+<line x1="960" y1="470" x2="1060" y2="410" stroke="#FFD479" stroke-width="1.8" marker-end="url(#arw)"/><text x="1010" y="446" font-size="10.8" fill="#FFD479" text-anchor="start">恢复</text>
+<rect x="56" y="470" width="400" height="116" rx="12" fill="#1A1708" stroke="#FFD479" stroke-width="1.8"/>
+<text x="72" y="498" font-size="16" font-weight="700" fill="#FFD479">导航结束保留（≤5s）· rejectReason 通过时</text>
+<text x="72" y="520.0" font-size="11.2" fill="#C9D3DE">now &lt; navInactiveSince + 5000 ms</text>
+<text x="72" y="537.7" font-size="11.2" fill="#C9D3DE">lastValidLaneRow 有效 → L-lane / L-laneh</text>
+<text x="72" y="555.4" font-size="11.2" fill="#C9D3DE">明确拒绝 / 过期 → 立即 HIDDEN</text>
+<line x1="256" y1="410" x2="256" y2="470" stroke="#FFD479" stroke-width="1.8" marker-end="url(#arw)"/><text x="266" y="446" font-size="10.8" fill="#FFD479" text-anchor="start">navInactiveSince</text>
+<line x1="256" y1="586" x2="256" y2="640" stroke="#FFD479" stroke-width="1.8" marker-end="url(#arw)"/>
+<line x1="456" y1="528" x2="660" y2="528" stroke="#FFD479" stroke-width="1.8" marker-end="url(#arw)"/><text x="558" y="516" font-size="10.8" fill="#FFD479" text-anchor="middle">5s 内新鲜 S2/S4 续显</text>
+<rect x="56" y="640" width="1688" height="62" rx="12" fill="#1A1012" stroke="#FF8E8E" stroke-width="1.8"/>
+<text x="72" y="668" font-size="13" font-weight="700" fill="#FF8E8E">HIDDEN 时：全部层 set(visible:false) + hold(false)；恢复后整帧重传（ready 事件后必须 cr.pixels 重灌）</text>
+<text x="56" y="740" font-size="19" font-weight="700" fill="#E6EEF7">② 阶段机 approach → action（导航 SHOW 期间才评估；单向锁存；HIDDEN / WAIT / 非导航时不评估，冻结 maneuverKey/stage/locked）</text>
+<rect x="56" y="780" width="400" height="190" rx="12" fill="#0C1622" stroke="#7FD4FF" stroke-width="1.8"/>
+<text x="72" y="808" font-size="16" font-weight="700" fill="#7FD4FF">approach</text>
+<text x="72" y="830.0" font-size="11.2" fill="#C9D3DE">主图标：直行白透视（96% 内缩，橙目标点）</text>
+<text x="72" y="847.7" font-size="11.2" fill="#C9D3DE">副图标：then.kind &gt; goalHint.kind（去橙单色）</text>
+<text x="72" y="865.4" font-size="11.2" fill="#C9D3DE">副文案：`随后 {动作} {距离}`</text>
+<text x="72" y="883.1" font-size="11.2" fill="#C9D3DE">文案：直行 · 距离：到目标 maneuver</text>
+<text x="72" y="900.8" font-size="11.2" fill="#C9D3DE">progress：当前 maneuver 进度（可选）</text>
+<rect x="660" y="780" width="400" height="190" rx="12" fill="#1A1208" stroke="#FF9A4A" stroke-width="1.8"/>
+<text x="676" y="808" font-size="16" font-weight="700" fill="#FF9A4A">action（锁存）</text>
+<text x="676" y="830.0" font-size="11.2" fill="#C9D3DE">主图标：kind 完整 AR（100% + 可选 2px C_GLOW）</text>
+<text x="676" y="847.7" font-size="11.2" fill="#C9D3DE">副图标：无（消失）</text>
+<text x="676" y="865.4" font-size="11.2" fill="#C9D3DE">副文案：无</text>
+<text x="676" y="883.1" font-size="11.2" fill="#C9D3DE">文案：映射表动作（如 左转）</text>
+<text x="676" y="900.8" font-size="11.2" fill="#C9D3DE">distance=null → 不画数字/单位/进度条</text>
+<line x1="456" y1="850" x2="660" y2="850" stroke="#FF9A4A" stroke-width="1.8" marker-end="url(#arwO)"/><text x="558" y="838" font-size="10.8" fill="#FF9A4A" text-anchor="middle">d ≤ clamp(v×T, MIN, MAX)</text>
+<line x1="660" y1="910" x2="456" y2="910" stroke="#7FD4FF" stroke-width="1.8" marker-end="url(#arw)"/><text x="558" y="932" font-size="10.8" fill="#7FD4FF" text-anchor="middle">仅当 d &gt; 阈值 + 50m（滞回）+ 2 样本一致 + 150ms dwell</text>
+<rect x="1264" y="780" width="480" height="190" rx="12" fill="#0C1A18" stroke="#6EE7A8" stroke-width="1.8"/>
+<text x="1280" y="808" font-size="16" font-weight="700" fill="#6EE7A8">阈值与防抖常量（D3 已确认）</text>
+<text x="1280" y="830.0" font-size="11.2" fill="#C9D3DE">d_switch = clamp(v_ms × 18s, 300m, 800m)</text>
+<text x="1280" y="847.7" font-size="11.2" fill="#C9D3DE">速度无效 → 回退 500 m（speedFresh ≤ 3000ms）</text>
+<text x="1280" y="865.4" font-size="11.2" fill="#C9D3DE">滞回 50 m · 回退需连续 2 样本（~2×1Hz）</text>
+<text x="1280" y="883.1" font-size="11.2" fill="#C9D3DE">dwell 150 ms · 硬切默认（180ms 淡入=关）</text>
+<text x="1280" y="900.8" font-size="11.2" fill="#C9D3DE">unknown / 未标定 → split=false，单阶段</text>
+<text x="56" y="1020" font-size="19" font-weight="700" fill="#E6EEF7">③ 双图标显隐 · 车道新鲜度 · ETA 生命周期（与 HUD 车道不同：ETA 无保留期）</text>
+<rect x="56" y="1060" width="540" height="210" rx="12" fill="#0C1A18" stroke="#6EE7A8" stroke-width="1.8"/>
+<text x="72" y="1088" font-size="16" font-weight="700" fill="#6EE7A8">双图标显隐规则（主图标始终 = 当前阶段/kind）</text>
+<text x="72" y="1110.0" font-size="10.8" fill="#C9D3DE">副图标存在的条件：stage=approach 且 主 kind 已知（非 unknown）</text>
+<text x="72" y="1127.3" font-size="10.8" fill="#C9D3DE">副图标来源（互斥）：then.kind ＞ goalHint.kind ＞ 无</text>
+<text x="72" y="1144.6" font-size="10.8" fill="#C9D3DE">  · then 存在 → 用 then.kind；否则若 goalHint.kind 已知 → 用 goalHint.kind</text>
+<text x="72" y="1161.9" font-size="10.8" fill="#C9D3DE">  · goalHint 仅 approach 且 kind 已知且 hudGoalHint!==false 时非空</text>
+<text x="72" y="1179.2" font-size="10.8" fill="#C9D3DE">  · action / single / unknown → 无副图标、无副文案</text>
+<text x="72" y="1196.5" font-size="10.8" fill="#C9D3DE">  · 距离 null：有副图标仍画；副文案 `随后 {动作}`（省距离）</text>
+<rect x="640" y="1060" width="540" height="210" rx="12" fill="#0C1622" stroke="#7FD4FF" stroke-width="1.8"/>
+<text x="656" y="1088" font-size="16" font-weight="700" fill="#7FD4FF">车道新鲜度（lanes.json）</text>
+<text x="656" y="1110.0" font-size="10.8" fill="#C9D3DE">导航 S1/S3：now − timestamp ≤ 3000 ms（门槛 0.65、2 帧）</text>
+<text x="656" y="1127.3" font-size="10.8" fill="#C9D3DE">非导航 S2/S4：now − timestamp ≤ 5000 ms（门槛 0.85、3 帧）</text>
+<text x="656" y="1144.6" font-size="10.8" fill="#C9D3DE">导航结束保留：navInactiveSince + 5000 ms 内显示最后有效行</text>
+<text x="656" y="1161.9" font-size="10.8" fill="#C9D3DE">age &gt; 1500 ms：不主动重绘 / 置信衰减（保留旧行）</text>
+<text x="656" y="1179.2" font-size="10.8" fill="#C9D3DE">源 stale 统一 5000 ms；laneHeld 桥接 ≤1500 ms 在 vision 内</text>
+<text x="656" y="1196.5" font-size="10.8" fill="#C9D3DE">超门槛 → 导航切 L2/L2h；非导航 HIDDEN</text>
+<rect x="1224" y="1060" width="520" height="210" rx="12" fill="#1A1708" stroke="#FFD479" stroke-width="1.8"/>
+<text x="1240" y="1088" font-size="16" font-weight="700" fill="#FFD479">ETA 生命周期（eta.json · cluster-eta）</text>
+<text x="1240" y="1110.0" font-size="10.8" fill="#C9D3DE">激活：导航中 + 5 重校验通过 + age ≤ 15 s → 显示</text>
+<text x="1240" y="1127.3" font-size="10.8" fill="#C9D3DE">刷新：1 次 / 2 s（共享抓帧）；值未变不重绘</text>
+<text x="1240" y="1144.6" font-size="10.8" fill="#C9D3DE">过期：age &gt; 15 s → 隐藏（写 stale=true）</text>
+<text x="1240" y="1161.9" font-size="10.8" fill="#C9D3DE">失败：抓帧/OCR/校验任一失败 → 立即隐藏</text>
+<text x="1240" y="1179.2" font-size="10.8" fill="#C9D3DE">导航结束：立即隐藏（≤125ms + 250ms 淡出）</text>
+<text x="1240" y="1196.5" font-size="10.8" fill="#C9D3DE">无保留期 · 不画 `--` · 不恢复顶部 ETA</text>
+<text x="56" y="1340" font-size="19" font-weight="700" fill="#E6EEF7">④ 让出优先级八级（v2.2 §4.1 原顺序不变 · 1 最高）· 新增 oemSpeedCluster 在优先级 6 判定内执行</text>
+<rect x="56" y="1366" width="1688" height="40" rx="8" fill="#14202C" stroke="#2C3E52" stroke-width="1"/>
+<text x="76" y="1392" font-size="12.5" font-weight="700" fill="#E6EEF7">优先级</text>
+<text x="176" y="1392" font-size="12.5" font-weight="700" fill="#E6EEF7">条件</text>
+<text x="1016" y="1392" font-size="12.5" font-weight="700" fill="#E6EEF7">输出</text>
+<text x="1190" y="1392" font-size="12.5" font-weight="700" fill="#E6EEF7">动作 / 图层 / claim / 备注</text>
+<rect x="56" y="1406" width="1688" height="48" fill="#0B131B" stroke="#1B2836" stroke-width="1"/>
+<circle cx="96" cy="1430" r="16" fill="#101A24" stroke="#FF8E8E" stroke-width="1.6"/><text x="96" y="1435" font-size="15" font-weight="700" fill="#FF8E8E" text-anchor="middle">1</text>
+<text x="124" y="1428.0" font-size="11.2" fill="#D5E3F2">display.hud !== true 或 --no-hud</text>
+<text x="1016" y="1430.0" font-size="11.6" font-weight="700" fill="#FF8E8E">HIDDEN</text>
+<text x="1190" y="1430.0" font-size="10.8" fill="#A9BCCF">reason=disabled · set(visible:false) 全部 · hold(false)</text>
+<rect x="56" y="1454" width="1688" height="48" fill="#0B131B" stroke="#1B2836" stroke-width="1"/>
+<circle cx="96" cy="1478" r="16" fill="#101A24" stroke="#FF8E8E" stroke-width="1.6"/><text x="96" y="1483" font-size="15" font-weight="700" fill="#FF8E8E" text-anchor="middle">2</text>
+<text x="124" y="1476.0" font-size="11.2" fill="#D5E3F2">cluster-render quarantine / target hud 不可用（hello targets 无 hud 或 hud:480x240 未适配）</text>
+<text x="1016" y="1478.0" font-size="11.6" font-weight="700" fill="#FF8E8E">HIDDEN</text>
+<text x="1190" y="1478.0" font-size="10.8" fill="#A9BCCF">reason=quarantine|hud_unavailable|hud_wrong_size · 停止发送、日志一次、不循环重试</text>
+<rect x="56" y="1502" width="1688" height="59" fill="#0B131B" stroke="#1B2836" stroke-width="1"/>
+<circle cx="96" cy="1531" r="16" fill="#101A24" stroke="#FF8E8E" stroke-width="1.6"/><text x="96" y="1536" font-size="15" font-weight="700" fill="#FF8E8E" text-anchor="middle">3</text>
+<text x="124" y="1524.0" font-size="11.2" fill="#D5E3F2">yieldFromClaims（其它 app claim `/dev/shm/mgu-hud`）或 yieldFromStatus（原厂 HUD 引导 0x01000200/0x01000201、原厂弹窗 0x321/0x322、p</text>
+<text x="124" y="1540.5" font-size="11.2" fill="#D5E3F2">  anel fallback 0x01000400）</text>
+<text x="1016" y="1526.0" font-size="11.6" font-weight="700" fill="#FF8E8E">HIDDEN</text>
+<text x="1190" y="1526.0" font-size="10.8" fill="#A9BCCF">reason=other_app_claim|stock_guidance|stock_popup|panel_fallback · 让出期间不 touch，尽</text>
+<text x="1190" y="1541.5" font-size="10.8" fill="#A9BCCF">  快过 6s 失效</text>
+<rect x="56" y="1561" width="1688" height="48" fill="#0B131B" stroke="#1B2836" stroke-width="1"/>
+<circle cx="96" cy="1585" r="16" fill="#101A24" stroke="#FFD479" stroke-width="1.6"/><text x="96" y="1590" font-size="15" font-weight="700" fill="#FFD479" text-anchor="middle">4</text>
+<text x="124" y="1583.0" font-size="11.2" fill="#D5E3F2">目标暂态 waiting / loaded / suspended（启动 / 锁槽 / 弹窗让出）</text>
+<text x="1016" y="1585.0" font-size="11.6" font-weight="700" fill="#FFD479">WAIT</text>
+<text x="1190" y="1585.0" font-size="10.8" fill="#A9BCCF">保留已渲染内容不发新帧；claim 维持 ≤5000ms 防抖</text>
+<rect x="56" y="1609" width="1688" height="48" fill="#0B131B" stroke="#1B2836" stroke-width="1"/>
+<circle cx="96" cy="1633" r="16" fill="#101A24" stroke="#6EE7A8" stroke-width="1.6"/><text x="96" y="1638" font-size="15" font-weight="700" fill="#6EE7A8" text-anchor="middle">5</text>
+<text x="124" y="1631.0" font-size="11.2" fill="#D5E3F2">导航路径：navActiveNow（active &amp;&amp; !stale &amp;&amp; actionCode∈{1,2} &amp;&amp; now−timestamp≤7000ms）且 navStateConfirmed</text>
+<text x="1016" y="1633.0" font-size="11.6" font-weight="700" fill="#6EE7A8">SHOW 导航</text>
+<text x="1190" y="1633.0" font-size="10.8" fill="#A9BCCF">L1/L2/L3（full）或 L1h/L2h/L3h（half）· lanesValid 需 S1/S3 &amp;&amp; ≤3000ms</text>
+<rect x="56" y="1657" width="1688" height="59" fill="#0B131B" stroke="#1B2836" stroke-width="1"/>
+<circle cx="96" cy="1686" r="16" fill="#101A24" stroke="#6EE7A8" stroke-width="1.6"/><text x="96" y="1691" font-size="15" font-weight="700" fill="#6EE7A8" text-anchor="middle">6</text>
+<text x="124" y="1679.0" font-size="11.2" fill="#D5E3F2">非导航路径（新鲜结果）：navActiveNow=false &amp;&amp; 确认 &amp;&amp; hudShowLanes &amp;&amp; hudNonNavLanes &amp;&amp; lanes 满足 S2/S4 全套（≥0.85 / 3 帧 / mapCon</text>
+<text x="124" y="1695.5" font-size="11.2" fill="#D5E3F2">  text / geometry / ≤5s）</text>
+<text x="1016" y="1681.0" font-size="11.6" font-weight="700" fill="#6EE7A8">SHOW L-lane / L-laneh</text>
+<text x="1190" y="1681.0" font-size="10.8" fill="#A9BCCF">★ 新增分支：先查 reserved.oemSpeedCluster 与 (410,114,264,54) 相交 → HIDDEN reason=oem_s</text>
+<text x="1190" y="1696.5" font-size="10.8" fill="#A9BCCF">  peed_cluster；half → HIDDEN reason=half_nonnav_uncalibrated</text>
+<rect x="56" y="1716" width="1688" height="48" fill="#0B131B" stroke="#1B2836" stroke-width="1"/>
+<circle cx="96" cy="1740" r="16" fill="#101A24" stroke="#FFD479" stroke-width="1.6"/><text x="96" y="1745" font-size="15" font-weight="700" fill="#FFD479" text-anchor="middle">7</text>
+<text x="124" y="1738.0" font-size="11.2" fill="#D5E3F2">非导航路径（导航结束保留）：navInactiveSince 存在且 now &lt; navEndHoldUntil（≤5000ms）且 lastValidLaneRow 有效且无明确拒绝</text>
+<text x="1016" y="1740.0" font-size="11.6" font-weight="700" fill="#FFD479">SHOW L-lane/L-laneh（保留）</text>
+<text x="1190" y="1740.0" font-size="10.8" fill="#A9BCCF">displayReason=nav_end_hold · holdRemainingMs=navEndHoldUntil−now；新鲜 S2/S4 立即转优先</text>
+<text x="1190" y="1755.5" font-size="10.8" fill="#A9BCCF">  级 6</text>
+<rect x="56" y="1764" width="1688" height="59" fill="#0B131B" stroke="#1B2836" stroke-width="1"/>
+<circle cx="96" cy="1793" r="16" fill="#101A24" stroke="#FF8E8E" stroke-width="1.6"/><text x="96" y="1798" font-size="15" font-weight="700" fill="#FF8E8E" text-anchor="middle">8</text>
+<text x="124" y="1786.0" font-size="11.2" fill="#D5E3F2">其它：nav 不活跃且无非导航可显示车道（未识别 / 低置信 / not_map / unstable / geometry_reject / roi_rejected / 5s 期满 / lanes 过期 / h</text>
+<text x="124" y="1802.5" font-size="11.2" fill="#D5E3F2">  udNonNavLanes=false；或 nav stale&gt;7s / action=3 且无非导航结果）</text>
+<text x="1016" y="1788.0" font-size="11.6" font-weight="700" fill="#FF8E8E">HIDDEN</text>
+<text x="1190" y="1788.0" font-size="10.8" fill="#A9BCCF">reason=nav_inactive|no_non_nav_lanes|lanes_stale|non_nav_rejected|nav_end_hold_expired|</text>
+<text x="1190" y="1803.5" font-size="10.8" fill="#A9BCCF">  stale_failsafe|nav_stopped|non_nav_disabled（附 lanesRejectReason）</text>
+<text x="56" y="1849" font-size="11.4" fill="#FFC9B0">最优先者 = 优先级 1/2（自身 HIDDEN 条件）＞ 优先级 3（原厂 HUD 引导 0x01000200/0x01000201 占用、其它 app claim、panel fallback 0x01000400 冲突、原厂弹窗）＞ 优先级 4 WAIT ＞ 5 导航 SHOW ＞ 6 非导航 SHOW ＞ 7 保留 ＞ 8 其它 HIDDEN。</text>
+<text x="56" y="1869" font-size="11.4" fill="#8EA6BF">★ 新增：oemSpeedCluster 检查位于优先级 6 进入 SHOW 之前（与 display.hud/hudNonNavLanes 同层门控），命中 → HIDDEN 并写 rejectReason=oem_speed_cluster；恢复需簇离开且全部条件仍满足。半屏 L-laneh 固定 HIDDEN（half_nonnav_uncalibrated）。</text>
+<line x1="56" y1="1903" x2="1744" y2="1903" stroke="#1E2B38" stroke-width="1"/>
+<text x="56" y="1927" font-size="12.6" fill="#FFD7B0" font-weight="700">若标定值与此图不符，只改下列常量（单点）：</text>
+<text x="56" y="1946" font-size="11.4" fill="#C9D3DE">STATE_GATE = {pollMs:125, navStateConfirm:2, navActiveMaxAgeMs:7000, navStaleMs:6000, navEndHoldMs:5000, claimHoldDebounceMs:5000}</text>
+<text x="56" y="1965" font-size="11.4" fill="#C9D3DE">LANE_FRESH = {nav:3000, nonnav:5000, navEndHold:5000, noRepaintAge:1500} · NONNAV_MIN = {confidence:0.85, stableFrames:3, stateConfidence:0.80, hiConfidence:0.90} · NAV_MIN = {confidence:0.65, stableFrames:2}</text>
+<text x="56" y="1984" font-size="11.4" fill="#C9D3DE">STAGE = {T:18, MIN:300, MAX:800, FALLBACK:500, HYSTERESIS:50, SAMPLES:2, DWELL_MS:150, LATCH:true, DIRECTION:&quot;approach→action&quot;}</text>
+<text x="56" y="2003" font-size="11.4" fill="#C9D3DE">DUAL_ICON = {main:stage-based, sub:&quot;then.kind &gt; goalHint.kind &gt; none&quot;, subWhen:&quot;approach &amp;&amp; kind!=unknown&quot;, unknown:&quot;no sub&quot;}</text>
+<text x="56" y="2022" font-size="11.4" fill="#C9D3DE">ETA_LIFE = {refreshMs:2000, staleMs:15000, maxAgeSec:15, hideOnFail:immediate, hideOnNavEnd:immediate, holdMs:0, dash:false, estimateDefault:false}</text>
+<text x="56" y="2041" font-size="11.4" fill="#C9D3DE">RESERVED = {oemSpeedCluster: 待 M1-H 标定（初始保守框 (290,235,230,100)）, halfNonNavLanes:false(reject half_nonnav_uncalibrated)}</text>
+<text x="56" y="2060" font-size="11.4" fill="#C9D3DE">八级让出顺序（1 最高）：1 disabled | 2 quarantine/hud_unavailable | 3 claims/原厂引导/弹窗/panel_fallback | 4 WAIT | 5 导航 SHOW | 6 非导航 SHOW(+oemSpeedCluster 门控) | 7 导航结束保留 | 8 其它 HIDDEN</text>
+<text x="56" y="2082" font-size="11.4" fill="#6F869D">透明规则：HUD 未绘像素 alpha=0（透明让原厂内容透出） · 深色玻璃底/斜线/虚线/青色图层框/原厂元素示意均属 board-annotation，实车一律不绘制。</text>
+<text x="56" y="2100" font-size="11.4" fill="#6F869D">关联：hud-design-v4-dual-icon.svg（双图标状态表）· hud-design-v4-lanes-nonnav.svg（oemSpeedCluster 三情形）· hud-design-v4-cluster-eta.svg（ETA 生命周期）· docs/hud-design-states.svg（v2.2 原稿，未修改）。本图不修改任何现有 v2.2 / v3 设计稿。</text>
+</svg>

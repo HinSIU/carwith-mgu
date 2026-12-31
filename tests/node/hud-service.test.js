@@ -1,0 +1,811 @@
+'use strict';
+
+// Phase 2: hud_nav controller tests with an injectable clock and a fake
+// cluster-render client (plus a short real-socket smoke test).
+
+const assert = require('assert');
+const cp = require('child_process');
+const fs = require('fs');
+const net = require('net');
+const os = require('os');
+const path = require('path');
+
+const CLUSTER = path.join(__dirname, '..', '..', 'packages', 'receiver-tool', 'payload', 'cluster');
+const hudNav = require(path.join(CLUSTER, 'hud_nav.js'));
+const media = require(path.join(CLUSTER, 'cluster_media.js'));
+const font = media.loadFont(CLUSTER);
+
+function makeFakeCr() {
+    const layers = new Map();
+    const pxCalls = [];
+    const sets = [];
+    const drops = [];
+    const handlers = {};
+    let next = 1;
+    const cr = {
+        layers: layers, pxCalls: pxCalls, sets: sets, drops: drops, handlers: handlers,
+        ready: false, quarantine: '', targets: 'hud',
+        on: function (ev, cb) { (handlers[ev] = handlers[ev] || []).push(cb); },
+        emit: function (ev) {
+            const args = Array.prototype.slice.call(arguments, 1);
+            const list = handlers[ev] || [];
+            for (const fn of list) fn.apply(null, args);
+        },
+        image: function (o) {
+            const ref = next++;
+            layers.set(ref, Object.assign({ ref: ref, visible: false }, o));
+            return ref;
+        },
+        pixels: function (ref, rects, buf) {
+            pxCalls.push({ ref: ref, rects: rects ? rects.map(function (r) { return Object.assign({}, r); }) : null, bytes: buf.length, buf: Buffer.from(buf) });
+            return true;
+        },
+        set: function (ref, o) {
+            sets.push({ ref: ref, opts: o });
+            if (o.visible !== undefined) {
+                const l = layers.get(ref);
+                if (l) l.visible = o.visible;
+            }
+        },
+        drop: function (ref) { drops.push(ref); layers.delete(ref); },
+        close: function () {},
+    };
+    return cr;
+}
+
+let mtimeCounter = 1000000;
+function writeJson(file, obj) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(obj) + '\n');
+    mtimeCounter += 7;
+    const t = new Date(mtimeCounter * 1000);
+    fs.utimesSync(file, t, t);
+}
+function writeText(file, text) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+    mtimeCounter += 7;
+    const t = new Date(mtimeCounter * 1000);
+    fs.utimesSync(file, t, t);
+}
+function writeClaim(file, doc, mtimeMs) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(doc) + '\n');
+    const t = new Date(mtimeMs);
+    fs.utimesSync(file, t, t);
+}
+
+function validLanes(now, over) {
+    return Object.assign({
+        version: 2, profile: 'nav-only', source: 'vision-lanes',
+        timestamp: now, updatedAt: now, ageMs: 0, stale: false, active: true,
+        state: 'S1', layout: 'full', navActive: true, displayable: true,
+        displayReason: 'nav_lane', rejectReason: '', stateConfidence: 0.92,
+        confidence: 0.9, confidenceThreshold: 0.65, stableFrames: 2,
+        highlightAdopted: true, recommendedLaneIndex: 0, app: 'amap', side: 'LHD',
+        roi: { name: 'laneFullCard', x: 6.0, y: 15.5, w: 36.0, h: 15.0 },
+        lanes: [
+            { info: 'NONE', follows: ['left'], others: [], hi: false },
+            { info: 'NONE', follows: ['straight'], others: [], hi: true },
+            { info: 'NONE', follows: ['straight'], others: [], hi: false },
+            { info: 'LABEL', follows: [], others: [], hi: false },
+        ],
+        quality: { perimeterMatch: 0.88, fgRatio: 0.07, arrowCount: 4, brightRatio: 0.6, frameStable: 2, geometryOk: true, cellWCV: 0.03, baselineDev: 0.02, highlightContrast: 1.9 },
+        mapContext: null,
+        frame: { w: 1920, h: 720, format: 'bgra32', seq: 1, captureMs: 180 },
+        laneHeld: false, reason: '',
+    }, over || {});
+}
+
+function navOk(now, over) {
+    return Object.assign({
+        version: 1, active: true, stale: false, source: 'carwith-amap', timestamp: now,
+        maneuver: { type: null, actionCode: 2, modifier: null, modifierCode: 5, roundaboutExit: 0, exitNumber: '' },
+        distanceToManeuverMeters: 2000, segmentTotalMeters: 3700,
+        remainingDistanceMeters: 5000, remainingTimeSeconds: 600, etaEpochSeconds: null,
+        roadName: '东平大道', nextRoadName: '', exitName: '', lanes: [], then: null,
+        speedLimit: null, junctionImage: null, raw: {},
+    }, over || {});
+}
+
+function hasEtaField(obj, trail) {
+    trail = trail || '';
+    if (obj && typeof obj === 'object') {
+        const keys = Object.keys(obj);
+        for (const k of keys) {
+            if (/^(eta|etaText|etaOnCluster|etaShowEstimate|etaClusterY|remainingMinutes|remainingKm|etaEpochSecond)$/.test(k)) return trail + k;
+            const hit = hasEtaField(obj[k], trail + k + '.');
+            if (hit) return hit;
+        }
+    }
+    return '';
+}
+
+function setup() {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'carwith-hud-svc-'));
+    const dirs = {
+        tmp: tmp,
+        runtime: path.join(tmp, 'run'),
+        claims: path.join(tmp, 'claims'),
+    };
+    fs.mkdirSync(dirs.runtime, { recursive: true });
+    fs.mkdirSync(dirs.claims, { recursive: true });
+    const files = {
+        nav: path.join(dirs.runtime, 'nav.json'),
+        display: path.join(dirs.runtime, 'display.json'),
+        lanes: path.join(dirs.runtime, 'lanes.json'),
+        vehicle: path.join(dirs.runtime, 'vehicle.json'),
+        mapOverride: path.join(tmp, 'hud-maneuver-map.json'),
+        tuning: path.join(tmp, 'hud-tuning.json'),
+        icon: path.join(dirs.runtime, 'nav-icon.png'),
+        iconJpg: path.join(dirs.runtime, 'nav-icon.jpg'),
+        status: path.join(tmp, 'status.txt'),
+        hud: path.join(dirs.runtime, 'hud.json'),
+    };
+    const args = {
+        nav: files.nav, displaySettings: files.display, lanes: files.lanes, vehicle: files.vehicle,
+        map: path.join(CLUSTER, 'hud_maneuver_map.json'), mapOverride: files.mapOverride,
+        tuning: files.tuning, icon: files.icon, iconJpg: files.iconJpg, socket: '',
+        status: files.status, claims: dirs.claims, runtimeDir: dirs.runtime,
+        dumpDir: '', noHud: false, fixture: '',
+    };
+    const clock = { now: 2000000000000 };
+    writeJson(files.display, { version: 1, media: true, panel: true, xviewY: 22, hud: true, hudProfile: 'auto', hudShowLanes: true, hudGoalHint: true, etaOnCluster: true, etaShowEstimate: false, etaClusterY: 668 });
+    writeJson(files.nav, navOk(clock.now - 500, { active: false }));
+    writeJson(files.vehicle, { speedKmh: 60, updatedAt: clock.now - 100 });
+    writeText(files.status, 'target hud state=shown holder=carwith_hud size=800x480\n');
+    writeJson(files.mapOverride, { codes: { '5': 'left', '6': 'right' } });
+    const cr = makeFakeCr();
+    const controller = hudNav.createHudController({ args: args, cr: cr, clock: function () { return clock.now; }, font: font });
+    cr.emit('ready');
+    function hud() { return JSON.parse(fs.readFileSync(files.hud, 'utf8')); }
+    function claim() {
+        try { return JSON.parse(fs.readFileSync(path.join(dirs.claims, 'carwith_hud'), 'utf8')); } catch (e) { return null; }
+    }
+    return { tmp: tmp, dirs: dirs, files: files, args: args, clock: clock, cr: cr, controller: controller, hud: hud, claim: claim };
+}
+
+async function main() {
+    const ctx = setup();
+    try {
+        const { clock, cr, controller, hud, files, dirs } = ctx;
+        let now = clock.now;
+        function advance(ms) { now += ms; clock.now = now; }
+        function writeDisplay(over) {
+            writeJson(files.display, Object.assign({ version: 1, media: true, panel: true, xviewY: 22, hud: true, hudProfile: 'auto', hudShowLanes: true, hudGoalHint: true }, over || {}));
+        }
+        function refreshNav(over) {
+            const v = navOk(now - 300, over);
+            writeJson(files.nav, v);
+            writeJson(files.vehicle, { speedKmh: 60, updatedAt: now - 100 });
+            return v;
+        }
+        function refreshLanes(over) {
+            writeJson(files.lanes, validLanes(now - 100, over));
+        }
+
+        // A. disabled (display.hud=false)
+        writeDisplay({ hud: false });
+        controller.step(now);
+        let h = hud();
+        assert.strictEqual(h.version, 2);
+        assert.strictEqual(h.mode, 'hidden');
+        assert.strictEqual(h.rejectReason, 'disabled');
+        assert.strictEqual(h.visible, false);
+        assert.strictEqual(h.configHud, false);
+        assert.strictEqual(cr.layers.size, 0, 'no layers built when disabled');
+        assert.strictEqual(ctx.claim().held, false);
+        assert.strictEqual(hasEtaField(h), '', 'hud.json must not contain ETA fields');
+
+        // B. enabled, nav inactive -> hidden nav_inactive
+        writeDisplay();
+        controller.step(now);
+        h = hud();
+        assert.strictEqual(h.mode, 'hidden');
+        assert.strictEqual(h.rejectReason, 'nav_inactive');
+        assert.strictEqual(h.visible, false);
+
+        // C. nav active: 2 consecutive polls (120ms apart) required
+        refreshNav();
+        controller.step(now);
+        h = hud();
+        assert.strictEqual(h.mode, 'hidden');
+        assert.strictEqual(h.rejectReason, 'nav_inactive', 'first positive poll not yet confirmed');
+        assert.strictEqual(h.nav.confirmed, false);
+        advance(120);
+        refreshNav(); // keep timestamp fresh
+        controller.step(now);
+        h = hud();
+        assert.strictEqual(h.mode, 'nav');
+        assert.strictEqual(h.rejectReason, '');
+        assert.strictEqual(h.visible, true);
+        assert.strictEqual(h.nav.confirmed, true);
+        // no lanes -> roadName present -> L2 (full)
+        assert.strictEqual(h.layout, 'L2');
+        assert.strictEqual(h.profile, 'full');
+        assert.strictEqual(h.profileSource, 'auto-full');
+        assert.strictEqual(h.maneuverPlan.stage, 'approach');
+        assert.strictEqual(h.maneuverPlan.displayKind, 'straight');
+        assert.strictEqual(h.maneuverPlan.goalHint.kind, 'left');
+        assert.strictEqual(h.maneuverPlan.hintSource, 'goalHint');
+        assert.strictEqual(cr.layers.size, 2, 'full layers: banner + main');
+        for (const l of cr.layers.values()) {
+            assert.strictEqual(l.target, 'hud');
+            assert.strictEqual(l.klass, 'overlay');
+            assert.strictEqual(l.contend, false);
+            assert.strictEqual(l.iw, l.w);
+            assert.strictEqual(l.ih, l.h);
+            assert.strictEqual(l.exclusive, undefined, 'no exclusive');
+            assert.strictEqual(l.yield, undefined, 'no yield:0');
+            assert.strictEqual(l.guide_hold, undefined);
+            assert.strictEqual(l.prewarm, undefined);
+            assert.strictEqual(l.preload, undefined);
+            assert.strictEqual(l.visible, true, 'shown after ready');
+        }
+        assert.ok(Array.from(cr.layers.values()).some(function (l) { return l.z === 20 && l.x === 132 && l.y === 100 && l.w === 544 && l.h === 38; }), 'banner layer');
+        assert.ok(Array.from(cr.layers.values()).some(function (l) { return l.z === 21 && l.x === 408 && l.y === 140 && l.w === 268 && l.h === 240; }), 'main layer');
+        assert.ok(cr.pxCalls.length >= 2);
+        assert.strictEqual(cr.pxCalls[cr.pxCalls.length - 1].rects, null, 'first upload is a full frame');
+        assert.deepStrictEqual(ctx.claim(), { held: true, at: now });
+        assert.ok(h.renderedKey.length > 10);
+        assert.strictEqual(hasEtaField(h), '');
+
+        // D. valid lanes -> L1, full upload because lanesSig changes
+        refreshLanes();
+        advance(120);
+        refreshNav();
+        controller.step(now);
+        h = hud();
+        assert.strictEqual(h.layout, 'L1');
+        assert.strictEqual(h.nav.lanesValid, true);
+        assert.strictEqual(h.displayReason, 'nav_lane');
+        const framesAfterL1 = cr.pxCalls.length;
+        assert.ok(framesAfterL1 >= 4, 'full frame for layer after lane sig change');
+        // E. distance-only change -> partial upload with exact dirty rects
+        advance(120);
+        refreshNav({ distanceToManeuverMeters: 1500 });
+        refreshLanes();
+        const framesBeforePartial = cr.pxCalls.length;
+        controller.step(now);
+        assert.strictEqual(cr.pxCalls.length, framesBeforePartial + 1, 'one dirty-rect upload for main layer only');
+        const lastPx = cr.pxCalls[cr.pxCalls.length - 1];
+        assert.deepStrictEqual(lastPx.rects, [{ x: 120, y: 4, w: 144, h: 84 }, { x: 130, y: 110, w: 132, h: 12 }]);
+        assert.strictEqual(lastPx.bytes, (144 * 84 + 132 * 12) * 4, 'packed dirty rect bytes');
+        h = hud();
+        assert.strictEqual(h.upload.lastFrameBytes, lastPx.bytes);
+        assert.strictEqual(h.maneuverPlan.stage, 'approach');
+        // F. no change -> zero redraw
+        const framesNoop = cr.pxCalls.length;
+        advance(120);
+        controller.step(now);
+        assert.strictEqual(cr.pxCalls.length, framesNoop, 'visualKey unchanged -> no upload');
+        // G. lanes invalid -> L2 full
+        refreshLanes({ displayable: false });
+        advance(120);
+        refreshNav();
+        controller.step(now);
+        h = hud();
+        assert.strictEqual(h.layout, 'L2');
+        assert.strictEqual(h.nav.lanesValid, false);
+        assert.strictEqual(h.nav.lanesReason, 'not_displayable');
+        assert.ok(cr.pxCalls.length >= framesNoop + 2, 'layout change full layer upload');
+
+        // H. yield: status stock guidance -> hidden + release claim; recover -> show
+        writeText(files.status, 'slot 0x323 state 1 content 0x01000201 map 2\n');
+        advance(120);
+        refreshNav();
+        controller.step(now);
+        h = hud();
+        assert.strictEqual(h.mode, 'hidden');
+        assert.strictEqual(h.rejectReason, 'stock_guidance');
+        assert.strictEqual(h.visible, false);
+        assert.strictEqual(ctx.claim().held, false);
+        for (const l of cr.layers.values()) assert.strictEqual(l.visible, false, 'all layers hidden on yield');
+        // multiple hides do not rewrite claim every poll
+        const claimAt = ctx.claim().at;
+        advance(120);
+        controller.step(now);
+        assert.strictEqual(ctx.claim().at, claimAt, 'no claim touch while yielded');
+        // recover
+        writeText(files.status, 'target hud state=shown holder=carwith_hud\n');
+        advance(120);
+        refreshNav();
+        controller.step(now);
+        h = hud();
+        assert.strictEqual(h.mode, 'nav');
+        assert.strictEqual(h.visible, true);
+        assert.strictEqual(ctx.claim().held, true);
+        assert.strictEqual(h.yieldReason, '');
+        for (const l of cr.layers.values()) assert.strictEqual(l.visible, true);
+        // popup
+        writeText(files.status, 'target hud alert 0x321\n');
+        advance(120);
+        refreshNav();
+        controller.step(now);
+        assert.strictEqual(hud().rejectReason, 'stock_popup');
+        // panel fallback
+        writeText(files.status, 'target panel fallback scene 0x01000400\n');
+        advance(120);
+        refreshNav();
+        controller.step(now);
+        assert.strictEqual(hud().rejectReason, 'panel_fallback');
+
+        // I. other app claim
+        writeText(files.status, 'target hud state=shown\n');
+        writeClaim(path.join(dirs.claims, 'other_app'), { held: true, at: now }, now - 100);
+        advance(120);
+        refreshNav();
+        controller.step(now);
+        h = hud();
+        assert.strictEqual(h.mode, 'hidden');
+        assert.strictEqual(h.rejectReason, 'other_app_claim');
+        assert.strictEqual(h.claim.held, false);
+        assert.deepStrictEqual(h.claim.others, ['other_app']);
+        fs.unlinkSync(path.join(dirs.claims, 'other_app'));
+
+        // J. status missing > 5s -> status_unavailable; requireStatus=false via tuning disables it
+        fs.unlinkSync(files.status);
+        advance(120);
+        refreshNav();
+        controller.step(now);
+        assert.strictEqual(hud().mode, 'nav', 'missing status <5s still shows');
+        advance(5100);
+        refreshNav();
+        refreshLanes();
+        controller.step(now);
+        h = hud();
+        assert.strictEqual(h.mode, 'hidden');
+        assert.strictEqual(h.rejectReason, 'status_unavailable');
+        writeJson(files.tuning, { requireStatus: false });
+        advance(120);
+        refreshNav();
+        refreshLanes();
+        controller.step(now);
+        assert.strictEqual(hud().mode, 'nav', 'requireStatus=false from hud-tuning.json');
+        fs.unlinkSync(files.tuning);
+        writeText(files.status, 'target hud state=shown\n');
+
+        // K. non-nav: actionCode=3 hides on the next poll, releases claim, no hold
+        advance(120);
+        refreshNav({ maneuver: { actionCode: 3, modifierCode: 5, roundaboutExit: 0 } });
+        refreshLanes();
+        controller.step(now);
+        h = hud();
+        assert.strictEqual(h.mode, 'hidden');
+        assert.strictEqual(h.rejectReason, 'nav_inactive');
+        assert.strictEqual(h.visible, false);
+        assert.strictEqual(h.claim.held, false);
+        assert.strictEqual(ctx.claim().held, false);
+        // active=true with actionCode=null is also non-nav
+        advance(120);
+        refreshNav({ maneuver: { actionCode: null, modifierCode: 5, roundaboutExit: 0 } });
+        controller.step(now);
+        assert.strictEqual(hud().rejectReason, 'nav_inactive');
+        // stale=true -> stale_failsafe
+        advance(120);
+        refreshNav({ stale: true });
+        controller.step(now);
+        assert.strictEqual(hud().rejectReason, 'stale_failsafe');
+        // old timestamp > 7000ms -> stale_failsafe
+        advance(120);
+        const old = navOk(now - 8000);
+        writeJson(files.nav, old);
+        controller.step(now);
+        assert.strictEqual(hud().rejectReason, 'stale_failsafe');
+        // missing nav -> nav_inactive
+        fs.unlinkSync(files.nav);
+        advance(120);
+        controller.step(now);
+        assert.strictEqual(hud().rejectReason, 'nav_inactive');
+        // corrupt nav JSON -> nav_inactive
+        writeText(files.nav, '{not json');
+        advance(120);
+        controller.step(now);
+        assert.strictEqual(hud().rejectReason, 'nav_inactive');
+
+        // restore nav -> needs 2 polls again
+        advance(120);
+        refreshNav();
+        refreshLanes();
+        controller.step(now);
+        assert.strictEqual(hud().mode, 'hidden', 're-confirm after interruption');
+        advance(120);
+        refreshNav();
+        refreshLanes();
+        controller.step(now);
+        assert.strictEqual(hud().mode, 'nav');
+        assert.strictEqual(hud().layout, 'L1');
+
+        // L. profile switch full -> half: drop old layers, build main_h, full frame
+        const dropsBefore = cr.drops.length;
+        writeDisplay({ hudProfile: 'half' });
+        advance(120);
+        refreshNav();
+        refreshLanes({ state: 'S3', layout: 'split' });
+        const framesBeforeHalf = cr.pxCalls.length;
+        controller.step(now);
+        h = hud();
+        assert.strictEqual(h.profile, 'half');
+        assert.strictEqual(h.profileSource, 'manual-half');
+        assert.strictEqual(h.layout, 'L1h');
+        assert.ok(cr.drops.length > dropsBefore, 'old layers dropped on profile switch');
+        assert.strictEqual(cr.layers.size, 1, 'half only builds main_h');
+        const halfLayer = Array.from(cr.layers.values())[0];
+        assert.strictEqual(halfLayer.z, 21);
+        assert.strictEqual(halfLayer.x, 440);
+        assert.strictEqual(halfLayer.y, 212);
+        assert.strictEqual(halfLayer.w, 208);
+        assert.strictEqual(halfLayer.h, 170);
+        assert.strictEqual(halfLayer.visible, true);
+        assert.ok(cr.pxCalls.length >= framesBeforeHalf + 1);
+        assert.strictEqual(cr.pxCalls[cr.pxCalls.length - 1].rects, null, 'full frame after profile switch');
+        // half distance-only change -> half dirty rects
+        advance(120);
+        refreshNav({ distanceToManeuverMeters: 1200 });
+        refreshLanes({ state: 'S3', layout: 'split' });
+        controller.step(now);
+        const halfPx = cr.pxCalls[cr.pxCalls.length - 1];
+        assert.deepStrictEqual(halfPx.rects, [{ x: 92, y: 4, w: 116, h: 66 }, { x: 92, y: 92, w: 112, h: 12 }]);
+        // half lanes invalid -> L2h
+        refreshLanes({ displayable: false, state: 'S3', layout: 'split' });
+        advance(120);
+        refreshNav({ distanceToManeuverMeters: 1200 });
+        controller.step(now);
+        assert.strictEqual(hud().layout, 'L2h');
+        // half with no roadName & no hint -> L3h: goalHint is null only in action; latch action
+        advance(120);
+        refreshNav({ roadName: '', distanceToManeuverMeters: 200 });
+        controller.step(now);
+        h = hud();
+        assert.strictEqual(h.maneuverPlan.stage, 'action');
+        assert.strictEqual(h.maneuverPlan.goalHint, null);
+        assert.strictEqual(h.maneuverPlan.hintSource, '');
+        assert.strictEqual(h.layout, 'L3h');
+        assert.strictEqual(cr.layers.size, 1, 'half L3h keeps main_h only');
+        // switch back to full L3 (no banner layer built)
+        writeDisplay();
+        advance(120);
+        refreshNav({ roadName: '', distanceToManeuverMeters: 200 });
+        controller.step(now);
+        h = hud();
+        assert.strictEqual(h.layout, 'L3');
+        assert.strictEqual(cr.layers.size, 1, 'full L3 does not build banner/then');
+        assert.strictEqual(Array.from(cr.layers.values())[0].w, 268);
+
+        // M. target events: waiting -> WAIT (no redraw, claim held); >5000ms -> hidden + release
+        // First return to L1 with lanes and roadName so content is stable
+        advance(120);
+        refreshNav();
+        refreshLanes();
+        controller.step(now);
+        assert.strictEqual(hud().layout, 'L1');
+        const framesBeforeWait = cr.pxCalls.length;
+        cr.emit('target', 'hud', 'waiting', 'other', 'popup');
+        advance(120);
+        controller.step(now);
+        h = hud();
+        assert.strictEqual(h.mode, 'wait');
+        assert.strictEqual(h.visible, false);
+        assert.strictEqual(h.target.state, 'waiting');
+        assert.strictEqual(h.claim.held, true);
+        assert.strictEqual(cr.pxCalls.length, framesBeforeWait, 'WAIT does not redraw');
+        advance(3000);
+        refreshNav();
+        refreshLanes();
+        controller.step(now);
+        assert.strictEqual(hud().mode, 'wait', 'WAIT kept under 5s');
+        advance(2500);
+        refreshNav();
+        refreshLanes();
+        controller.step(now);
+        h = hud();
+        assert.strictEqual(h.mode, 'hidden');
+        assert.strictEqual(h.rejectReason, 'target_transient_timeout');
+        assert.strictEqual(h.claim.held, false);
+        for (const l of cr.layers.values()) assert.strictEqual(l.visible, false);
+        // shown again -> SHOW
+        cr.emit('target', 'hud', 'shown', 'carwith_hud');
+        advance(120);
+        refreshNav();
+        refreshLanes();
+        controller.step(now);
+        h = hud();
+        assert.strictEqual(h.mode, 'nav');
+        assert.strictEqual(h.visible, true);
+        assert.strictEqual(h.target.state, 'shown');
+
+        // N. ready resend: reconnect triggers full frame re-upload even if visualKey unchanged
+        const framesBeforeReady = cr.pxCalls.length;
+        controller.ready = false;
+        cr.emit('ready');
+        advance(120);
+        refreshNav();
+        refreshLanes();
+        controller.step(now);
+        assert.ok(cr.pxCalls.length >= framesBeforeReady + 2, 'ready resends full frames');
+        assert.strictEqual(cr.pxCalls[cr.pxCalls.length - 1].rects, null);
+
+        // O. quarantine -> hidden quarantine
+        cr.emit('quarantine', 'loss_guard');
+        advance(120);
+        refreshNav();
+        refreshLanes();
+        controller.step(now);
+        h = hud();
+        assert.strictEqual(h.mode, 'hidden');
+        assert.strictEqual(h.rejectReason, 'quarantine');
+        assert.strictEqual(h.yieldReason, 'quarantine');
+        assert.strictEqual(h.target.quarantine, 'loss_guard');
+        assert.strictEqual(h.claim.held, false);
+
+        // P. close releases claim
+        controller.close();
+        assert.strictEqual(ctx.claim().held, false);
+
+        // Q. freshness: lanes older than 3000ms -> L2; timestamp conditions
+        const ctx2 = setup();
+        try {
+            const c2 = ctx2.controller;
+            let n2 = ctx2.clock.now;
+            writeJson(ctx2.files.display, { hud: true, hudProfile: 'auto', hudShowLanes: true, hudGoalHint: true });
+            writeJson(ctx2.files.nav, navOk(n2 - 200));
+            writeJson(ctx2.files.vehicle, { speedKmh: 60, updatedAt: n2 - 100 });
+            writeText(ctx2.files.status, 'target hud state=shown\n');
+            writeJson(ctx2.files.lanes, validLanes(n2 - 100, { state: 'S2' })); // wrong state for nav
+            c2.step(n2); c2.step(n2 + 120);
+            let h2 = ctx2.hud();
+            assert.strictEqual(h2.mode, 'nav');
+            assert.strictEqual(h2.layout, 'L2', 'S2 lanes rejected while navigating');
+            assert.strictEqual(h2.nav.lanesReason, 'state');
+            // stale lanes >3000ms
+            writeJson(ctx2.files.lanes, validLanes(n2 + 120 - 3500));
+            writeJson(ctx2.files.nav, navOk(n2 + 120 - 200));
+            c2.step(n2 + 240);
+            assert.strictEqual(ctx2.hud().layout, 'L2');
+            assert.strictEqual(ctx2.hud().nav.lanesReason, 'stale');
+            // navActive mismatch
+            writeJson(ctx2.files.lanes, validLanes(n2 + 240 - 50, { navActive: false }));
+            writeJson(ctx2.files.nav, navOk(n2 + 240 - 200));
+            c2.step(n2 + 360);
+            assert.strictEqual(ctx2.hud().nav.lanesReason, 'nav_active');
+            // rejectReason non-empty
+            writeJson(ctx2.files.lanes, validLanes(n2 + 360 - 50, { rejectReason: 'something' }));
+            writeJson(ctx2.files.nav, navOk(n2 + 360 - 200));
+            c2.step(n2 + 480);
+            assert.strictEqual(ctx2.hud().nav.lanesReason, 'reject');
+            // displayReason wrong
+            writeJson(ctx2.files.lanes, validLanes(n2 + 480 - 50, { displayReason: 'non_nav_lane' }));
+            writeJson(ctx2.files.nav, navOk(n2 + 480 - 200));
+            c2.step(n2 + 600);
+            assert.strictEqual(ctx2.hud().nav.lanesReason, 'display_reason');
+            // hudShowLanes=false disables lanes
+            writeJson(ctx2.files.lanes, validLanes(n2 + 600 - 50));
+            writeJson(ctx2.files.display, { hud: true, hudProfile: 'auto', hudShowLanes: false, hudGoalHint: true });
+            writeJson(ctx2.files.nav, navOk(n2 + 600 - 200));
+            c2.step(n2 + 720);
+            assert.strictEqual(ctx2.hud().nav.lanesReason, 'lanes_disabled');
+            assert.strictEqual(ctx2.hud().layout, 'L2');
+            // invalid lanes schema (bad info / empty)
+            writeJson(ctx2.files.display, { hud: true, hudProfile: 'auto', hudShowLanes: true, hudGoalHint: true });
+            writeJson(ctx2.files.lanes, validLanes(n2 + 720 - 50, { lanes: [] }));
+            writeJson(ctx2.files.nav, navOk(n2 + 720 - 200));
+            c2.step(n2 + 840);
+            assert.strictEqual(ctx2.hud().nav.lanesReason, 'schema');
+            // hudGoalHint=false -> approach has no goalHint -> hintSource roadName
+            writeJson(ctx2.files.display, { hud: true, hudProfile: 'auto', hudShowLanes: true, hudGoalHint: false });
+            writeJson(ctx2.files.nav, navOk(n2 + 840 - 200, { maneuver: { actionCode: 2, modifierCode: 5 }, distanceToManeuverMeters: 2000 }));
+            c2.step(n2 + 960);
+            h2 = ctx2.hud();
+            assert.strictEqual(h2.maneuverPlan.goalHint, null);
+            assert.strictEqual(h2.maneuverPlan.hintSource, 'roadName');
+            // nav surfaced without lanes and no road name -> L3 through controller
+            writeJson(ctx2.files.nav, navOk(n2 + 960 - 200, { roadName: '', maneuver: { actionCode: 2, modifierCode: 5 }, distanceToManeuverMeters: 100 }));
+            writeJson(ctx2.files.vehicle, { speedKmh: 60, updatedAt: n2 + 960 - 100 });
+            c2.step(n2 + 1080);
+            assert.strictEqual(ctx2.hud().layout, 'L3');
+            c2.close();
+        } finally {
+            try { fs.rmSync(ctx2.tmp, { recursive: true, force: true }); } catch (e) {}
+        }
+
+        // R. --no-hud -> disabled
+        const ctx3 = setup();
+        try {
+            ctx3.args.noHud = true;
+            const c3 = hudNav.createHudController({ args: ctx3.args, cr: ctx3.cr, clock: function () { return ctx3.clock.now; }, font: font });
+            ctx3.cr.emit('ready');
+            c3.step(ctx3.clock.now);
+            assert.strictEqual(ctx3.hud().rejectReason, 'disabled');
+            assert.strictEqual(ctx3.hud().enabled, false);
+            c3.close();
+        } finally {
+            try { fs.rmSync(ctx3.tmp, { recursive: true, force: true }); } catch (e) {}
+        }
+
+        // S. priority 2: targets missing hud -> hud_unavailable; wrong size -> hud_wrong_size
+        for (const scenario of [
+            { name: 'hud_unavailable', opts: { targets: 'map panel' } },
+            { name: 'hud_wrong_size', opts: { targets: 'hud', hudSize: { w: 480, h: 240 } } },
+        ]) {
+            const c = setup();
+            try {
+                const cc = hudNav.createHudController({
+                    args: c.args, cr: c.cr, clock: function () { return c.clock.now; }, font: font,
+                    targets: scenario.opts.targets, hudSize: scenario.opts.hudSize,
+                });
+                c.cr.targets = scenario.opts.targets;
+                c.cr.emit('ready');
+                writeJson(c.files.nav, navOk(c.clock.now - 200));
+                cc.step(c.clock.now);
+                cc.step(c.clock.now + 120);
+                const hh = c.hud();
+                assert.strictEqual(hh.mode, 'hidden');
+                assert.strictEqual(hh.rejectReason, scenario.name);
+                assert.strictEqual(c.cr.layers.size, 0, 'no layer creation when target blocked');
+                assert.strictEqual(hh.claim.held, false);
+                cc.close();
+            } finally {
+                try { fs.rmSync(c.tmp, { recursive: true, force: true }); } catch (e) {}
+            }
+        }
+
+        // T. corruption handling: hud.json write target dir is enough; icon L0 decode
+        // (unknown kind + fresh PNG icon)
+        const ctx4 = setup();
+        try {
+            const c4 = ctx4.controller;
+            let n4 = ctx4.clock.now;
+            writeJson(ctx4.files.nav, navOk(n4 - 200, { maneuver: { actionCode: 2, modifierCode: 3 }, roadName: '路口', junctionImage: { mime: 'image/png', bytes: 100 } }));
+            writeJson(ctx4.files.vehicle, { speedKmh: 60, updatedAt: n4 - 100 });
+            const cvIcon = new (require(path.join(CLUSTER, 'hud_util.js')).HudCanvas)(64, 64);
+            cvIcon.fillRect(8, 8, 48, 48, [0, 200, 60, 255]);
+            fs.writeFileSync(ctx4.files.icon, require(path.join(CLUSTER, 'hud_util.js')).encodePng(cvIcon));
+            const ti = new Date(n4 - 200 + 50);
+            fs.utimesSync(ctx4.files.icon, ti, ti);
+            c4.step(n4); c4.step(n4 + 120);
+            const h4 = ctx4.hud();
+            assert.strictEqual(h4.mode, 'nav');
+            assert.strictEqual(h4.nav.kind, 'unknown');
+            assert.ok(h4.renderedKey.indexOf('L0:') >= 0, 'unknown uses L0 icon when fresh and >=64x64');
+            // stale icon (older than nav timestamp) -> L1 fallback
+            const old = new Date(n4 + 120 - 5000);
+            fs.utimesSync(ctx4.files.icon, old, old);
+            writeJson(ctx4.files.nav, navOk(n4 + 120 - 100, { maneuver: { actionCode: 2, modifierCode: 3 }, roadName: '路口', junctionImage: { mime: 'image/png', bytes: 100 } }));
+            c4.step(n4 + 240);
+            assert.ok(ctx4.hud().renderedKey.indexOf('L0:') < 0, 'stale icon falls back to L1');
+            c4.close();
+        } finally {
+            try { fs.rmSync(ctx4.tmp, { recursive: true, force: true }); } catch (e) {}
+        }
+
+        // U. real cluster-render socket smoke test: hud_nav creates layers on target hud
+        await smokeSocketTest();
+        console.log('PASS: hud-service (priority chain, nav confirm, layouts L1-L3/L1h-L3h, lanes validity, yield/claims, target WAIT, profile switch, icon L0, socket smoke)');
+    } finally {
+        try { fs.rmSync(ctx.tmp, { recursive: true, force: true }); } catch (e) {}
+    }
+}
+
+function frameJson(obj) {
+    const body = Buffer.from(JSON.stringify(obj), 'utf8');
+    const out = Buffer.alloc(5 + body.length);
+    out.writeUInt32LE(body.length + 1, 0);
+    out[4] = 0x4a;
+    body.copy(out, 5);
+    return out;
+}
+
+function waitFor(fn, timeoutMs, label) {
+    const started = Date.now();
+    return new Promise(function (resolve, reject) {
+        (function poll() {
+            let ok = false;
+            try { ok = !!fn(); } catch (e) { reject(e); return; }
+            if (ok) { resolve(); return; }
+            if (Date.now() - started > timeoutMs) { reject(new Error('timeout waiting for ' + label)); return; }
+            setTimeout(poll, 30);
+        })();
+    });
+}
+
+async function smokeSocketTest() {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'carwith-hud-sock-'));
+    const socketPath = process.platform === 'win32'
+        ? '\\\\.\\pipe\\carwith-hud-test-' + process.pid + '-' + Date.now()
+        : path.join(tmp, 'render.sock');
+    const runtime = path.join(tmp, 'run');
+    const claims = path.join(tmp, 'claims');
+    fs.mkdirSync(runtime); fs.mkdirSync(claims);
+    const navPath = path.join(runtime, 'nav.json');
+    const displayPath = path.join(runtime, 'display.json');
+    const lanesPath = path.join(runtime, 'lanes.json');
+    const vehiclePath = path.join(runtime, 'vehicle.json');
+    const statusPath = path.join(tmp, 'status.txt');
+    const mapOverride = path.join(tmp, 'map-override.json');
+    const now = Date.now();
+    fs.writeFileSync(displayPath, JSON.stringify({ hud: true, hudProfile: 'auto', hudShowLanes: true, hudGoalHint: true }));
+    fs.writeFileSync(navPath, JSON.stringify(navOk(now, { timestamp: now })));
+    fs.writeFileSync(vehiclePath, JSON.stringify({ speedKmh: 60, updatedAt: now }));
+    fs.writeFileSync(lanesPath, JSON.stringify(validLanes(now, { timestamp: now })));
+    fs.writeFileSync(statusPath, 'target hud state=shown\n');
+    fs.writeFileSync(mapOverride, JSON.stringify({ codes: { '5': 'left' } }));
+    const layers = new Map();
+    const visible = new Map();
+    const frameCounts = new Map();
+    let badFrame = null;
+    let server = null, child = null;
+    try {
+        server = net.createServer(function (sock) {
+            let inbuf = Buffer.alloc(0);
+            sock.on('data', function (chunk) {
+                inbuf = Buffer.concat([inbuf, chunk]);
+                let off = 0;
+                while (inbuf.length - off >= 5) {
+                    const len = inbuf.readUInt32LE(off);
+                    if (inbuf.length - off < 4 + len) break;
+                    const type = inbuf[off + 4];
+                    const body = inbuf.slice(off + 5, off + 4 + len);
+                    off += 4 + len;
+                    if (type === 0x4a) {
+                        let msg;
+                        try { msg = JSON.parse(body.toString('utf8')); } catch (e) { badFrame = 'bad json'; continue; }
+                        if (msg.op === 'hello') {
+                            sock.write(frameJson({ ev: 'hello', backend: 'test', targets: 'hud panel' }));
+                            setTimeout(function () {
+                                try { sock.write(frameJson({ ev: 'target', target: 'hud', state: 'shown', holder: 'carwith_hud' })); } catch (e) {}
+                            }, 80);
+                        } else if (msg.op === 'layer') {
+                            layers.set(msg.ref, msg);
+                            visible.set(msg.ref, msg.visible === 1);
+                        } else if (msg.op === 'set') {
+                            if (msg.visible !== undefined) visible.set(msg.ref, msg.visible === 1);
+                        }
+                    } else if (type === 0x46) {
+                        const ref = body.readUInt32LE(0);
+                        frameCounts.set(ref, (frameCounts.get(ref) || 0) + 1);
+                        const layer = layers.get(ref);
+                        if (!layer) { badFrame = 'frame unknown layer'; continue; }
+                        if (layer.w > 0 && layer.iw !== layer.w) badFrame = 'iw mismatch';
+                    }
+                }
+                inbuf = inbuf.slice(off);
+            });
+            sock.on('error', function () {});
+        });
+        await new Promise(function (resolve, reject) {
+            server.once('error', reject);
+            server.listen(socketPath, resolve);
+        });
+        child = cp.spawn(process.execPath, [
+            path.join(CLUSTER, 'hud_nav.js'),
+            '--nav', navPath, '--display-settings', displayPath, '--lanes', lanesPath,
+            '--vehicle', vehiclePath, '--map', path.join(CLUSTER, 'hud_maneuver_map.json'),
+            '--map-override', mapOverride, '--tuning', path.join(tmp, 'no-tuning.json'),
+            '--icon', path.join(runtime, 'nav-icon.png'), '--icon-jpg', path.join(runtime, 'nav-icon.jpg'),
+            '--socket', socketPath, '--status', statusPath, '--claims', claims, '--runtime-dir', runtime,
+        ], { stdio: ['ignore', 'ignore', 'pipe'] });
+        await waitFor(function () {
+            return layers.size >= 2 && Array.from(layers.keys()).every(function (r) { return (frameCounts.get(r) || 0) >= 1; }) &&
+                Array.from(layers.keys()).every(function (r) { return visible.get(r) === true; });
+        }, 8000, 'hud layers, frames and visible');
+        assert.strictEqual(badFrame, null, String(badFrame));
+        const hudTargetLayers = Array.from(layers.values());
+        assert.ok(hudTargetLayers.every(function (l) { return l.target === 'hud' && l.class === 'overlay' && l.contend === 0; }));
+        assert.ok(hudTargetLayers.some(function (l) { return l.z === 20 && l.w === 544 && l.h === 38; }));
+        assert.ok(hudTargetLayers.some(function (l) { return l.z === 21 && l.w === 268 && l.h === 240; }));
+        // hud.json written and no ETA fields
+        await waitFor(function () { return fs.existsSync(path.join(runtime, 'hud.json')); }, 3000, 'hud.json');
+        const hj = JSON.parse(fs.readFileSync(path.join(runtime, 'hud.json'), 'utf8'));
+        assert.strictEqual(hj.version, 2);
+        assert.strictEqual(hj.mode, 'nav');
+        assert.strictEqual(hasEtaField(hj), '');
+        assert.ok(fs.existsSync(path.join(claims, 'carwith_hud')));
+    } finally {
+        if (child) { try { child.kill(); } catch (e) {} }
+        if (server) { try { server.close(); } catch (e) {} }
+        await new Promise(function (r) { setTimeout(r, 80); });
+        try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) {}
+    }
+}
+
+main().catch(function (error) { console.error(error && error.stack || error); process.exit(1); });

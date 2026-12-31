@@ -122,7 +122,12 @@ UI_STATES = [
             _row(64, "displayPanel", "扩展区", "开"),
             _row(65, "displayXviewY", "xView 垂直位置", "22 · 旋钮调整"),
             _row(66, "displayXviewInput", "xView 精确输入", "22 · 输入"),
-            _text(67, "displayHint", "扩展区（顶部 xView 与 BC 功能卡）共用同一 panel 区域；xView 固定在仪表顶部，可调 8-120（默认 22），用旋钮调整或精确输入"),
+            _text(67, "displayHint", "扩展区（顶部 xView 与 BC 功能卡）共用同一 panel 区域；xView 固定在仪表顶部，可调 8-120（默认 22），用旋钮调整或精确输入；HUD 导航/底部 ETA 默认关闭，hudProfile 与 etaClusterY 为配置文件项（不经 UI）"),
+            _row(68, "displayHud", "HUD 导航", "关"),
+            _row(69, "displayHudShowLanes", "HUD 车道", "开"),
+            _row(70, "displayHudGoalHint", "目标预告", "开"),
+            _row(71, "displayEtaOnCluster", "底部 ETA", "关"),
+            _row(72, "displayEtaShowEstimate", "ETA 估算", "关"),
         ],
     },
 ]

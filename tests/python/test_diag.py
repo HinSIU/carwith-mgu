@@ -49,6 +49,8 @@ class DiagCollectorTests(unittest.TestCase):
             trace_log.write_text("wireless music stopped oemRoute=4->1 routeOwned=1 announced=1\n", encoding="utf-8")
             nav_icon = root / "run/carwith/nav-icon.png"
             nav_icon.write_bytes(b"\x89PNG\r\n\x1a\n")
+            for name in ("hud", "lanes", "eta", "vision", "cluster-eta"):
+                (root / ("run/carwith/" + name + ".json")).write_text('{"version":2}\n', encoding="utf-8")
             output = base / "out/carwith-diag-latest.tgz"
 
             collector = DiagCollector(
@@ -78,6 +80,8 @@ class DiagCollectorTests(unittest.TestCase):
                 self.assertIn("files/run/carwith/knob.json", names)
                 self.assertIn("files/run/owner-carlife-wireless/trace.log", names)
                 self.assertIn("files/run/carwith/nav-icon.png", names)
+                for name in ("hud", "lanes", "eta", "vision", "cluster-eta"):
+                    self.assertIn("files/run/carwith/" + name + ".json", names)
                 self.assertNotIn("files/run/carwith/weather.json", names)
                 self.assertNotIn("files/var/opt/carwith/weather.json", names)
                 self.assertIn("files/var/opt/mgu-uplink/uids.d/carwith-receiver", names)

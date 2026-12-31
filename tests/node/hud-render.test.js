@@ -1,0 +1,311 @@
+'use strict';
+
+// Phase 2: pure renderer tests (layers, F-C/S-B pixel content, lanes cells,
+// visualKey/diffMode, PNG encode roundtrip).
+
+const assert = require('assert');
+const path = require('path');
+
+const CLUSTER = path.join(__dirname, '..', '..', 'packages', 'receiver-tool', 'payload', 'cluster');
+const util = require(path.join(CLUSTER, 'hud_util.js'));
+const layout = require(path.join(CLUSTER, 'hud_layout.js'));
+const render = require(path.join(CLUSTER, 'hud_render.js'));
+const media = require(path.join(CLUSTER, 'cluster_media.js'));
+const font = media.loadFont(CLUSTER);
+
+function baseState(over) {
+    return Object.assign({
+        profile: 'full',
+        layout: 'L1',
+        kind: 'left',
+        variant: 'approach',
+        actionText: '直行',
+        label: '左转',
+        distanceInfo: layout.formatDistance(2000),
+        progressQ: 35,
+        lanes: [
+            { info: 'NONE', follows: ['uturn_left'], others: [], hi: false },
+            { info: 'NONE', follows: ['left'], others: [], hi: false },
+            { info: 'NONE', follows: ['straight'], others: [], hi: true },
+            { info: 'NONE', follows: ['straight'], others: [], hi: false },
+            { info: 'NONE', follows: ['straight'], others: [], hi: false },
+            { info: 'NONE', follows: ['right'], others: [], hi: false },
+        ],
+        goalHint: { kind: 'left', actionCode: 2, modifierCode: 5, text: '左转', distanceMeters: 2000 },
+        hintSource: 'goalHint',
+        hintText: '随后 左转 2.0 km',
+        roadName: '东平大道',
+        roundaboutExit: 0,
+        navIcon: null,
+        iconL0Sig: '',
+    }, over || {});
+}
+
+function count(cv, x0, y0, x1, y1, fn) {
+    let n = 0;
+    for (let y = Math.max(0, y0); y < Math.min(cv.h, y1); y++) {
+        for (let x = Math.max(0, x0); x < Math.min(cv.w, x1); x++) {
+            const i = (y * cv.w + x) * 4;
+            if (cv.data[i + 3] > 0 && fn(cv.data[i], cv.data[i + 1], cv.data[i + 2], cv.data[i + 3])) n++;
+        }
+    }
+    return n;
+}
+const isWhite = function (r, g, b, a) { return a > 150 && r > 180 && g > 180 && b > 170; };
+const isOrange = function (r, g, b, a) { return a > 120 && r > 180 && g > 90 && g < 200 && b < 150 && r - b > 80; };
+const isBlue = function (r, g, b, a) { return a > 100 && r < 180 && b > 80 && (g - r) >= 8 && (b - g) >= 8; };
+const isDark = function (r, g, b, a) { return a > 100 && r < 60 && g < 60 && b < 60; };
+
+/* ---------- full F-C (L1) ---------- */
+{
+    const st = baseState();
+    const out = render.renderState(st, font);
+    assert.deepStrictEqual(out.layers.map(function (l) { return l.name; }), ['banner', 'main']);
+    const banner = out.byName.banner;
+    assert.deepStrictEqual({ x: banner.rect.x, y: banner.rect.y, w: banner.rect.w, h: banner.rect.h, z: banner.rect.z },
+        { x: 132, y: 100, w: 544, h: 38, z: 20 });
+    const main = out.byName.main;
+    assert.deepStrictEqual({ x: main.rect.x, y: main.rect.y, w: main.rect.w, h: main.rect.h, z: main.rect.z },
+        { x: 408, y: 140, w: 268, h: 240, z: 21 });
+    assert.strictEqual(main.buffer.length, 268 * 240 * 4);
+    // banner road name drawn
+    assert.ok(count(banner.canvas, 0, 0, 544, 38, isWhite) > 100, 'banner road name');
+    // primary approach straight + orange target around local (4+48, 4+13.7)
+    assert.ok(count(main.canvas, 20, 20, 100, 100, isWhite) > 100, 'main icon white');
+    assert.ok(count(main.canvas, 35, 4, 80, 30, isOrange) > 10, 'approach target dot orange');
+    // secondary preview icon (48) blue+white, no orange, in (4,102)-(52,150)
+    assert.ok(count(main.canvas, 4, 102, 52, 150, isWhite) > 50, 'sub icon white');
+    assert.strictEqual(count(main.canvas, 4, 102, 52, 150, isOrange), 0, 'preview sub icon has no orange');
+    // preview sub icon with an auxiliary branch keeps C_BLUE_DIM
+    const keepSub = render.renderState(baseState({ goalHint: { kind: 'keep_left', actionCode: 2, modifierCode: 10, text: '靠左', distanceMeters: 2000 } }), font);
+    assert.ok(count(keepSub.byName.main.canvas, 4, 102, 52, 150, isBlue) > 10, 'sub icon blue aux');
+    // distance number + unit, right edge <= 260
+    assert.ok(count(main.canvas, 120, 20, 260, 85, isWhite) > 80, 'distance number white');
+    assert.ok(count(main.canvas, 180, 20, 260, 85, isBlue) > 5, 'distance unit blue');
+    assert.strictEqual(count(main.canvas, 262, 15, 268, 95, isWhite) + count(main.canvas, 262, 15, 268, 95, isBlue), 0,
+        'distance group stays within right edge 260 (no clipping)');
+    // action text at x=134 baseline 104 (22px)
+    assert.ok(count(main.canvas, 132, 84, 200, 108, isWhite) > 30, 'action text 直行');
+    // progress bar: track blue at (134,114,120,4), accent fill ~35/64
+    assert.ok(count(main.canvas, 134, 114, 254, 118, isBlue) > 20, 'progress track');
+    assert.ok(count(main.canvas, 134, 114, 134 + 65, 118, isOrange) > 20, 'progress fill accent');
+    assert.strictEqual(count(main.canvas, 134 + 70, 114, 254, 118, isOrange), 0, 'progress fill ends near 35/64');
+    // sub copy at x=60 baseline 146: 随后 blue + 左转 white + 2.0 km blue
+    assert.ok(count(main.canvas, 58, 130, 120, 150, isBlue) > 10, 'sub copy 随后 blue');
+    assert.ok(count(main.canvas, 110, 124, 190, 150, isWhite) > 30, 'sub copy action white');
+    // lanes strip x14..254 y160..210: hi capsule orange, optional arrows blue
+    assert.ok(count(main.canvas, 14, 160, 254, 210, isOrange) > 100, 'lane hi capsule + head orange');
+    assert.ok(count(main.canvas, 14, 160, 254, 210, isBlue) > 100, 'optional lane arrows blue');
+    assert.ok(count(main.canvas, 14, 160, 254, 210, isDark) > 50, 'icon outlines in lanes');
+    // lane separators at x=54 (after first cell) vertical
+    let sepPx = 0;
+    for (let y = 162; y < 208; y++) {
+        const i = (y * 268 + 53) * 4;
+        if (main.canvas.data[i + 3] > 20 && main.canvas.data[i + 3] < 200) sepPx++;
+        const j = (y * 268 + 54) * 4;
+        if (main.canvas.data[j + 3] > 20 && main.canvas.data[j + 3] < 200) sepPx++;
+    }
+    assert.ok(sepPx > 10, 'lane separators present near cell boundary x=54');
+}
+
+/* ---------- L2 (no lanes) ---------- */
+{
+    const st = baseState({ layout: 'L2', progressQ: 35 });
+    const out = render.renderState(st, font);
+    assert.deepStrictEqual(out.layers.map(function (l) { return l.name; }), ['banner', 'main']);
+    const cv = out.byName.main.canvas;
+    // icon 104 at (4,42)
+    assert.ok(count(cv, 4, 42, 108, 146, isWhite) > 100, 'L2 main icon');
+    // no lanes content in the lane zone (y 160..210 only progress at 170..174)
+    assert.ok(count(cv, 14, 180, 260, 240, isOrange) === 0, 'L2 has no lanes below progress');
+    // distance baseline 122, size 60
+    assert.ok(count(cv, 120, 66, 260, 132, isWhite) > 100, 'L2 distance');
+    // action text baseline 158
+    assert.ok(count(cv, 132, 136, 200, 162, isWhite) > 30, 'L2 action text');
+    // progress at (134,170,126,4)
+    assert.ok(count(cv, 134, 170, 260, 174, isOrange) > 20, 'L2 progress fill');
+    // sub copy baseline 218
+    assert.ok(count(cv, 62, 204, 124, 222, isBlue) > 10, 'L2 sub copy');
+}
+
+/* ---------- L3 (icon+distance only, no banner layer) ---------- */
+{
+    const st = baseState({ layout: 'L3', lanes: null, goalHint: null, hintSource: 'roadName', hintText: '东平大道' });
+    const out = render.renderState(st, font);
+    assert.deepStrictEqual(out.layers.map(function (l) { return l.name; }), ['main']);
+    const cv = out.byName.main.canvas;
+    // 128 icon at (4,52)
+    assert.ok(count(cv, 4, 52, 132, 180, isWhite) > 150, 'L3 large icon');
+    // distance 64 baseline 118 right 260
+    assert.ok(count(cv, 130, 55, 260, 128, isWhite) > 100, 'L3 distance');
+    // no action text (x>=134, y around 136..162 should have no text besides distance tail)
+    assert.strictEqual(count(cv, 134, 135, 260, 165, isWhite), 0, 'L3 has no action text');
+    // no progress / lanes
+    assert.strictEqual(count(cv, 0, 170, 268, 240, isWhite) + count(cv, 0, 170, 268, 240, isOrange), 0, 'L3 no progress/lanes');
+}
+
+/* ---------- half S-B (L1h) ---------- */
+{
+    const st = baseState({ profile: 'half', layout: 'L1h' });
+    const out = render.renderState(st, font);
+    assert.deepStrictEqual(out.layers.map(function (l) { return l.name; }), ['main_h']);
+    const layer = out.byName.main_h;
+    assert.deepStrictEqual({ x: layer.rect.x, y: layer.rect.y, w: layer.rect.w, h: layer.rect.h }, { x: 440, y: 212, w: 208, h: 170 });
+    const cv = layer.canvas;
+    // header at (4,4) baseline 16: 随后 左转 2.0 km
+    assert.ok(count(cv, 0, 0, 208, 20, isWhite) > 20, 'half header');
+    // main 84 at (4,20)
+    assert.ok(count(cv, 4, 20, 88, 104, isWhite) > 100, 'half main icon');
+    // distance 44 right 204, baseline 62
+    assert.ok(count(cv, 100, 20, 204, 70, isWhite) > 60, 'half distance');
+    assert.ok(count(cv, 140, 20, 204, 70, isBlue) > 5, 'half distance unit');
+    assert.strictEqual(count(cv, 206, 15, 208, 85, isWhite) + count(cv, 206, 15, 208, 85, isBlue), 0, 'half distance <= 204');
+    // action 20 at x=96 baseline 88
+    assert.ok(count(cv, 94, 70, 130, 92, isWhite) > 15, 'half action text');
+    // progress (96,96,100,4)
+    assert.ok(count(cv, 96, 96, 196, 100, isOrange) > 10, 'half progress fill');
+    // lanes x19..189 y112..162, 5 cells
+    assert.ok(count(cv, 19, 112, 189, 162, isOrange) > 50, 'half lanes orange hi');
+    assert.ok(count(cv, 19, 112, 189, 162, isBlue) > 50, 'half lanes blue');
+    // 6th lane clipped: cell 6 would start at 19+5*34=189
+    assert.strictEqual(count(cv, 19 + 5 * 34 + 2, 112, 208, 162, isWhite), 0, 'half lanes max 5 cells');
+}
+
+/* ---------- half L2h / L3h ---------- */
+{
+    const st = baseState({ profile: 'half', layout: 'L2h', lanes: null });
+    const out = render.renderState(st, font);
+    assert.deepStrictEqual(out.layers.map(function (l) { return l.name; }), ['main_h']);
+    const cv = out.byName.main_h.canvas;
+    assert.ok(count(cv, 0, 0, 208, 20, isWhite) > 20, 'L2h header retained');
+    assert.ok(count(cv, 8, 34, 100, 126, isWhite) > 80, 'L2h main 92');
+    assert.ok(count(cv, 104, 112, 204, 116, isOrange) > 10, 'L2h progress');
+    assert.strictEqual(count(cv, 0, 130, 208, 170, isWhite) + count(cv, 0, 130, 208, 170, isOrange), 0, 'L2h no lanes');
+
+    const st3 = baseState({ profile: 'half', layout: 'L3h', lanes: null, goalHint: null, hintSource: 'roadName', hintText: '东平大道' });
+    const out3 = render.renderState(st3, font);
+    const cv3 = out3.byName.main_h.canvas;
+    assert.strictEqual(count(cv3, 0, 0, 208, 20, isWhite), 0, 'L3h no header');
+    assert.ok(count(cv3, 8, 40, 104, 136, isWhite) > 80, 'L3h main 96');
+    assert.strictEqual(count(cv3, 0, 130, 208, 170, isWhite) + count(cv3, 0, 130, 208, 170, isOrange), 0, 'L3h no progress/lanes/action');
+    assert.ok(count(cv3, 100, 30, 196, 84, isWhite) > 50, 'L3h distance');
+}
+
+/* ---------- lane cell styles: LABEL / ELLIPSIS / BLOCKED ---------- */
+{
+    const cv = new util.HudCanvas(268, 240);
+    render.drawLaneStrip(cv, layout.LANE_FULL, [
+        { info: 'LABEL', follows: [], others: [], hi: false },
+        { info: 'BLOCKED', follows: ['straight'], others: [], hi: false },
+        { info: 'ELLIPSIS', follows: [], others: [], hi: false },
+        { info: 'NONE', follows: ['sharp_left'], others: [], hi: false },
+    ]);
+    // LABEL: only three dots around cell centre (x 14+20=34, y 185), no arrow pixels near cell corners
+    assert.ok(count(cv, 14, 160, 54, 210, isBlue) > 5, 'LABEL dots');
+    assert.strictEqual(count(cv, 14, 164, 54, 176, isDark), 0, 'LABEL has no arrow outline');
+    // BLOCKED: dashed capsule + slash (blue 35%) no dark icon outline
+    assert.ok(count(cv, 54, 160, 94, 210, isBlue) > 5, 'BLOCKED dashed/slash');
+    assert.strictEqual(count(cv, 54, 160, 94, 210, isDark), 0, 'BLOCKED no arrow');
+    assert.ok(count(cv, 94, 160, 134, 210, isBlue) > 5, 'ELLIPSIS dots');
+    // optional arrow: blue arrow with dark halo, no orange
+    assert.ok(count(cv, 134, 160, 174, 210, isBlue) > 20, 'optional arrow blue');
+    assert.ok(count(cv, 134, 160, 174, 210, isDark) > 10, 'optional arrow dark outline');
+    assert.strictEqual(count(cv, 134, 160, 174, 210, isOrange), 0, 'optional arrow has no orange');
+}
+
+/* ---------- action variant primary is accent; preview is white + blue ---------- */
+{
+    const act = render.renderState(baseState({ layout: 'L3', variant: 'action', kind: 'left', lanes: null, goalHint: null, hintSource: '' }), font);
+    const acv = act.byName.main.canvas;
+    assert.ok(count(acv, 4, 52, 132, 180, isOrange) > 150, 'action icon orange');
+    const prev = render.renderState(baseState({ layout: 'L3', variant: 'preview', kind: 'keep_left', lanes: null, goalHint: null, hintSource: '' }), font);
+    const pcv = prev.byName.main.canvas;
+    assert.strictEqual(count(pcv, 4, 52, 132, 180, isOrange), 0, 'preview icon no orange');
+    assert.ok(count(pcv, 4, 52, 132, 180, isWhite) > 100, 'preview icon white');
+    assert.ok(count(pcv, 4, 52, 132, 180, isBlue) > 50, 'preview icon blue aux');
+}
+
+/* ---------- unknown: L1 '?' white; L0 nav icon keeps source colour ---------- */
+{
+    const l1 = render.renderState(baseState({ layout: 'L3', kind: 'unknown', variant: 'action', lanes: null, goalHint: null, hintSource: 'roadName' }), font);
+    const cv1 = l1.byName.main.canvas;
+    assert.strictEqual(count(cv1, 4, 52, 132, 180, isOrange), 0, 'unknown L1 no orange');
+    assert.ok(count(cv1, 4, 52, 132, 180, isWhite) > 100, 'unknown L1 white ?');
+    const img = new util.HudCanvas(64, 64);
+    img.fillRect(8, 8, 48, 48, [0, 200, 60, 255]);
+    const l0 = render.renderState(baseState({
+        layout: 'L3', kind: 'unknown', variant: 'action', lanes: null, goalHint: null, hintSource: 'roadName',
+        navIcon: { w: 64, h: 64, rgba: img.data }, iconL0Sig: 'L0:64x64',
+    }), font);
+    const cv0 = l0.byName.main.canvas;
+    assert.ok(count(cv0, 4, 52, 132, 180, function (r, g, b) { return g > 150 && r < 80 && b < 120; }) > 500, 'unknown L0 draws source image');
+    assert.ok(l0.visualKey.indexOf('L0:64x64') >= 0, 'visualKey carries iconL0Sig');
+    assert.ok(l0.visualKey !== l1.visualKey);
+}
+
+/* ---------- visualKey / diffMode ---------- */
+{
+    const a = baseState();
+    const b = baseState();
+    assert.strictEqual(render.buildVisualKey(a), render.buildVisualKey(b));
+    assert.strictEqual(render.diffMode(a, b).mode, 'none');
+    assert.strictEqual(render.diffMode(null, a).mode, 'full');
+
+    // distance only -> partial with layer-local dirty rects
+    const dist = baseState({ distanceInfo: layout.formatDistance(1500), progressQ: 26 });
+    const d1 = render.diffMode(a, dist);
+    assert.strictEqual(d1.mode, 'partial');
+    assert.deepStrictEqual(d1.rects, [{ x: 120, y: 4, w: 144, h: 84 }, { x: 130, y: 110, w: 132, h: 12 }]);
+    // L2 distance only -> same full rects
+    const l2a = baseState({ layout: 'L2', lanes: null });
+    const l2b = baseState({ layout: 'L2', lanes: null, distanceInfo: layout.formatDistance(1500), progressQ: 26 });
+    const d2 = render.diffMode(l2a, l2b);
+    assert.strictEqual(d2.mode, 'partial');
+    assert.deepStrictEqual(d2.rects, [{ x: 120, y: 4, w: 144, h: 84 }, { x: 130, y: 110, w: 132, h: 12 }]);
+    // half distance only -> half rects
+    const ha = baseState({ profile: 'half', layout: 'L1h' });
+    const hb = baseState({ profile: 'half', layout: 'L1h', distanceInfo: layout.formatDistance(1500), progressQ: 26 });
+    const d3 = render.diffMode(ha, hb);
+    assert.strictEqual(d3.mode, 'partial');
+    assert.deepStrictEqual(d3.rects, [{ x: 92, y: 4, w: 116, h: 66 }, { x: 92, y: 92, w: 112, h: 12 }]);
+    const h2a = baseState({ profile: 'half', layout: 'L2h', lanes: null });
+    const h2b = baseState({ profile: 'half', layout: 'L2h', lanes: null, distanceInfo: layout.formatDistance(1500), progressQ: 26 });
+    assert.deepStrictEqual(render.diffMode(h2a, h2b).rects, [{ x: 92, y: 4, w: 116, h: 66 }, { x: 92, y: 92, w: 112, h: 12 }]);
+    // L3 / L3h distance only -> full layer
+    const l3a = baseState({ layout: 'L3', lanes: null });
+    const l3b = baseState({ layout: 'L3', lanes: null, distanceInfo: layout.formatDistance(1500), progressQ: 26 });
+    assert.strictEqual(render.diffMode(l3a, l3b).mode, 'full');
+    const l3ha = baseState({ profile: 'half', layout: 'L3h', lanes: null });
+    const l3hb = baseState({ profile: 'half', layout: 'L3h', lanes: null, distanceInfo: layout.formatDistance(1500), progressQ: 26 });
+    assert.strictEqual(render.diffMode(l3ha, l3hb).mode, 'full');
+
+    // other changes -> full
+    assert.strictEqual(render.diffMode(a, baseState({ variant: 'action' })).mode, 'full');
+    assert.strictEqual(render.diffMode(a, baseState({ kind: 'right' })).mode, 'full');
+    assert.strictEqual(render.diffMode(a, baseState({ actionText: '左转' })).mode, 'full');
+    assert.strictEqual(render.diffMode(a, baseState({ roadName: '新路' })).mode, 'full');
+    assert.strictEqual(render.diffMode(a, baseState({ hintSource: 'roadName', hintText: '东平大道', goalHint: null })).mode, 'full');
+    assert.strictEqual(render.diffMode(a, baseState({ lanes: a.lanes.slice(0, 3) })).mode, 'full');
+    assert.strictEqual(render.diffMode(a, baseState({ lanes: [{ info: 'NONE', follows: ['straight'], others: [], hi: false }] })).mode, 'full');
+    assert.strictEqual(render.diffMode(a, baseState({ iconL0Sig: 'L0:x' })).mode, 'full');
+    assert.strictEqual(render.diffMode(a, baseState({ layout: 'L2', lanes: null })).mode, 'full');
+    assert.strictEqual(render.diffMode(ha, baseState({ profile: 'full', layout: 'L1' })).mode, 'full');
+    // lane count change only in hi flag? signature includes hi
+    const lanesHi = baseState();
+    lanesHi.lanes = lanesHi.lanes.map(function (l, i) { return Object.assign({}, l, { hi: i === 1 }); });
+    assert.strictEqual(render.diffMode(a, lanesHi).mode, 'full');
+    assert.ok(render.buildVisualKey(a).split('|').length >= 13, 'visualKey has profile|layout|kind|variant|distance|unit|text|roadName|hintSource|hintSig|progressQ|lanesSig|iconL0Sig');
+}
+
+/* ---------- PNG encode roundtrip ---------- */
+{
+    const cv = render.renderState(baseState(), font).byName.main.canvas;
+    const png = util.encodePng(cv);
+    assert.strictEqual(png[0], 0x89);
+    assert.strictEqual(png[1], 0x50);
+    const decoded = media.decodeCover(png);
+    assert.ok(decoded && decoded.w === 268 && decoded.h === 240);
+    assert.ok(decoded.rgba.equals(cv.data), 'PNG roundtrip preserves RGBA bytes');
+}
+
+console.log('PASS: hud-render (F-C/L2/L3/S-B/L2h/L3h layers, lanes cells, variants, unknown L0/L1, visualKey/diffMode, PNG roundtrip)');

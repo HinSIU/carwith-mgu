@@ -285,6 +285,20 @@ class DisplayAndHotspotTests(unittest.TestCase):
             self.assertEqual(snap["bridge"]["musicRouteState"], 4)
 
     def test_display_settings_persist_and_ui_commands(self):
+        base = {"media": True, "panel": True, "xviewY": 22, "hud": False, "hudProfile": "auto",
+                "hudShowLanes": True, "hudGoalHint": True, "etaOnCluster": False,
+                "etaShowEstimate": False, "etaClusterY": 668}
+
+        def snap(**over):
+            d = dict(base)
+            d.update(over)
+            return d
+
+        def status_display(**over):
+            d = snap(**over)
+            d.update({"adjusting": False, "adjustLimit": ""})
+            return d
+
         with tempfile.TemporaryDirectory() as tmp:
             runtime = Path(tmp) / "run"
             config = Path(tmp) / "cfg"
@@ -296,18 +310,28 @@ class DisplayAndHotspotTests(unittest.TestCase):
             service = UiService(runtime, config, uplink=uplink, transport=FakeTransport(),
                                 debug=FakeDebug(), version="0.10.0")
             self.assertEqual(service.handle({"cmd": "status"})["status"]["display"],
-                             {"media": True, "panel": True, "xviewY": 22,
-                              "adjusting": False, "adjustLimit": ""})
+                             status_display())
             res = service.handle({"cmd": "display-set", "key": "media", "on": False})
             self.assertTrue(res["ok"])
             self.assertEqual(service.handle({"cmd": "status"})["status"]["display"],
-                             {"media": False, "panel": True, "xviewY": 22,
-                              "adjusting": False, "adjustLimit": ""})
+                             status_display(media=False))
             res = service.handle({"cmd": "display-set", "key": "panel", "on": False})
             self.assertTrue(res["ok"])
             self.assertEqual(service.handle({"cmd": "status"})["status"]["display"],
-                             {"media": False, "panel": False, "xviewY": 22,
-                              "adjusting": False, "adjustLimit": ""})
+                             status_display(media=False, panel=False))
+            # New boolean switches: HUD, lanes, goal hint, bottom ETA, estimate.
+            for key, default in (("hud", False), ("hudShowLanes", True), ("hudGoalHint", True),
+                                 ("etaOnCluster", False), ("etaShowEstimate", False)):
+                res = service.handle({"cmd": "display-set", "key": key, "on": not default})
+                self.assertTrue(res["ok"], key)
+                self.assertIs(res["display"][key], not default, key)
+                res = service.handle({"cmd": "display-set", "key": key, "on": default})
+                self.assertTrue(res["ok"], key)
+                self.assertIs(res["display"][key], default, key)
+            # Keys longer than 16 chars or non-boolean/config-only keys are rejected.
+            self.assertFalse(service.handle({"cmd": "display-set", "key": "hudProfile", "on": True})["ok"])
+            self.assertFalse(service.handle({"cmd": "display-set", "key": "etaClusterY", "on": True})["ok"])
+            self.assertFalse(service.handle({"cmd": "display-set", "key": "etaShowEstimateLongKey", "on": True})["ok"])
             res = service.handle({"cmd": "xview-y", "y": 60})
             self.assertTrue(res["ok"])
             self.assertEqual(res["display"]["xviewY"], 60)
@@ -315,34 +339,37 @@ class DisplayAndHotspotTests(unittest.TestCase):
             self.assertFalse(service.handle({"cmd": "eta-y", "y": 60})["ok"])
             disk = json.loads(cfg_path.read_text(encoding="utf-8"))
             self.assertEqual(disk["mode"], "phone_hotspot", "existing config keys preserved")
-            self.assertEqual(disk["display"],
-                             {"media": False, "panel": False, "xviewY": 60})
+            self.assertEqual(disk["display"], snap(media=False, panel=False, xviewY=60))
             run_display = json.loads((runtime / "display.json").read_text(encoding="utf-8"))
             self.assertIs(run_display["media"], False)
             self.assertIs(run_display["panel"], False)
             self.assertEqual(run_display["xviewY"], 60)
+            self.assertIs(run_display["hud"], False)
+            self.assertEqual(run_display["hudProfile"], "auto")
+            self.assertEqual(run_display["etaClusterY"], 668)
             self.assertNotIn("etaY", run_display)
+            self.assertNotIn("adjustedAt", run_display)
             # Legacy app command names still map to the unified panel switch.
             res = service.handle({"cmd": "display-set", "key": "top", "on": True})
             self.assertTrue(res["ok"])
-            self.assertEqual(res["display"],
-                             {"media": False, "panel": True, "xviewY": 60})
+            self.assertEqual(res["display"], snap(media=False, panel=True, xviewY=60))
             res = service.handle({"cmd": "display-set", "key": "bc", "on": False})
             self.assertTrue(res["ok"])
-            self.assertEqual(res["display"],
-                             {"media": False, "panel": False, "xviewY": 60})
+            self.assertEqual(res["display"], snap(media=False, panel=False, xviewY=60))
             for bad_y in (7, 121, 600, "60", True, None):
                 res = service.handle({"cmd": "xview-y", "y": bad_y})
                 self.assertFalse(res["ok"], bad_y)
             # A fresh service reloads persisted switches from config.json.
             again = DisplaySettings(runtime, config)
-            self.assertEqual(again.snapshot(),
-                             {"media": False, "panel": False, "xviewY": 60})
+            self.assertEqual(again.snapshot(), snap(media=False, panel=False, xviewY=60))
             bad = service.handle({"cmd": "display-set", "key": "weather", "on": True})
             self.assertFalse(bad["ok"])
             self.assertIn("未知", bad["error"])
 
     def test_display_settings_legacy_top_bc_config_migrates_to_panel(self):
+        base = {"media": False, "panel": False, "xviewY": 22, "hud": False, "hudProfile": "auto",
+                "hudShowLanes": True, "hudGoalHint": True, "etaOnCluster": False,
+                "etaShowEstimate": False, "etaClusterY": 668}
         with tempfile.TemporaryDirectory() as tmp:
             runtime = Path(tmp) / "run"
             config = Path(tmp) / "cfg"
@@ -353,13 +380,69 @@ class DisplayAndHotspotTests(unittest.TestCase):
                 "display": {"media": False, "top": True, "bc": False, "etaY": 60, "xviewY": 600},
             }), encoding="utf-8")
             settings = DisplaySettings(runtime, config)
-            self.assertEqual(settings.snapshot(),
-                             {"media": False, "panel": False, "xviewY": 22})
+            self.assertEqual(settings.snapshot(), base)
             runtime_display = json.loads((runtime / "display.json").read_text(encoding="utf-8"))
             self.assertIs(runtime_display["media"], False)
             self.assertIs(runtime_display["panel"], False)
             self.assertEqual(runtime_display["xviewY"], 22)
+            self.assertEqual(runtime_display["etaClusterY"], 668)
             self.assertNotIn("etaY", runtime_display)
+
+    def test_display_settings_config_file_keys_persist_and_validate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = Path(tmp) / "run"
+            config = Path(tmp) / "cfg"
+            runtime.mkdir()
+            config.mkdir()
+            cfg_path = config / "config.json"
+            cfg_path.write_text(json.dumps({
+                "version": 1, "mode": "phone_hotspot",
+                "display": {
+                    "media": True, "panel": True, "xviewY": 22,
+                    "hud": True, "hudProfile": "half", "hudShowLanes": False, "hudGoalHint": False,
+                    "etaOnCluster": True, "etaShowEstimate": True, "etaClusterY": 620,
+                },
+            }), encoding="utf-8")
+            settings = DisplaySettings(runtime, config)
+            snap = settings.snapshot()
+            self.assertIs(snap["hud"], True)
+            self.assertEqual(snap["hudProfile"], "half")
+            self.assertIs(snap["hudShowLanes"], False)
+            self.assertIs(snap["hudGoalHint"], False)
+            self.assertIs(snap["etaOnCluster"], True)
+            self.assertIs(snap["etaShowEstimate"], True)
+            self.assertEqual(snap["etaClusterY"], 620)
+            # Toggling a boolean switch through the UI keeps config-file keys intact.
+            res = settings.set("etaOnCluster", False)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["display"]["hudProfile"], "half")
+            self.assertEqual(res["display"]["etaClusterY"], 620)
+            self.assertIs(res["display"]["etaOnCluster"], False)
+            self.assertIs(res["display"]["hud"], True)
+            disk = json.loads(cfg_path.read_text(encoding="utf-8"))
+            self.assertEqual(disk["display"]["hudProfile"], "half")
+            self.assertEqual(disk["display"]["etaClusterY"], 620)
+            self.assertIs(disk["display"]["etaOnCluster"], False)
+            runtime_display = json.loads((runtime / "display.json").read_text(encoding="utf-8"))
+            self.assertEqual(runtime_display["hudProfile"], "half")
+            self.assertEqual(runtime_display["etaClusterY"], 620)
+            # Invalid/missing values fall back to defaults, booleans only accept true.
+            cfg_path.write_text(json.dumps({
+                "version": 1, "mode": "phone_hotspot",
+                "display": {"hud": 1, "hudProfile": "weird", "hudShowLanes": 0, "hudGoalHint": "no",
+                            "etaOnCluster": "yes", "etaShowEstimate": 1,
+                            "etaClusterY": 599, "xviewY": 600, "unknown": True},
+            }), encoding="utf-8")
+            fallback = DisplaySettings(runtime, config).snapshot()
+            self.assertEqual(fallback, {
+                "media": True, "panel": True, "xviewY": 22, "hud": False, "hudProfile": "auto",
+                "hudShowLanes": True, "hudGoalHint": True, "etaOnCluster": False,
+                "etaShowEstimate": False, "etaClusterY": 668,
+            })
+            cfg_path.write_text(json.dumps({
+                "version": 1, "mode": "phone_hotspot", "display": {"etaClusterY": 691},
+            }), encoding="utf-8")
+            self.assertEqual(DisplaySettings(runtime, config).snapshot()["etaClusterY"], 668)
 
     def test_xview_knob_adjuster_consumes_events_and_persists(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -645,6 +728,8 @@ class DebugApiTests(unittest.TestCase):
         (self.runtime / "nav.json").write_text(json.dumps({"active": True, "road": "测试路"}), encoding="utf-8")
         (self.runtime / "transport.json").write_text(json.dumps({"state": "idle"}), encoding="utf-8")
         (self.runtime / "protocol.json").write_text(json.dumps({"session": "s1", "services": {"0x10030": {"count": 2}}}), encoding="utf-8")
+        for name in ("hud", "lanes", "eta", "vision", "cluster-eta"):
+            (self.runtime / (name + ".json")).write_text(json.dumps({"probe": name}), encoding="utf-8")
         self.api.port = 0
         self.assertTrue(self.api.enable(True)["ok"])
         port = self.api.snapshot()["port"]
@@ -657,6 +742,8 @@ class DebugApiTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(debug["files"]["nav"]["road"], "测试路")
         self.assertEqual(debug["files"]["protocol"]["services"]["0x10030"]["count"], 2)
+        for name in ("hud", "lanes", "eta", "vision", "cluster-eta"):
+            self.assertEqual(debug["files"][name], {"probe": name})
         self.assertNotIn("weather", debug["files"])
         self.assertTrue(debug["debug"]["listening"])
 
@@ -685,6 +772,8 @@ class DebugApiTests(unittest.TestCase):
         (self.runtime / "media-cover.bin").write_bytes(b"\x89PNG\r\n")
         (self.runtime / "protocol.json").write_text(json.dumps({"session": "s1", "services": {"0x10030": {"count": 2}}}), encoding="utf-8")
         (self.runtime / "nav-icon.png").write_bytes(b"\x89PNG\r\n\x1a\nicon")
+        for name in ("hud", "lanes", "eta", "vision", "cluster-eta"):
+            (self.runtime / (name + ".json")).write_text(json.dumps({"probe": name}), encoding="utf-8")
         self.api.port = 0
         self.assertTrue(self.api.enable(True)["ok"])
         port = self.api.snapshot()["port"]
@@ -718,6 +807,8 @@ class DebugApiTests(unittest.TestCase):
             self.assertIn("media-cover.bin", names)
             self.assertIn("protocol.json", names)
             self.assertIn("nav-icon.png", names)
+            for name in ("hud", "lanes", "eta", "vision", "cluster-eta"):
+                self.assertIn(name + ".json", names)
             self.assertIn("logs.txt", names)
             self.assertNotIn("weather.json", names)  # missing file omitted
             status = json.loads(archive.extractfile("status.json").read().decode("utf-8"))

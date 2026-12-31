@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "defaultKind": "unknown",
+  "kinds": {
+    "straight": { "label": "直行", "split": false },
+    "slight_left": { "label": "稍左", "split": true },
+    "slight_right": { "label": "稍右", "split": true },
+    "left": { "label": "左转", "split": true },
+    "right": { "label": "右转", "split": true },
+    "sharp_left": { "label": "急左", "split": true },
+    "sharp_right": { "label": "急右", "split": true },
+    "uturn_left": { "label": "掉头", "split": true },
+    "uturn_right": { "label": "掉头右", "split": true },
+    "keep_left": { "label": "靠左", "split": false },
+    "keep_right": { "label": "靠右", "split": false },
+    "roundabout": { "label": "环岛", "split": true },
+    "ramp_right": { "label": "驶出匝道(右)", "split": true },
+    "ramp_left": { "label": "驶出匝道(左)", "split": true },
+    "merge": { "label": "合流", "split": true },
+    "fork": { "label": "分叉", "split": true },
+    "fork_left": { "label": "分叉(左)", "split": true },
+    "destination": { "label": "到达目的地", "split": false },
+    "unknown": { "label": "前方路口", "split": false }
+  },
+  "codes": {}
+}

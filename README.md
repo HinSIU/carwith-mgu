@@ -2,10 +2,11 @@
 
 BMW MGU / iDrive 7 的 CarWith / CarLife 无线接收、仪表盘扩展显示、车辆数据与手机调试项目，采用 **GPL-3.0-only**。不修改原厂固件或原厂二进制文件。
 
-- 当前最新版本：**v0.10.7**（正式发布，MGU Store catalog）
-- Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.10.7>
+- 正式发布：**v0.10.7**（MGU Store catalog）
+- 开发预发布：**v0.11.0-dev**（`dev` 分支，导航态 HUD 图标 / 中控视觉车道 / 仪表盘底部 ETA，不进入 catalog）
+- 开发版 Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.11.0-dev>
 - MGU Store 目录：<https://github.com/HinSIU/carwith-mgu/releases/tag/catalog>
-- 离线 U 盘包：`dist/carwith-mgu-usb-0.10.7.zip`（10,124,860 字节，SHA256 `5dc3353f7e1fefa852bd766aab6823e5d4cf3a781b84cf7de4be95785b193267`）
+- 测试 U 盘包：`dist/carwith-mgu-usb-0.11.0.zip`（10,209,847 字节，SHA256 `c31229823f2c6c4535cf95305084beae773c4f2bfe340b13743eb20a585bc438`）
 
 ## 最新设计图
 
@@ -56,10 +57,15 @@ BMW MGU / iDrive 7 的 CarWith / CarLife 无线接收、仪表盘扩展显示、
 | `扩展区` | 控制 `panel` target | 统一控制顶部 xView、右侧 BC 卡；关闭全部隐藏并释放 `panel 0x203`，约 3 秒后恢复原厂 `0x200` BC 卡片 |
 | `xView 垂直位置` | 进入旋钮调整模式并显示当前 `y` | 默认 22，可调 8–120；调整时每 300ms 刷新状态 |
 | `xView 精确输入` | 系统键盘输入 `y` | 范围 8–120，越界不发送 |
+| `HUD 导航` | 控制 `hud` target | 默认关闭；仅导航态显示，关闭后恢复原厂 HUD |
+| `HUD 车道` | HUD 车道条 | 默认开启（需 `HUD 导航` 开）；关闭后不抓帧、不显示车道 |
+| `目标预告` | approach 副图标/`随后 …` | 默认开启；关闭后只显示主图标与当前文案 |
+| `底部 ETA` | 仪表盘底部 ETA（C1 槽位） | 默认关闭；仅导航态且有通过 5 重校验的 OCR 结果时显示 |
+| `ETA 估算` | 估算态样式 | 默认关闭；本期 OCR 恒输出 `estimate=false` |
 
 - 旧配置 `display.top` / `display.bc` 自动兼容为统一 `panel` 开关（两者均开才视为扩展区开启，否则统一关闭）。
 - 旧配置 `display.etaY` 会被忽略；旧底部坐标 `display.xviewY`（520–642）越界时回落到默认 22，不钳到 120。
-- 配置保存到 `/var/opt/carwith/config.json` 的 `display`（`media` / `panel` / `xviewY`），镜像到 `/run/carwith/display.json`。
+- 配置保存到 `/var/opt/carwith/config.json` 的 `display`（`media` / `panel` / `xviewY` 及 HUD/ETA 7 个新键；`hudProfile` / `etaClusterY` 仅配置文件与本地标定），镜像到 `/run/carwith/display.json`。
 - 旋钮事件由 `carwith-vehicle` 写入 `/run/carwith/knob.json`，`carwith-ui` 仅在 `xview-adjust {on:true}` 期间消费。
 
 ## 其他功能
@@ -104,9 +110,24 @@ http://<车机热点IP>:8787/
 - `/api/debug`：状态、transport/nav/media/vehicle/mediasource/protocol 等快照
 - `/api/protocol`：当前会话控制服务协议摘要（`protocol.json`）
 - `/api/logs?lines=100`：最近服务日志与应用日志
-- `/api/bundle`：下载 `carwith-debug-*.tgz` 调试数据包（含 `protocol.json`、`mediasource.json`（含 `previousSessions`）、`nav-icon.*`、`knob.json`、`media-config.json`、脱敏 `config.json`、`trace.log` 尾部，以及 `commands/journal-mediasource.txt`、`systemctl-mediasource.txt`、`systemctl-show-mediasource.txt`）
+- `/api/bundle`：下载 `carwith-debug-*.tgz` 调试数据包（含 `protocol.json`、`mediasource.json`（含 `previousSessions`）、`nav-icon.*`、`knob.json`、`media-config.json`、脱敏 `config.json`、`trace.log` 尾部、`hud.json`/`lanes.json`/`eta.json`/`vision.json`/`cluster-eta.json`（不含原始抓帧与 OCR 模板），以及 `commands/journal-mediasource.txt`、`systemctl-mediasource.txt`、`systemctl-show-mediasource.txt`）
 
 `carwith-netd` 每 60 秒还会在 `/var/opt/carwith/diagnostics/` 生成诊断包；分享前请脱敏。
+
+## HUD 导航图标 / 车道 / 底部 ETA（v0.11.0-dev · 默认关闭）
+
+- 仅导航态生效（`nav.active && !nav.stale && actionCode∈{1,2}` 且时间戳新鲜，连续 2 次轮询确认）；非导航状态一律隐藏并释放 HUD claim，不抓帧。
+- 默认开关：`display.hud=false`、`etaOnCluster=false`、`hudProfile="auto"`、`hudShowLanes=true`、`hudGoalHint=true`、`etaShowEstimate=false`、`etaClusterY=668`（600..690）；`hudProfile`/`etaClusterY` 仅走配置文件，UI 只提供 5 个布尔开关。
+- 新服务：`carwith-hud.service`（HUD 图标/文案/车道条/让出）、`carwith-vision.service`（中控抓帧 + 车道识别 + 底部 ETA OCR，同帧共享，≥2 s/帧）、`carwith-cluster-eta.service`（仪表盘底部 ETA）。实现说明、回滚与待实车项见 [docs/hud-implementation-notes.md](docs/hud-implementation-notes.md)，变更与预览图见 [docs/v0.11.0-changes.md](docs/v0.11.0-changes.md)，实车逐项验证见 [docs/v0.11.0-vehicle-verify.md](docs/v0.11.0-vehicle-verify.md)。
+- 离线预览图（`docs/hud-v0.11.0-*.png`）：F-C approach / action / unknown、半屏 S-B、L2（无车道）、L3（仅转向）、底部 ETA C1。
+
+![HUD F-C approach 预览](docs/hud-v0.11.0-fc-approach.png)
+
+![HUD 半屏 S-B 预览](docs/hud-v0.11.0-half-approach.png)
+
+![仪表盘底部 ETA 预览](docs/hud-v0.11.0-cluster-eta.png)
+
+设计稿：[v5 图标主评审板](docs/hud-design-v5-icons-simple.png) · [v5 上下文合成板](docs/hud-design-v5-icons-context.png) · [规划 v3](docs/hud-design-plan-v3.md)
 
 ## 开发与发布
 
@@ -115,7 +136,7 @@ http://<车机热点IP>:8787/
 python tools/run-checks.py
 
 # 本地构建
-python tools/build-release.py --out dist --tag v0.10.7 --repo HinSIU/carwith-mgu
+python tools/build-release.py --out dist --tag v0.11.0-dev --repo HinSIU/carwith-mgu
 ```
 
 - `dev` 推送自动运行 Checks；开发测试使用 `v*-dev` tag（预发布，不更新 Store catalog）。
@@ -124,7 +145,7 @@ python tools/build-release.py --out dist --tag v0.10.7 --repo HinSIU/carwith-mgu
 
 ## 已知限制
 
-- HUD 独立渲染尚未实现；当前仅规划导航数据接入。
+- HUD 导航图标/车道与底部 ETA 仅实现导航态（默认关闭），非导航状态不实现；HUD 通道/半屏/视觉 ROI/OCR 模板仍需实车确认，详见 `docs/hud-implementation-notes.md` 与 `docs/v0.11.0-vehicle-verify.md`。
 - WLAN Direct / P2P 直连暂停调试，默认使用手机热点模式。
 - 应用界面仍需更多实车验证；调试接口默认自动开启且只读但不带 Token，注意网络环境。
 - xView 旋钮 SOME/IP FrontCCU 字段、首次开机唯一蓝牙行放行、CarLife 原生路由 `bridgeActive`/`audioForwarded` 判定需实车确认，详见 `docs/v0.10.7-changes.md` 与 `docs/v0.10.6-changes.md`。
@@ -134,7 +155,7 @@ python tools/build-release.py --out dist --tag v0.10.7 --repo HinSIU/carwith-mgu
 
 ## 文档与许可
 
-- [CHANGELOG.md](CHANGELOG.md) · [docs/v0.10.7-changes.md](docs/v0.10.7-changes.md) · [docs/v0.10.6-changes.md](docs/v0.10.6-changes.md) · [docs/v0.10.5-changes.md](docs/v0.10.5-changes.md)
+- [CHANGELOG.md](CHANGELOG.md) · [docs/v0.11.0-changes.md](docs/v0.11.0-changes.md) · [docs/v0.11.0-vehicle-verify.md](docs/v0.11.0-vehicle-verify.md) · [docs/v0.10.7-changes.md](docs/v0.10.7-changes.md) · [docs/v0.10.6-changes.md](docs/v0.10.6-changes.md) · [docs/v0.10.5-changes.md](docs/v0.10.5-changes.md)
 - [docs/project-plan.md](docs/project-plan.md) · [docs/progress.md](docs/progress.md)
 - [docs/v0.10.2-fixes.md](docs/v0.10.2-fixes.md) · [docs/v0.10.0-fixes.md](docs/v0.10.0-fixes.md)
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)

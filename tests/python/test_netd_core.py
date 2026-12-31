@@ -70,28 +70,52 @@ class ConfigAndStateTests(unittest.TestCase):
             validate_config({"direct": {"controlInterface": "eth0"}})
 
     def test_display_settings_accepted_by_config(self):
+        defaults = {"media": True, "panel": True, "xviewY": 22, "hud": False, "hudProfile": "auto",
+                    "hudShowLanes": True, "hudGoalHint": True, "etaOnCluster": False,
+                    "etaShowEstimate": False, "etaClusterY": 668}
         config = validate_config({"display": {"media": False, "panel": False, "xviewY": 60}})
-        self.assertEqual(config["display"], {"media": False, "panel": False, "xviewY": 60})
-        self.assertEqual(validate_config({})["display"],
-                         {"media": True, "panel": True, "xviewY": 22})
+        self.assertEqual(config["display"], dict(defaults, media=False, panel=False, xviewY=60))
+        self.assertEqual(validate_config({})["display"], defaults)
+        full = validate_config({"display": {
+            "hud": True, "hudProfile": "half", "hudShowLanes": False, "hudGoalHint": False,
+            "etaOnCluster": True, "etaShowEstimate": True, "etaClusterY": 690,
+        }})
+        self.assertEqual(full["display"], dict(defaults, hud=True, hudProfile="half", hudShowLanes=False,
+                                               hudGoalHint=False, etaOnCluster=True, etaShowEstimate=True,
+                                               etaClusterY=690))
+        self.assertEqual(validate_config({"display": {"hudProfile": "full"}})["display"]["hudProfile"], "full")
+        self.assertEqual(validate_config({"display": {"etaClusterY": 600}})["display"]["etaClusterY"], 600)
         # Legacy configs with separate top/bc switches are normalized to panel.
         legacy = validate_config({"display": {"media": False, "top": True, "bc": False}})
-        self.assertEqual(legacy["display"], {"media": False, "panel": False, "xviewY": 22})
+        self.assertEqual(legacy["display"], dict(defaults, media=False, panel=False))
         legacy_on = validate_config({"display": {"media": True, "top": True, "bc": True}})
-        self.assertEqual(legacy_on["display"], {"media": True, "panel": True, "xviewY": 22})
+        self.assertEqual(legacy_on["display"], defaults)
         # v0.10.6 migration: the removed etaY key must not make the strict
         # merge fail, and an old bottom-slot xviewY=600 falls back to 22
-        # instead of being clamped to 120.
+        # instead of being clamped to 120. etaClusterY is the only valid ETA y.
         migrated = validate_config({"display": {"etaY": 22, "xviewY": 600}})
-        self.assertEqual(migrated["display"], {"media": True, "panel": True, "xviewY": 22})
-        self.assertEqual(validate_config({"display": {"etaY": 60}})["display"],
-                         {"media": True, "panel": True, "xviewY": 22})
+        self.assertEqual(migrated["display"], defaults)
+        self.assertEqual(validate_config({"display": {"etaY": 60}})["display"], defaults)
+        self.assertNotIn("etaY", validate_config({"display": {"etaY": 60}})["display"])
         for bad in (
             {"display": []},
             {"display": {"media": "yes"}},
             {"display": {"panel": 1}},
             {"display": {"panel": None}},
             {"display": {"unknown": True}},
+            {"display": {"hud": "yes"}},
+            {"display": {"hud": 1}},
+            {"display": {"hudShowLanes": 0}},
+            {"display": {"hudGoalHint": "true"}},
+            {"display": {"etaOnCluster": 1}},
+            {"display": {"etaShowEstimate": "yes"}},
+            {"display": {"hudProfile": "auto2"}},
+            {"display": {"hudProfile": 1}},
+            {"display": {"etaClusterY": 599}},
+            {"display": {"etaClusterY": 691}},
+            {"display": {"etaClusterY": True}},
+            {"display": {"etaClusterY": "668"}},
+            {"display": {"etaClusterY": 668.0}},
         ):
             with self.assertRaises(ConfigError):
                 validate_config(bad)
@@ -104,8 +128,7 @@ class ConfigAndStateTests(unittest.TestCase):
             {"display": {"xviewY": "60"}},
             {"display": {"xviewY": 600}},
         ):
-            self.assertEqual(validate_config(fallback)["display"],
-                             {"media": True, "panel": True, "xviewY": 22})
+            self.assertEqual(validate_config(fallback)["display"], defaults)
 
     def test_config_save_and_load(self):
         with tempfile.TemporaryDirectory() as tmp:

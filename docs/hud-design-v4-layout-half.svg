@@ -1,0 +1,388 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1800" height="3036" viewBox="0 0 1800 3036" font-family="'Noto Sans SC','Microsoft YaHei',sans-serif">
+<title>HUD v4 半屏布局设计稿 · S-B 默认（不画副图标）/ S-A 可选（并排）/ L2h / L3h（不覆盖 v2.2/v3）</title>
+<desc>carwith-mgu HUD v4 半屏布局设计稿（新增，不覆盖 v2.2/v3）：唯一 half 层 main_h (440,212,208,170)，局部 = 世界 − (440,212)；标称盒 y∈[228,384]、溢出包络 y∈[208,384]（向上 ≤20px）。S-B 默认：header 16px 单行 + 主 84 + 距离 44 + 文案 20 + 进度条 (96,96,100,4) + 车道 5 格 34×50 y112..162。S-A 可选：主 68 + 副 48 并排，车道 34×46 y118..164。L2h / L3h 简示意。依据 docs/hud-design-plan-v3.md §2。</desc>
+
+<defs><radialGradient id="boardBg" cx="50%" cy="0%" r="115%"><stop offset="0" stop-color="#0F1A25"/><stop offset=".55" stop-color="#080E15"/><stop offset="1" stop-color="#04070B"/></radialGradient><linearGradient id="panelBg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0B121A"/><stop offset="1" stop-color="#080D13"/></linearGradient><radialGradient id="glass" cx="50%" cy="34%" r="78%"><stop offset="0" stop-color="#101C28"/><stop offset=".55" stop-color="#08121B"/><stop offset="1" stop-color="#04080D"/></radialGradient><pattern id="hatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="9" stroke="#FFB067" stroke-width="1" stroke-opacity=".26"/></pattern><pattern id="hatchRed" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="9" stroke="#FF6E6E" stroke-width="1.2" stroke-opacity=".3"/></pattern><linearGradient id="roadGrad" gradientUnits="userSpaceOnUse" x1="0" y1="34" x2="0" y2="102"><stop offset="0" stop-color="#8EA6BF" stop-opacity=".08"/><stop offset=".55" stop-color="#8EA6BF" stop-opacity=".12"/><stop offset="1" stop-color="#8EA6BF" stop-opacity=".16"/></linearGradient><linearGradient id="whiteGrad" gradientUnits="userSpaceOnUse" x1="0" y1="34" x2="0" y2="102"><stop offset="0" stop-color="#8FA3B8"/><stop offset=".25" stop-color="#C9D6E6"/><stop offset=".75" stop-color="#E4ECF5"/><stop offset="1" stop-color="#FFFFFF"/></linearGradient></defs>
+
+<rect x="0" y="0" width="1800" height="3036" fill="url(#boardBg)"/>
+<text x="56" y="62" font-size="28" font-weight="700" fill="#F2F6FB">HUD v4 · 半屏布局（S-B 默认 / S-A 可选 / L2h / L3h）</text>
+<text x="56" y="92" font-size="12.6" fill="#8EA6BF">世界画布 800×480 · 唯一 half 层 main_h (440,212,208,170) · 局部 = 世界 − (440,212) · 半屏标称盒 x∈[132,676] y∈[228,384]（544×156）· 溢出包络 y∈[208,384]（向上 ≤20px）</text>
+<text x="1744" y="62" font-size="12.5" fill="#6F869D" text-anchor="end">v4 · 新增设计稿 · 不覆盖 v2.2/v3 · 仅供评审</text>
+<text x="1744" y="88" font-size="11.8" fill="#6F869D" text-anchor="end">2026-12-31 · 半屏视口待 M1-H 实拍标定</text>
+<line x1="56" y1="110" x2="1744" y2="110" stroke="#1E2B38" stroke-width="1"/>
+<rect x="56" y="126" width="1688" height="52" rx="12" fill="#121A24" stroke="#2C3E52" stroke-width="1.2"/>
+<rect x="74" y="141" width="26" height="20" fill="url(#hatch)" stroke="#FF9A4A" stroke-width="1.4" stroke-dasharray="4 3"/>
+<text x="110" y="156" font-size="12.2" fill="#FFD7B0">橙色斜线/虚线框、尺寸标注、原厂元素示意、待标定值 = class=&quot;board-annotation&quot;（仅设计板，实车不画）</text>
+<rect x="860" y="141" width="26" height="20" fill="none" stroke="#7FD4FF" stroke-width="1.2" stroke-dasharray="6 4"/>
+<text x="894" y="156" font-size="12.2" fill="#CBE8FF">青色虚线 = 图层/安全区边界（board-annotation） · 亮色实心图形 = class=&quot;display-content&quot; 唯一真正输出像素</text>
+<text x="56" y="222" font-size="19" font-weight="700" fill="#E6EEF7">① S-B（默认 · 半屏不画副图标）· header 16px 单行 → 主 84 → 距离 44 → 文案 20 → 进度条 → 车道 5 格 34×50</text>
+<text x="56" y="243" font-size="11.6" fill="#8EA6BF">main_h 局部 = 世界 − (440,212) · header 优先级 then &gt; goalHint &gt; 压缩路名（例 `随后 左转 2.0 km`）· 层顶 212 相对标称 228 向上溢出 16px ≤ 20px</text>
+<g transform="translate(56,288)">
+<rect x="0" y="0" width="800" height="480" rx="14" fill="url(#glass)" stroke="none"/>
+<rect x="0.75" y="0.75" width="798.5" height="478.5" rx="14" fill="none" stroke="#223140" stroke-width="1.5"/>
+<g class="board-annotation">
+<rect x="0" y="0" width="132" height="480" fill="#FF7A7A" fill-opacity="0.05"/>
+<rect x="676" y="0" width="124" height="480" fill="#FF7A7A" fill-opacity="0.05"/>
+<rect x="0" y="0" width="800" height="100" fill="#FF7A7A" fill-opacity="0.05"/>
+<rect x="0" y="384" width="800" height="96" fill="#FF7A7A" fill-opacity="0.05"/>
+<line x1="132" y1="0" x2="132" y2="480" stroke="#FF8E8E" stroke-opacity="0.55" stroke-dasharray="6 5" stroke-width="1"/>
+<line x1="676" y1="0" x2="676" y2="480" stroke="#FF8E8E" stroke-opacity="0.55" stroke-dasharray="6 5" stroke-width="1"/>
+<line x1="0" y1="100" x2="800" y2="100" stroke="#FF8E8E" stroke-opacity="0.55" stroke-dasharray="6 5" stroke-width="1"/>
+<line x1="0" y1="384" x2="800" y2="384" stroke="#FF8E8E" stroke-opacity="0.7" stroke-dasharray="7 5" stroke-width="1.2"/>
+<text x="10" y="60" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">左条 x&lt;132 禁止</text>
+<text x="420" y="22" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">顶带 y&lt;100 永久避让</text>
+<text x="688" y="240" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">右条</text>
+<text x="688" y="254" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">x&gt;676</text>
+<text x="16" y="410" font-size="11" fill="#FF8E8E" fill-opacity="0.9">底带 y ≥ 384 · 永久禁止绘制</text>
+<rect x="132" y="100" width="544" height="280" fill="none" stroke="#7FD4FF" stroke-width="1.3" stroke-dasharray="7 5" stroke-opacity="0.8"/>
+<path d="M132 114 L132 100 L146 100 M662 100 L676 100 L676 114 M132 366 L132 380 L146 380 M662 380 L676 380 L676 366" fill="none" stroke="#7FD4FF" stroke-width="2"/>
+<text x="136" y="114" font-size="10" fill="#7FD4FF">安全盒 x∈[132,676] y∈[100,380] · 544×280</text>
+<rect x="132" y="228" width="544" height="156" fill="none" stroke="#7FD4FF" stroke-width="1.2" stroke-dasharray="6 4" stroke-opacity="0.6"/>
+<text x="136" y="244" font-size="10" fill="#7FD4FF">半屏标称盒 y∈[228,384] · 544×156</text>
+<line x1="132" y1="208" x2="676" y2="208" stroke="#FFD479" stroke-width="1" stroke-dasharray="4 3"/>
+<text x="672" y="204" font-size="10" fill="#FFD479" text-anchor="end">溢出包络上限 y=208（向上 ≤20px）</text>
+<rect x="440" y="212" width="208" height="170" fill="none" stroke="#6EE7A8" stroke-width="1.2" stroke-dasharray="4 3" stroke-opacity="0.75"/>
+<text x="443" y="208" font-size="9.8" fill="#6EE7A8">main_h</text>
+</g>
+<g class="board-annotation" fill="#7FD4FF" fill-opacity="0.78" font-size="9.5">
+<line x1="0" y1="480" x2="0" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="0" y="498" text-anchor="middle">0</text>
+<line x1="100" y1="480" x2="100" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="100" y="498" text-anchor="middle">100</text>
+<line x1="200" y1="480" x2="200" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="200" y="498" text-anchor="middle">200</text>
+<line x1="300" y1="480" x2="300" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="300" y="498" text-anchor="middle">300</text>
+<line x1="400" y1="480" x2="400" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="400" y="498" text-anchor="middle">400</text>
+<line x1="500" y1="480" x2="500" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="500" y="498" text-anchor="middle">500</text>
+<line x1="600" y1="480" x2="600" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="600" y="498" text-anchor="middle">600</text>
+<line x1="700" y1="480" x2="700" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="700" y="498" text-anchor="middle">700</text>
+<line x1="800" y1="480" x2="800" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="800" y="498" text-anchor="middle">800</text>
+<line x1="-7" y1="100" x2="0" y2="100" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="103" text-anchor="end">100</text>
+<line x1="-7" y1="200" x2="0" y2="200" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="203" text-anchor="end">200</text>
+<line x1="-7" y1="300" x2="0" y2="300" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="303" text-anchor="end">300</text>
+<line x1="-7" y1="400" x2="0" y2="400" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="403" text-anchor="end">400</text>
+</g>
+<text x="0" y="-14" font-size="13.5" font-weight="700" fill="#F2F6FB">S-B 默认 · 半屏（approach 阶段，header 显示 goalHint）</text>
+<text x="0" y="512" font-size="10.8" fill="#8EA6BF">main_h (440,212,208,170) 单层 · 局部 = 世界 − (440,212) · 示例：随后 左转 2.0 km · 120 m · 5 格 34×50 世界 y324..374</text>
+</g>
+<g transform="translate(56,288)"><g class="display-content">
+<text x="444" y="228" font-size="16" paint-order="stroke" stroke="#02060C" stroke-opacity=".94" stroke-width="1.8" stroke-linejoin="round"><tspan font-size="16" fill="#8EA6BF">随后 </tspan><tspan font-size="16" font-weight="700" fill="#F2F6FB">左转</tspan><tspan font-size="16" fill="#8EA6BF"> 2.0 km</tspan></text>
+<g transform="translate(444.00,232.00) scale(0.75000)"><polygon points="22,102 50.2,34 61.8,34 90,102" fill="none" stroke="#02060C" stroke-opacity=".55" stroke-width="2" stroke-linejoin="round"/><polygon points="22,102 50.2,34 61.8,34 90,102" fill="url(#roadGrad)"/><path d="M51.24 34 L28.12 102 M60.76 34 L83.88 102" fill="none" stroke="#8EA6BF" stroke-opacity=".55" stroke-width="1.5" stroke-linecap="round"/><polygon points="46.94,105 55.96,41 61.04,41 70.06,105" fill="#C9D6E6" fill-opacity=".9"/><polygon points="44.44,102 53.46,38 58.54,38 67.56,102" fill="#02060C" fill-opacity=".94" stroke="#02060C" stroke-opacity=".94" stroke-width="3" stroke-linejoin="round"/><polygon points="44.44,102 53.46,38 58.54,38 67.56,102" fill="url(#whiteGrad)"/><polyline points="46.84,102 55.86,38" fill="none" stroke="#FFFFFF" stroke-opacity=".55" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><polygon points="64.5,91 61.02,81.28 64.5,81.28 58.5,73 52.5,81.28 55.98,81.28 52.5,91" fill="#C9D6E6"/><polygon points="62,88 58.52,78.28 62,78.28 56,70 50,78.28 53.48,78.28 50,88" fill="#02060C" fill-opacity=".94" stroke="#02060C" stroke-opacity=".94" stroke-width="4" stroke-linejoin="round"/><polygon points="62,88 58.52,78.28 62,78.28 56,70 50,78.28 53.48,78.28 50,88" fill="#F2F6FB" stroke="#F2F6FB" stroke-width=".6" stroke-linejoin="round"/><polyline points="62,88 58.52,78.28 62,78.28" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-opacity=".92"/><polygon points="56,22.6 59.8,27 56,31.4 52.2,27" fill="#FF9A4A" stroke="#FFC078" stroke-opacity=".9" stroke-width="1.2" stroke-linejoin="round"/><polyline points="52.6,20.6 56,17.6 59.4,20.6" fill="none" stroke="#FF9A4A" stroke-opacity=".82" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="644" y="274" font-size="44" font-weight="700" fill="#F2F6FB" text-anchor="end" paint-order="stroke" stroke="#02060C" stroke-opacity=".94" stroke-width="2.2" stroke-linejoin="round">120</text>
+<text x="648" y="274" font-size="18" fill="#8EA6BF">m</text>
+<text x="536" y="300" font-size="20" font-weight="700" fill="#F2F6FB" paint-order="stroke" stroke="#02060C" stroke-opacity=".94" stroke-width="2.2" stroke-linejoin="round">直行</text>
+<rect x="536" y="308" width="100" height="4" rx="2.0" fill="#8EA6BF" fill-opacity="0.5"/><rect x="536" y="308" width="30.0" height="4" rx="2.0" fill="#FF9A4A"/>
+<polyline points="479.06,369.09 479.06,348.04 469.88,348.04" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="5.74" stroke-linecap="round" stroke-linejoin="round"/><polygon points="469.88,340.39 469.88,355.70 463.92,348.04" fill="#8EA6BF" fill-opacity="0.65"/>
+<polyline points="510.00,369.09 510.00,346.61" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="5.74" stroke-linecap="round" stroke-linejoin="round"/><polygon points="510.00,331.78 515.51,346.13 504.49,346.13" fill="#8EA6BF" fill-opacity="0.65"/>
+<line x1="493.00" y1="327.00" x2="493.00" y2="371.00" stroke="#8EA6BF" stroke-width="1.5" stroke-opacity="0.4"/>
+<rect x="529.00" y="325.00" width="30.00" height="48.00" rx="8.0" fill="#FF9A4A" fill-opacity="0.12" stroke="#FF9A4A" stroke-width="3"/>
+<polyline points="544.00,369.09 544.00,346.61" fill="none" stroke="#F2F6FB" stroke-opacity="1.0" stroke-width="5.74" stroke-linecap="round" stroke-linejoin="round"/><polygon points="544.00,331.78 549.51,346.13 538.49,346.13" fill="#FF9A4A" fill-opacity="1.0"/>
+<line x1="527.00" y1="327.00" x2="527.00" y2="371.00" stroke="#8EA6BF" stroke-width="1.5" stroke-opacity="0.4"/>
+<polyline points="578.00,369.09 578.00,346.61" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="5.74" stroke-linecap="round" stroke-linejoin="round"/><polygon points="578.00,331.78 583.51,346.13 572.49,346.13" fill="#8EA6BF" fill-opacity="0.65"/>
+<line x1="561.00" y1="327.00" x2="561.00" y2="371.00" stroke="#8EA6BF" stroke-width="1.5" stroke-opacity="0.4"/>
+<rect x="597.00" y="325.00" width="30.00" height="48.00" rx="8.0" fill="none" stroke="#8EA6BF" stroke-width="2" stroke-opacity="0.35" stroke-dasharray="4 4"/>
+<g transform="translate(1224.00,0) scale(-1,1)"><polyline points="3.06,369.09 3.06,348.04 -6.12,348.04" fill="none" stroke="#8EA6BF" stroke-opacity="0.35" stroke-width="5.74" stroke-linecap="round" stroke-linejoin="round"/><polygon points="-6.12,340.39 -6.12,355.70 -12.08,348.04" fill="#8EA6BF" fill-opacity="0.35"/></g>
+<line x1="602.48" y1="332.00" x2="621.52" y2="366.00" stroke="#6F869D" stroke-width="2" stroke-opacity="0.45" stroke-linecap="round"/>
+<line x1="595.00" y1="327.00" x2="595.00" y2="371.00" stroke="#8EA6BF" stroke-width="1.5" stroke-opacity="0.4"/>
+</g><g class="board-annotation">
+<rect x="444" y="232" width="84" height="84" fill="none" stroke="#6EE7A8" stroke-width="1.2" stroke-dasharray="3 2"/>
+<rect x="444" y="212" width="208" height="18" fill="#FF9A4A" fill-opacity="0.06" stroke="#FF9A4A" stroke-width="1" stroke-dasharray="3 2"/>
+<line x1="440" y1="212" x2="408" y2="196" stroke="#7FD4FF" stroke-width="1" stroke-dasharray="3 2"/>
+<text x="404" y="200" font-size="9.4" fill="#7FD4FF" text-anchor="end">层顶 212 · 溢出标称 228 上方 16px（≤20px 限额）</text>
+<text x="404" y="258" font-size="9.2" fill="#6EE7A8" text-anchor="end">主 84 @ 局 (4,20) · 去网格留细护栏</text>
+<text x="404" y="310" font-size="9.2" fill="#6EE7A8" text-anchor="end">进度条 局 (96,96,100,4) → 车道顶 12px</text>
+<text x="404" y="228" font-size="9.2" fill="#FFB067" text-anchor="end">header 局 (4,4) 基线 16 → 世界 444,228</text>
+<rect x="459" y="324" width="170" height="50" fill="none" stroke="#6EE7A8" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="140" y="358" font-size="9.2" fill="#6EE7A8">车道 5 格 34×50 · 世界 459..629, 324..374 · 底距 384 留 10px</text>
+</g></g>
+<rect x="920" y="274" width="824" height="570" rx="12" fill="#0C141D" stroke="#243448" stroke-width="1.2"/>
+<text x="938" y="300" font-size="14.2" font-weight="700" fill="#FF9A4A">S-B 默认契约（半屏 · 不画副图标）</text>
+<line x1="938" y1="310" x2="1726" y2="310" stroke="#1D2B3A" stroke-width="1"/>
+<text x="938" y="332.0" font-size="11.6" font-weight="700" fill="#7FD4FF"> 唯一 half 层：main_h (440,212,208,170) · 局部 = 世界 − (440,212)</text>
+<text x="938" y="352.6" font-size="11.6" font-weight="400" fill="#D5E3F2">header 局部 (4,4) 基线 y=16 · 16px 单行 — 优先级 `then` &gt; `goalHint` &gt; 压缩路名；例 `随后 左转 2.0 km`（内联距离，超宽先省距</text>
+<text x="938" y="373.2" font-size="11.6" font-weight="400" fill="#D5E3F2">  离再省略）</text>
+<text x="938" y="393.8" font-size="11.6" font-weight="400" fill="#D5E3F2">主图标 84×84 @ (4,20) — 世界 (444,232)；84 档 &lt;88 → 去网格、保留 11% 1px 细护栏</text>
+<text x="938" y="414.4" font-size="11.6" font-weight="400" fill="#D5E3F2">距离 44px 右对齐 x=204 基线 y=62 — 世界 (644,274)；单位 18px 数字后 4px 同基线</text>
+<text x="938" y="435.0" font-size="11.6" font-weight="400" fill="#D5E3F2">动作文案 20px @ x=96 基线 y=88 — 世界 (536,300)</text>
+<text x="938" y="455.6" font-size="11.6" font-weight="400" fill="#D5E3F2">进度条 (96,96,100,4) — 世界 (536,308)，填充 C_ACCENT，底轨 #8EA6BF@50%</text>
+<text x="938" y="476.2" font-size="11.6" font-weight="400" fill="#D5E3F2">车道条 x19..189 y112..162 — 世界 x459..629 y324..374；5 格 34×50（格内箭头 34×44、胶囊 30×46）</text>
+<text x="938" y="496.8" font-size="11.6" font-weight="400" fill="#D5E3F2">  分隔线 1.5px #8EA6BF@40%；不画「车道」标题、不画横幅</text>
+<text x="938" y="517.4" font-size="11.6" font-weight="700" fill="#7FD4FF"> 为什么半屏默认不画副图标（推荐项 Q2）</text>
+<text x="938" y="538.0" font-size="11.6" font-weight="400" fill="#D5E3F2">  半屏宽 208：主 84 + 副 48 并排后距离/文案只能压到 38/18px，车道格高 50→46 缩水 8%</text>
+<text x="938" y="558.6" font-size="11.6" font-weight="400" fill="#D5E3F2">  半屏是「最小必要信息」模式：只回答「下一秒往哪转、还有多远、走哪条道」→ 副动作靠 header 文字承担</text>
+<text x="938" y="579.2" font-size="11.6" font-weight="400" fill="#D5E3F2">  若用户坚持半屏也看双图标 → 选 S-A（见下），但需接受字号/格高缩水</text>
+<text x="938" y="599.8" font-size="11.6" font-weight="400" fill="#FFC9B0"> header 16px 单行超过 200px 宽：先省距离 → 再省略号 → 不低于 14px；绝不滚动、不换行</text>
+<text x="938" y="620.4" font-size="11.6" font-weight="400" fill="#6EE7A8"> 待 M1-H 标定：half 标称盒 y 起点（本图 228）、main_h 层 y=212、可见视场上下边界</text>
+<text x="56" y="890" font-size="19" font-weight="700" fill="#E6EEF7">② S-A 可选（并排 · 半屏也要双图标时）· header 15px / 主 68 + 副 48 / 距离 38 / 文案 18 / 车道 34×46</text>
+<text x="56" y="911" font-size="11.6" fill="#8EA6BF">主 68×68 @(4,22) · 副 48×48 @(76,22) · 距离 38px 右对齐 x=204 基线 y=64（左缘≈132，与副右 124 净距 8px）· 车道条世界 y330..376 ≤380</text>
+<g transform="translate(56,956)">
+<rect x="0" y="0" width="800" height="480" rx="14" fill="url(#glass)" stroke="none"/>
+<rect x="0.75" y="0.75" width="798.5" height="478.5" rx="14" fill="none" stroke="#223140" stroke-width="1.5"/>
+<g class="board-annotation">
+<rect x="0" y="0" width="132" height="480" fill="#FF7A7A" fill-opacity="0.05"/>
+<rect x="676" y="0" width="124" height="480" fill="#FF7A7A" fill-opacity="0.05"/>
+<rect x="0" y="0" width="800" height="100" fill="#FF7A7A" fill-opacity="0.05"/>
+<rect x="0" y="384" width="800" height="96" fill="#FF7A7A" fill-opacity="0.05"/>
+<line x1="132" y1="0" x2="132" y2="480" stroke="#FF8E8E" stroke-opacity="0.55" stroke-dasharray="6 5" stroke-width="1"/>
+<line x1="676" y1="0" x2="676" y2="480" stroke="#FF8E8E" stroke-opacity="0.55" stroke-dasharray="6 5" stroke-width="1"/>
+<line x1="0" y1="100" x2="800" y2="100" stroke="#FF8E8E" stroke-opacity="0.55" stroke-dasharray="6 5" stroke-width="1"/>
+<line x1="0" y1="384" x2="800" y2="384" stroke="#FF8E8E" stroke-opacity="0.7" stroke-dasharray="7 5" stroke-width="1.2"/>
+<text x="10" y="60" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">左条 x&lt;132 禁止</text>
+<text x="420" y="22" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">顶带 y&lt;100 永久避让</text>
+<text x="688" y="240" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">右条</text>
+<text x="688" y="254" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">x&gt;676</text>
+<text x="16" y="410" font-size="11" fill="#FF8E8E" fill-opacity="0.9">底带 y ≥ 384 · 永久禁止绘制</text>
+<rect x="132" y="100" width="544" height="280" fill="none" stroke="#7FD4FF" stroke-width="1.3" stroke-dasharray="7 5" stroke-opacity="0.8"/>
+<path d="M132 114 L132 100 L146 100 M662 100 L676 100 L676 114 M132 366 L132 380 L146 380 M662 380 L676 380 L676 366" fill="none" stroke="#7FD4FF" stroke-width="2"/>
+<text x="136" y="114" font-size="10" fill="#7FD4FF">安全盒 x∈[132,676] y∈[100,380] · 544×280</text>
+<rect x="132" y="228" width="544" height="156" fill="none" stroke="#7FD4FF" stroke-width="1.2" stroke-dasharray="6 4" stroke-opacity="0.6"/>
+<text x="136" y="244" font-size="10" fill="#7FD4FF">半屏标称盒 y∈[228,384] · 544×156</text>
+<line x1="132" y1="208" x2="676" y2="208" stroke="#FFD479" stroke-width="1" stroke-dasharray="4 3"/>
+<text x="672" y="204" font-size="10" fill="#FFD479" text-anchor="end">溢出包络上限 y=208（向上 ≤20px）</text>
+<rect x="440" y="212" width="208" height="170" fill="none" stroke="#6EE7A8" stroke-width="1.2" stroke-dasharray="4 3" stroke-opacity="0.75"/>
+<text x="443" y="208" font-size="9.8" fill="#6EE7A8">main_h</text>
+</g>
+<g class="board-annotation" fill="#7FD4FF" fill-opacity="0.78" font-size="9.5">
+<line x1="0" y1="480" x2="0" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="0" y="498" text-anchor="middle">0</text>
+<line x1="100" y1="480" x2="100" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="100" y="498" text-anchor="middle">100</text>
+<line x1="200" y1="480" x2="200" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="200" y="498" text-anchor="middle">200</text>
+<line x1="300" y1="480" x2="300" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="300" y="498" text-anchor="middle">300</text>
+<line x1="400" y1="480" x2="400" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="400" y="498" text-anchor="middle">400</text>
+<line x1="500" y1="480" x2="500" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="500" y="498" text-anchor="middle">500</text>
+<line x1="600" y1="480" x2="600" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="600" y="498" text-anchor="middle">600</text>
+<line x1="700" y1="480" x2="700" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="700" y="498" text-anchor="middle">700</text>
+<line x1="800" y1="480" x2="800" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="800" y="498" text-anchor="middle">800</text>
+<line x1="-7" y1="100" x2="0" y2="100" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="103" text-anchor="end">100</text>
+<line x1="-7" y1="200" x2="0" y2="200" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="203" text-anchor="end">200</text>
+<line x1="-7" y1="300" x2="0" y2="300" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="303" text-anchor="end">300</text>
+<line x1="-7" y1="400" x2="0" y2="400" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="403" text-anchor="end">400</text>
+</g>
+<text x="0" y="-14" font-size="13.5" font-weight="700" fill="#F2F6FB">S-A 可选 · 半屏并排（主 68 + 副 48 去橙单色）</text>
+<text x="0" y="512" font-size="10.8" fill="#8EA6BF">main_h (440,212,208,170) 单层 · 主 68@局部(4,22) 世界 (444,234) · 副 48@局部(76,22) 世界 (516,234) · 车道 5 格 34×46 世界 y330..376（≤380）</text>
+</g>
+<g transform="translate(56,956)"><g class="display-content">
+<text x="444" y="228" font-size="15" paint-order="stroke" stroke="#02060C" stroke-opacity=".94" stroke-width="1.8" stroke-linejoin="round"><tspan font-size="15" fill="#8EA6BF">随后 </tspan><tspan font-size="15" font-weight="700" fill="#F2F6FB">左转</tspan><tspan font-size="15" fill="#8EA6BF"> 2.0 km</tspan></text>
+<g transform="translate(444.00,234.00) scale(0.60714)"><polygon points="22,102 50.2,34 61.8,34 90,102" fill="none" stroke="#02060C" stroke-opacity=".55" stroke-width="2" stroke-linejoin="round"/><polygon points="22,102 50.2,34 61.8,34 90,102" fill="url(#roadGrad)"/><path d="M51.24 34 L28.12 102 M60.76 34 L83.88 102" fill="none" stroke="#8EA6BF" stroke-opacity=".55" stroke-width="1.5" stroke-linecap="round"/><polygon points="46.94,105 55.96,41 61.04,41 70.06,105" fill="#C9D6E6" fill-opacity=".9"/><polygon points="44.44,102 53.46,38 58.54,38 67.56,102" fill="#02060C" fill-opacity=".94" stroke="#02060C" stroke-opacity=".94" stroke-width="3" stroke-linejoin="round"/><polygon points="44.44,102 53.46,38 58.54,38 67.56,102" fill="url(#whiteGrad)"/><polyline points="46.84,102 55.86,38" fill="none" stroke="#FFFFFF" stroke-opacity=".55" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><polygon points="64.5,91 61.02,81.28 64.5,81.28 58.5,73 52.5,81.28 55.98,81.28 52.5,91" fill="#C9D6E6"/><polygon points="62,88 58.52,78.28 62,78.28 56,70 50,78.28 53.48,78.28 50,88" fill="#02060C" fill-opacity=".94" stroke="#02060C" stroke-opacity=".94" stroke-width="4" stroke-linejoin="round"/><polygon points="62,88 58.52,78.28 62,78.28 56,70 50,78.28 53.48,78.28 50,88" fill="#F2F6FB" stroke="#F2F6FB" stroke-width=".6" stroke-linejoin="round"/><polyline points="62,88 58.52,78.28 62,78.28" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-opacity=".92"/><polygon points="56,22.6 59.8,27 56,31.4 52.2,27" fill="#FF9A4A" stroke="#FFC078" stroke-opacity=".9" stroke-width="1.2" stroke-linejoin="round"/><polyline points="52.6,20.6 56,17.6 59.4,20.6" fill="none" stroke="#FF9A4A" stroke-opacity=".82" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(516.00,234.00) scale(0.42857)"><polygon points="22,102 50.2,34 61.8,34 90,102" fill="none" stroke="#02060C" stroke-opacity=".55" stroke-width="2" stroke-linejoin="round"/><polygon points="22,102 50.2,34 61.8,34 90,102" fill="url(#roadGrad)"/><path d="M51.24 34 L28.12 102 M60.76 34 L83.88 102" fill="none" stroke="#8EA6BF" stroke-opacity=".55" stroke-width="1.5" stroke-linecap="round"/><polygon points="56.53,37 52.02,69 64.98,69 60.47,37" fill="#C9D6E6" fill-opacity=".9"/><polygon points="54.03,34 49.52,66 62.48,66 57.97,34" fill="#02060C" fill-opacity=".94" stroke="#02060C" stroke-opacity=".94" stroke-width="3" stroke-linejoin="round"/><polygon points="54.03,34 49.52,66 62.48,66 57.97,34" fill="url(#whiteGrad)"/><polygon points="44.22,105 47.35,87 41.9,75 34.85,69 50.87,69 60.01,75 69.65,87 72.78,105" fill="#C9D6E6"/><polygon points="41.72,102 44.85,84 39.4,72 32.35,66 48.37,66 57.51,72 67.15,84 70.28,102" fill="#02060C" fill-opacity=".94" stroke="#02060C" stroke-opacity=".94" stroke-width="3" stroke-linejoin="round"/><polygon points="41.72,102 44.85,84 39.4,72 32.35,66 48.37,66 57.51,72 67.15,84 70.28,102" fill="#F2F6FB"/><polyline points="44.02,102 47.15,84 41.7,72 34.65,66" fill="none" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><polygon points="41.22,60.03 27.3,64.15 27.72,58.95 15.5,67 26.28,76.89 26.7,71.69 39.78,77.97" fill="#C9D6E6"/><polygon points="38.72,57.03 24.8,61.15 25.22,55.95 13,64 23.78,73.89 24.2,68.69 37.28,74.97" fill="#02060C" fill-opacity=".94" stroke="#02060C" stroke-opacity=".94" stroke-width="4" stroke-linejoin="round"/><polygon points="38.72,57.03 24.8,61.15 25.22,55.95 13,64 23.78,73.89 24.2,68.69 37.28,74.97" fill="#F2F6FB" stroke="#F2F6FB" stroke-width=".6" stroke-linejoin="round"/><polyline points="38.72,57.03 24.8,61.15 25.22,55.95" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-opacity=".92"/></g>
+<text x="644" y="276" font-size="38" font-weight="700" fill="#F2F6FB" text-anchor="end" paint-order="stroke" stroke="#02060C" stroke-opacity=".94" stroke-width="2.0" stroke-linejoin="round">120</text>
+<text x="648" y="276" font-size="16" fill="#8EA6BF">m</text>
+<text x="572" y="300" font-size="18" font-weight="700" fill="#F2F6FB" paint-order="stroke" stroke="#02060C" stroke-opacity=".94" stroke-width="2.0" stroke-linejoin="round">直行</text>
+<rect x="572" y="308" width="74" height="4" rx="2.0" fill="#8EA6BF" fill-opacity="0.5"/><rect x="572" y="308" width="22.2" height="4" rx="2.0" fill="#FF9A4A"/>
+<polyline points="479.06,371.26 479.06,352.13 469.88,352.13" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="5.22" stroke-linecap="round" stroke-linejoin="round"/><polygon points="469.88,345.17 469.88,359.09 463.92,352.13" fill="#8EA6BF" fill-opacity="0.65"/>
+<polyline points="510.00,371.26 510.00,350.83" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="5.22" stroke-linecap="round" stroke-linejoin="round"/><polygon points="510.00,337.35 515.51,350.39 504.49,350.39" fill="#8EA6BF" fill-opacity="0.65"/>
+<line x1="493.00" y1="333.00" x2="493.00" y2="373.00" stroke="#8EA6BF" stroke-width="1.5" stroke-opacity="0.4"/>
+<rect x="529.00" y="331.00" width="30.00" height="44.00" rx="8.0" fill="#FF9A4A" fill-opacity="0.12" stroke="#FF9A4A" stroke-width="3"/>
+<polyline points="544.00,371.26 544.00,350.83" fill="none" stroke="#F2F6FB" stroke-opacity="1.0" stroke-width="5.22" stroke-linecap="round" stroke-linejoin="round"/><polygon points="544.00,337.35 549.51,350.39 538.49,350.39" fill="#FF9A4A" fill-opacity="1.0"/>
+<line x1="527.00" y1="333.00" x2="527.00" y2="373.00" stroke="#8EA6BF" stroke-width="1.5" stroke-opacity="0.4"/>
+<polyline points="578.00,371.26 578.00,350.83" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="5.22" stroke-linecap="round" stroke-linejoin="round"/><polygon points="578.00,337.35 583.51,350.39 572.49,350.39" fill="#8EA6BF" fill-opacity="0.65"/>
+<line x1="561.00" y1="333.00" x2="561.00" y2="373.00" stroke="#8EA6BF" stroke-width="1.5" stroke-opacity="0.4"/>
+<rect x="597.00" y="331.00" width="30.00" height="44.00" rx="8.0" fill="none" stroke="#8EA6BF" stroke-width="2" stroke-opacity="0.35" stroke-dasharray="4 4"/>
+<g transform="translate(1224.00,0) scale(-1,1)"><polyline points="3.06,371.26 3.06,352.13 -6.12,352.13" fill="none" stroke="#8EA6BF" stroke-opacity="0.35" stroke-width="5.22" stroke-linecap="round" stroke-linejoin="round"/><polygon points="-6.12,345.17 -6.12,359.09 -12.08,352.13" fill="#8EA6BF" fill-opacity="0.35"/></g>
+<line x1="602.48" y1="337.36" x2="621.52" y2="368.64" stroke="#6F869D" stroke-width="2" stroke-opacity="0.45" stroke-linecap="round"/>
+<line x1="595.00" y1="333.00" x2="595.00" y2="373.00" stroke="#8EA6BF" stroke-width="1.5" stroke-opacity="0.4"/>
+</g><g class="board-annotation">
+<rect x="444" y="234" width="68" height="68" fill="none" stroke="#6EE7A8" stroke-width="1.2" stroke-dasharray="3 2"/>
+<rect x="516" y="234" width="48" height="48" fill="none" stroke="#6EE7A8" stroke-width="1.2" stroke-dasharray="3 2"/>
+<text x="404" y="252" font-size="9.2" fill="#6EE7A8" text-anchor="end">主 68 @ 局 (4,22)（&lt;88 去网格）</text>
+<text x="404" y="268" font-size="9.2" fill="#6EE7A8" text-anchor="end">副 48 @ 局 (76,22) P1 去橙单色</text>
+<text x="404" y="296" font-size="9.2" fill="#FFB067" text-anchor="end">距 38 左缘≈局 132 → 副右 124 = 净 8px</text>
+<text x="404" y="312" font-size="9.2" fill="#FFB067" text-anchor="end">进度条 局 (132,96,74,4) → 车道顶 12px</text>
+<rect x="459" y="330" width="170" height="46" fill="none" stroke="#6EE7A8" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="140" y="358" font-size="9.2" fill="#6EE7A8">车道 5 格 34×46 · 世界 459..629, 330..376 · 距底带 8px</text>
+<text x="440" y="228" font-size="9.2" fill="#FFB067" text-anchor="end">层顶 212 → 标称 228 溢出 16px</text>
+</g></g>
+<rect x="920" y="942" width="824" height="560" rx="12" fill="#0C141D" stroke="#243448" stroke-width="1.2"/>
+<text x="938" y="968" font-size="14.2" font-weight="700" fill="#FF9A4A">S-A 可选契约（半屏并排双图标）</text>
+<line x1="938" y1="978" x2="1726" y2="978" stroke="#1D2B3A" stroke-width="1"/>
+<text x="938" y="1000.0" font-size="11.6" font-weight="700" fill="#7FD4FF"> 层级同 S-B：main_h (440,212,208,170)，局部 = 世界 − (440,212)</text>
+<text x="938" y="1020.8" font-size="11.6" font-weight="400" fill="#D5E3F2">header 15px 基线 y=16（世界 228） · 主 68×68 @ (4,22) 世界 (444,234) · 副 48×48 @ (76,22) 世界 (516,234) 去橙单色</text>
+<text x="938" y="1041.6" font-size="11.6" font-weight="400" fill="#D5E3F2">距离 38px 右对齐 x=204 基线 y=64 — 世界 (644,276)；左缘 ≈ 局部 132（世界 572）；与副右 局部 124（世界 564）净距 8px；单位 16px</text>
+<text x="938" y="1062.4" font-size="11.6" font-weight="400" fill="#D5E3F2">文案 18px @ x=132 基线 y=88 — 世界 (572,300)；进度条 (132,96,74,4) — 世界 (572,308)</text>
+<text x="938" y="1083.2" font-size="11.6" font-weight="400" fill="#D5E3F2">车道条 x19..189 y118..164 — 5 格 34×46，世界 y330..376（≤380），世界 x459..629</text>
+<text x="938" y="1104.0" font-size="11.6" font-weight="400" fill="#D5E3F2">  层顶 212 相对标称 228 向上溢出 16px ≤ 20px（溢出包络 y≥208 内）</text>
+<text x="938" y="1124.8" font-size="11.6" font-weight="400" fill="#FFC9B0"> 副图标 48 恰等于 HUD_ICON_RAIL_MIN_PX=48 边界：网格/护栏按 ≥48 处理 → 留 11% 1px 细护栏（M2 需断言边界语义）</text>
+<text x="938" y="1145.6" font-size="11.6" font-weight="400" fill="#FFC9B0"> 主 68 档、距离 38px 已到可读性下限；再加「随后」距离将压到 14px 以下 → 不推荐再缩</text>
+<text x="938" y="1166.4" font-size="11.6" font-weight="400" fill="#6EE7A8"> 何时启用：仅当用户明确要求「半屏也要看到下一动作图标」；默认 S-B</text>
+<text x="56" y="1560" font-size="19" font-weight="700" fill="#E6EEF7">③ 半屏降级 · L2h（无车道，208×150 @ 440,228）／ L3h（仅转向，180×140 @ 454,236）简示意</text>
+<g transform="translate(56,1630)">
+<rect x="0" y="0" width="800" height="480" rx="14" fill="url(#glass)" stroke="none"/>
+<rect x="0.75" y="0.75" width="798.5" height="478.5" rx="14" fill="none" stroke="#223140" stroke-width="1.5"/>
+<g class="board-annotation">
+<rect x="0" y="0" width="132" height="480" fill="#FF7A7A" fill-opacity="0.05"/>
+<rect x="676" y="0" width="124" height="480" fill="#FF7A7A" fill-opacity="0.05"/>
+<rect x="0" y="0" width="800" height="100" fill="#FF7A7A" fill-opacity="0.05"/>
+<rect x="0" y="384" width="800" height="96" fill="#FF7A7A" fill-opacity="0.05"/>
+<line x1="132" y1="0" x2="132" y2="480" stroke="#FF8E8E" stroke-opacity="0.55" stroke-dasharray="6 5" stroke-width="1"/>
+<line x1="676" y1="0" x2="676" y2="480" stroke="#FF8E8E" stroke-opacity="0.55" stroke-dasharray="6 5" stroke-width="1"/>
+<line x1="0" y1="100" x2="800" y2="100" stroke="#FF8E8E" stroke-opacity="0.55" stroke-dasharray="6 5" stroke-width="1"/>
+<line x1="0" y1="384" x2="800" y2="384" stroke="#FF8E8E" stroke-opacity="0.7" stroke-dasharray="7 5" stroke-width="1.2"/>
+<text x="10" y="60" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">左条 x&lt;132 禁止</text>
+<text x="420" y="22" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">顶带 y&lt;100 永久避让</text>
+<text x="688" y="240" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">右条</text>
+<text x="688" y="254" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">x&gt;676</text>
+<text x="16" y="410" font-size="11" fill="#FF8E8E" fill-opacity="0.9">底带 y ≥ 384 · 永久禁止绘制</text>
+<rect x="132" y="100" width="544" height="280" fill="none" stroke="#7FD4FF" stroke-width="1.3" stroke-dasharray="7 5" stroke-opacity="0.8"/>
+<path d="M132 114 L132 100 L146 100 M662 100 L676 100 L676 114 M132 366 L132 380 L146 380 M662 380 L676 380 L676 366" fill="none" stroke="#7FD4FF" stroke-width="2"/>
+<text x="136" y="114" font-size="10" fill="#7FD4FF">安全盒 x∈[132,676] y∈[100,380] · 544×280</text>
+<rect x="132" y="228" width="544" height="156" fill="none" stroke="#7FD4FF" stroke-width="1.2" stroke-dasharray="6 4" stroke-opacity="0.6"/>
+<text x="136" y="244" font-size="10" fill="#7FD4FF">半屏标称盒 y∈[228,384] · 544×156</text>
+<line x1="132" y1="208" x2="676" y2="208" stroke="#FFD479" stroke-width="1" stroke-dasharray="4 3"/>
+<text x="672" y="204" font-size="10" fill="#FFD479" text-anchor="end">溢出包络上限 y=208（向上 ≤20px）</text>
+<rect x="440" y="228" width="208" height="150" fill="none" stroke="#6EE7A8" stroke-width="1.2" stroke-dasharray="4 3" stroke-opacity="0.75"/>
+<text x="443" y="224" font-size="9.8" fill="#6EE7A8">L2h 208×150 @ (440,228)</text>
+</g>
+<g class="board-annotation" fill="#7FD4FF" fill-opacity="0.78" font-size="9.5">
+<line x1="0" y1="480" x2="0" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="0" y="498" text-anchor="middle">0</text>
+<line x1="100" y1="480" x2="100" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="100" y="498" text-anchor="middle">100</text>
+<line x1="200" y1="480" x2="200" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="200" y="498" text-anchor="middle">200</text>
+<line x1="300" y1="480" x2="300" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="300" y="498" text-anchor="middle">300</text>
+<line x1="400" y1="480" x2="400" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="400" y="498" text-anchor="middle">400</text>
+<line x1="500" y1="480" x2="500" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="500" y="498" text-anchor="middle">500</text>
+<line x1="600" y1="480" x2="600" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="600" y="498" text-anchor="middle">600</text>
+<line x1="700" y1="480" x2="700" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="700" y="498" text-anchor="middle">700</text>
+<line x1="800" y1="480" x2="800" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="800" y="498" text-anchor="middle">800</text>
+<line x1="-7" y1="100" x2="0" y2="100" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="103" text-anchor="end">100</text>
+<line x1="-7" y1="200" x2="0" y2="200" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="203" text-anchor="end">200</text>
+<line x1="-7" y1="300" x2="0" y2="300" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="303" text-anchor="end">300</text>
+<line x1="-7" y1="400" x2="0" y2="400" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="403" text-anchor="end">400</text>
+</g>
+<text x="0" y="-14" font-size="13.5" font-weight="700" fill="#F2F6FB">L2h · 半屏无车道（有提示：header + 图标 92 + 距离 48 + 文案 22 + 进度条）</text>
+<text x="0" y="512" font-size="10.8" fill="#8EA6BF">层/内容块 (440,228,208,150) · 局部 = 世界 − (440,228) · 在标称盒 y∈[228,384] 内，不溢出 · 无车道条</text>
+</g>
+<g transform="translate(56,1630)"><g class="display-content">
+<text x="444" y="244" font-size="16" paint-order="stroke" stroke="#02060C" stroke-opacity=".94" stroke-width="1.8" stroke-linejoin="round"><tspan font-size="16" fill="#8EA6BF">随后 </tspan><tspan font-size="16" font-weight="700" fill="#F2F6FB">左转</tspan><tspan font-size="16" fill="#8EA6BF"> 2.0 km</tspan></text>
+<g transform="translate(448.00,262.00) scale(0.82143)"><polygon points="22,102 50.2,34 61.8,34 90,102" fill="none" stroke="#02060C" stroke-opacity=".55" stroke-width="2" stroke-linejoin="round"/><polygon points="22,102 50.2,34 61.8,34 90,102" fill="url(#roadGrad)"/><path d="M51.24 34 L28.12 102 M60.76 34 L83.88 102" fill="none" stroke="#8EA6BF" stroke-opacity=".55" stroke-width="1.5" stroke-linecap="round"/><line x1="47.71" y1="40" x2="64.29" y2="40" stroke="#8EA6BF" stroke-opacity="0.12" stroke-width="1"/><line x1="44.39" y1="48" x2="67.61" y2="48" stroke="#8EA6BF" stroke-opacity="0.16" stroke-width="1"/><line x1="40.66" y1="57" x2="71.34" y2="57" stroke="#8EA6BF" stroke-opacity="0.2" stroke-width="1"/><line x1="36.1" y1="68" x2="75.9" y2="68" stroke="#8EA6BF" stroke-opacity="0.26" stroke-width="1"/><line x1="31.12" y1="80" x2="80.88" y2="80" stroke="#8EA6BF" stroke-opacity="0.32" stroke-width="1"/><line x1="25.32" y1="94" x2="86.68" y2="94" stroke="#8EA6BF" stroke-opacity="0.38" stroke-width="1"/><polygon points="46.94,105 55.96,41 61.04,41 70.06,105" fill="#C9D6E6" fill-opacity=".9"/><polygon points="44.44,102 53.46,38 58.54,38 67.56,102" fill="#02060C" fill-opacity=".94" stroke="#02060C" stroke-opacity=".94" stroke-width="3" stroke-linejoin="round"/><polygon points="44.44,102 53.46,38 58.54,38 67.56,102" fill="url(#whiteGrad)"/><polyline points="46.84,102 55.86,38" fill="none" stroke="#FFFFFF" stroke-opacity=".55" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><polygon points="64.5,91 61.02,81.28 64.5,81.28 58.5,73 52.5,81.28 55.98,81.28 52.5,91" fill="#C9D6E6"/><polygon points="62,88 58.52,78.28 62,78.28 56,70 50,78.28 53.48,78.28 50,88" fill="#02060C" fill-opacity=".94" stroke="#02060C" stroke-opacity=".94" stroke-width="4" stroke-linejoin="round"/><polygon points="62,88 58.52,78.28 62,78.28 56,70 50,78.28 53.48,78.28 50,88" fill="#F2F6FB" stroke="#F2F6FB" stroke-width=".6" stroke-linejoin="round"/><polyline points="62,88 58.52,78.28 62,78.28" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-opacity=".92"/><polygon points="56,22.6 59.8,27 56,31.4 52.2,27" fill="#FF9A4A" stroke="#FFC078" stroke-opacity=".9" stroke-width="1.2" stroke-linejoin="round"/><polyline points="52.6,20.6 56,17.6 59.4,20.6" fill="none" stroke="#FF9A4A" stroke-opacity=".82" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="644" y="304" font-size="48" font-weight="700" fill="#F2F6FB" text-anchor="end" paint-order="stroke" stroke="#02060C" stroke-opacity=".94" stroke-width="2.2" stroke-linejoin="round">120</text>
+<text x="648" y="304" font-size="20" fill="#8EA6BF">m</text>
+<text x="544" y="332" font-size="22" font-weight="700" fill="#F2F6FB" paint-order="stroke" stroke="#02060C" stroke-opacity=".94" stroke-width="2.2" stroke-linejoin="round">直行</text>
+<rect x="544" y="340" width="100" height="4" rx="2.0" fill="#8EA6BF" fill-opacity="0.5"/><rect x="544" y="340" width="30.0" height="4" rx="2.0" fill="#FF9A4A"/>
+</g><g class="board-annotation">
+<text x="448" y="356" font-size="9.4" fill="#6EE7A8">L2h：主 92 @ (8,34) · 距离 48 基线 y=76 · 文案 22 @ x=104 基线 y=104 · 进度条 (104,112,100,4) · 无车道条</text>
+<text x="448" y="370" font-size="9.4" fill="#6EE7A8">92 档（≥88）细网格 + 护栏；层矩形在标称盒 y∈[228,384] 内，不溢出</text>
+</g></g>
+<g transform="translate(56,2190)">
+<rect x="0" y="0" width="800" height="480" rx="14" fill="url(#glass)" stroke="none"/>
+<rect x="0.75" y="0.75" width="798.5" height="478.5" rx="14" fill="none" stroke="#223140" stroke-width="1.5"/>
+<g class="board-annotation">
+<rect x="0" y="0" width="132" height="480" fill="#FF7A7A" fill-opacity="0.05"/>
+<rect x="676" y="0" width="124" height="480" fill="#FF7A7A" fill-opacity="0.05"/>
+<rect x="0" y="0" width="800" height="100" fill="#FF7A7A" fill-opacity="0.05"/>
+<rect x="0" y="384" width="800" height="96" fill="#FF7A7A" fill-opacity="0.05"/>
+<line x1="132" y1="0" x2="132" y2="480" stroke="#FF8E8E" stroke-opacity="0.55" stroke-dasharray="6 5" stroke-width="1"/>
+<line x1="676" y1="0" x2="676" y2="480" stroke="#FF8E8E" stroke-opacity="0.55" stroke-dasharray="6 5" stroke-width="1"/>
+<line x1="0" y1="100" x2="800" y2="100" stroke="#FF8E8E" stroke-opacity="0.55" stroke-dasharray="6 5" stroke-width="1"/>
+<line x1="0" y1="384" x2="800" y2="384" stroke="#FF8E8E" stroke-opacity="0.7" stroke-dasharray="7 5" stroke-width="1.2"/>
+<text x="10" y="60" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">左条 x&lt;132 禁止</text>
+<text x="420" y="22" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">顶带 y&lt;100 永久避让</text>
+<text x="688" y="240" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">右条</text>
+<text x="688" y="254" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">x&gt;676</text>
+<text x="16" y="410" font-size="11" fill="#FF8E8E" fill-opacity="0.9">底带 y ≥ 384 · 永久禁止绘制</text>
+<rect x="132" y="100" width="544" height="280" fill="none" stroke="#7FD4FF" stroke-width="1.3" stroke-dasharray="7 5" stroke-opacity="0.8"/>
+<path d="M132 114 L132 100 L146 100 M662 100 L676 100 L676 114 M132 366 L132 380 L146 380 M662 380 L676 380 L676 366" fill="none" stroke="#7FD4FF" stroke-width="2"/>
+<text x="136" y="114" font-size="10" fill="#7FD4FF">安全盒 x∈[132,676] y∈[100,380] · 544×280</text>
+<rect x="132" y="228" width="544" height="156" fill="none" stroke="#7FD4FF" stroke-width="1.2" stroke-dasharray="6 4" stroke-opacity="0.6"/>
+<text x="136" y="244" font-size="10" fill="#7FD4FF">半屏标称盒 y∈[228,384] · 544×156</text>
+<line x1="132" y1="208" x2="676" y2="208" stroke="#FFD479" stroke-width="1" stroke-dasharray="4 3"/>
+<text x="672" y="204" font-size="10" fill="#FFD479" text-anchor="end">溢出包络上限 y=208（向上 ≤20px）</text>
+<rect x="454" y="236" width="180" height="140" fill="none" stroke="#FFD479" stroke-width="1.2" stroke-dasharray="4 3" stroke-opacity="0.75"/>
+<text x="457" y="232" font-size="9.8" fill="#FFD479">L3h 180×140 @ (454,236)</text>
+</g>
+<g class="board-annotation" fill="#7FD4FF" fill-opacity="0.78" font-size="9.5">
+<line x1="0" y1="480" x2="0" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="0" y="498" text-anchor="middle">0</text>
+<line x1="100" y1="480" x2="100" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="100" y="498" text-anchor="middle">100</text>
+<line x1="200" y1="480" x2="200" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="200" y="498" text-anchor="middle">200</text>
+<line x1="300" y1="480" x2="300" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="300" y="498" text-anchor="middle">300</text>
+<line x1="400" y1="480" x2="400" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="400" y="498" text-anchor="middle">400</text>
+<line x1="500" y1="480" x2="500" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="500" y="498" text-anchor="middle">500</text>
+<line x1="600" y1="480" x2="600" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="600" y="498" text-anchor="middle">600</text>
+<line x1="700" y1="480" x2="700" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="700" y="498" text-anchor="middle">700</text>
+<line x1="800" y1="480" x2="800" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="800" y="498" text-anchor="middle">800</text>
+<line x1="-7" y1="100" x2="0" y2="100" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="103" text-anchor="end">100</text>
+<line x1="-7" y1="200" x2="0" y2="200" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="203" text-anchor="end">200</text>
+<line x1="-7" y1="300" x2="0" y2="300" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="303" text-anchor="end">300</text>
+<line x1="-7" y1="400" x2="0" y2="400" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="403" text-anchor="end">400</text>
+</g>
+<text x="0" y="-14" font-size="13.5" font-weight="700" fill="#F2F6FB">L3h · 半屏仅转向（180×140 @ 454,236；无 header / 无副图标 / 无车道）</text>
+<text x="0" y="512" font-size="10.8" fill="#8EA6BF">main_h 层内仅图标 96×96 @ (8,40) 世界 (462,276) + 距离 48px 右对齐 x=196 基线 y=76 世界 (650,312)；不画文案/进度条/横幅</text>
+</g>
+<g transform="translate(56,2190)"><g class="display-content">
+<g transform="translate(462.00,276.00) scale(0.85714)"><polygon points="22,102 50.2,34 61.8,34 90,102" fill="none" stroke="#02060C" stroke-opacity=".55" stroke-width="2" stroke-linejoin="round"/><polygon points="22,102 50.2,34 61.8,34 90,102" fill="url(#roadGrad)"/><path d="M51.24 34 L28.12 102 M60.76 34 L83.88 102" fill="none" stroke="#8EA6BF" stroke-opacity=".55" stroke-width="1.5" stroke-linecap="round"/><line x1="47.71" y1="40" x2="64.29" y2="40" stroke="#8EA6BF" stroke-opacity="0.12" stroke-width="1"/><line x1="44.39" y1="48" x2="67.61" y2="48" stroke="#8EA6BF" stroke-opacity="0.16" stroke-width="1"/><line x1="40.66" y1="57" x2="71.34" y2="57" stroke="#8EA6BF" stroke-opacity="0.2" stroke-width="1"/><line x1="36.1" y1="68" x2="75.9" y2="68" stroke="#8EA6BF" stroke-opacity="0.26" stroke-width="1"/><line x1="31.12" y1="80" x2="80.88" y2="80" stroke="#8EA6BF" stroke-opacity="0.32" stroke-width="1"/><line x1="25.32" y1="94" x2="86.68" y2="94" stroke="#8EA6BF" stroke-opacity="0.38" stroke-width="1"/><polygon points="46.94,105 55.96,41 61.04,41 70.06,105" fill="#C9D6E6" fill-opacity=".9"/><polygon points="44.44,102 53.46,38 58.54,38 67.56,102" fill="#02060C" fill-opacity=".94" stroke="#02060C" stroke-opacity=".94" stroke-width="3" stroke-linejoin="round"/><polygon points="44.44,102 53.46,38 58.54,38 67.56,102" fill="url(#whiteGrad)"/><polyline points="46.84,102 55.86,38" fill="none" stroke="#FFFFFF" stroke-opacity=".55" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><polygon points="64.5,91 61.02,81.28 64.5,81.28 58.5,73 52.5,81.28 55.98,81.28 52.5,91" fill="#C9D6E6"/><polygon points="62,88 58.52,78.28 62,78.28 56,70 50,78.28 53.48,78.28 50,88" fill="#02060C" fill-opacity=".94" stroke="#02060C" stroke-opacity=".94" stroke-width="4" stroke-linejoin="round"/><polygon points="62,88 58.52,78.28 62,78.28 56,70 50,78.28 53.48,78.28 50,88" fill="#F2F6FB" stroke="#F2F6FB" stroke-width=".6" stroke-linejoin="round"/><polyline points="62,88 58.52,78.28 62,78.28" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-opacity=".92"/><polygon points="56,22.6 59.8,27 56,31.4 52.2,27" fill="#FF9A4A" stroke="#FFC078" stroke-opacity=".9" stroke-width="1.2" stroke-linejoin="round"/><polyline points="52.6,20.6 56,17.6 59.4,20.6" fill="none" stroke="#FF9A4A" stroke-opacity=".82" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="650" y="312" font-size="48" font-weight="700" fill="#F2F6FB" text-anchor="end" paint-order="stroke" stroke="#02060C" stroke-opacity=".94" stroke-width="2.2" stroke-linejoin="round">88</text>
+<text x="654" y="312" font-size="20" fill="#8EA6BF">m</text>
+</g><g class="board-annotation">
+<text x="462" y="368" font-size="9.4" fill="#FFD479">L3h：96 档（≥88）细网格+护栏 · 90° 旋转文字 详见 plan v2.2 §3.2</text>
+</g></g>
+<rect x="920" y="1630" width="824" height="420" rx="12" fill="#0C141D" stroke="#243448" stroke-width="1.2"/>
+<text x="938" y="1656" font-size="14.2" font-weight="700" fill="#FF9A4A">半屏降级契约（L2h / L3h）</text>
+<line x1="938" y1="1666" x2="1726" y2="1666" stroke="#1D2B3A" stroke-width="1"/>
+<text x="938" y="1688.0" font-size="11.6" font-weight="700" fill="#7FD4FF"> L2h（有提示、无有效车道）</text>
+<text x="938" y="1708.8" font-size="11.6" font-weight="400" fill="#D5E3F2">  层/内容块 (440,228,208,150)（标称盒内，不溢出）· 主 92 @ (8,34) · 距离 48 右对齐 x=204 基线 y=76（单位 20）</text>
+<text x="938" y="1729.6" font-size="11.6" font-weight="400" fill="#D5E3F2">  文案 22 @ x=104 基线 y=104 · 进度条 (104,112,100,4) · header 16px @ (4,4)（then &gt; goalHint &gt; 路名）· 无车道条</text>
+<text x="938" y="1750.4" font-size="11.6" font-weight="700" fill="#7FD4FF"> L3h（无路名、无 then、无 goalHint、无车道）</text>
+<text x="938" y="1771.2" font-size="11.6" font-weight="400" fill="#D5E3F2">  层/内容块 (454,236,180,140) · 主 96 @ (8,40) · 距离 48 右对齐 x=196 基线 y=76（单位 20）· 无 header、无文案、无进度条</text>
+<text x="938" y="1792.0" font-size="11.6" font-weight="700" fill="#7FD4FF"> 半屏尺寸档：L1h/L2h/L3h = 84 / 92 / 96；84 档 &lt;88 无网格有细护栏；92/96 ≥88 满网格+护栏</text>
+<text x="938" y="1812.8" font-size="11.6" font-weight="400" fill="#FFC9B0"> 半屏所有内容只落在右列 x∈[408,676], y∈[208,384]（268×176）之内，永不进入左下原厂区 x≤404∧y≥202</text>
+<text x="938" y="1833.6" font-size="11.6" font-weight="400" fill="#6EE7A8"> 非导航半屏 L-laneh 默认 HIDDEN（rejectReason=half_nonnav_uncalibrated）→ 见 hud-design-v4-lanes-nonnav.svg</text>
+<line x1="56" y1="2760" x2="1744" y2="2760" stroke="#1E2B38" stroke-width="1"/>
+<text x="56" y="2784" font-size="12.6" fill="#FFD7B0" font-weight="700">若标定值与此图不符，只改下列常量（单点）：</text>
+<text x="56" y="2803" font-size="11.4" fill="#C9D3DE">LAYOUT_HALF_SB：header{y:4,baseY:16,size:16} · iconMain{size:84,x:4,y:20} · dist{x:204,baseY:62,size:44,unit:18} · action{x:96,baseY:88,size:20}</text>
+<text x="56" y="2822" font-size="11.4" fill="#C9D3DE">LAYOUT_HALF_SB：progress{x:96,y:96,w:100,h:4} · lanes{x:19,y:112,w:170,h:50,cell:34×50,n:5}</text>
+<text x="56" y="2841" font-size="11.4" fill="#C9D3DE">LAYOUT_HALF_SA：header{size:15} · iconMain{size:68,x:4,y:22} · iconSub{size:48,x:76,y:22} · dist{x:204,baseY:64,size:38,unit:16} · action{x:132,baseY:88,size:18}</text>
+<text x="56" y="2860" font-size="11.4" fill="#C9D3DE">LAYOUT_HALF_SA：progress{x:132,y:96,w:74,h:4} · lanes{x:19,y:118,w:170,h:46,cell:34×46,n:5}</text>
+<text x="56" y="2879" font-size="11.4" fill="#C9D3DE">LAYOUT_HALF_L2H：content(440,228,208,150) · icon 92@(8,34) · dist x=204 baseY 76 size 48 · action x=104 baseY 104 size 22 · progress(104,112,100,4)</text>
+<text x="56" y="2898" font-size="11.4" fill="#C9D3DE">LAYOUT_HALF_L3H：content(454,236,180,140) · icon 96@(8,40) · dist x=196 baseY 76 size 48</text>
+<text x="56" y="2917" font-size="11.4" fill="#C9D3DE">hudViewport.half = {x:132,y:228,w:544,h:156,safeBottom:384,overflow:{x:132,y:208,w:544,h:176}} · 层 main_h=(440,212,208,170)</text>
+<text x="56" y="2936" font-size="11.4" fill="#C9D3DE">待 M1-H 标定：hudViewport.half 的 y 起点、溢出限额、真实可见区；若实拍不符只改 hudViewport 与 LAYOUT_HALF_*，不改公式</text>
+<text x="56" y="2958" font-size="11.4" fill="#6F869D">透明规则：HUD 未绘像素 alpha=0（透明让原厂内容透出） · 深色玻璃底/斜线/虚线/青色图层框/原厂元素示意均属 board-annotation，实车一律不绘制。</text>
+<text x="56" y="2976" font-size="11.4" fill="#6F869D">关联：hud-design-v4-layout-full.svg（全高 F-C/F-A/F-B/L2/L3）· hud-design-v4-dual-icon.svg（双图标状态表）。本图不修改任何现有 v2.2 / v3 设计稿。</text>
+</svg>

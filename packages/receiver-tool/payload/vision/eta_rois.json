@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "rois": [
+    {
+      "name": "F-full",
+      "x": 6.8,
+      "y": 78.5,
+      "w": 35.9,
+      "h": 18.8,
+      "states": ["S1"],
+      "priority": 1
+    },
+    {
+      "name": "F-split",
+      "x": 8.3,
+      "y": 84.7,
+      "w": 65.1,
+      "h": 9.0,
+      "states": ["S3"],
+      "priority": 1
+    }
+  ]
+}

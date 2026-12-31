@@ -15,7 +15,14 @@
   "display": {
     "media": true,
     "panel": true,
-    "xviewY": 22
+    "xviewY": 22,
+    "hud": false,
+    "hudProfile": "auto",
+    "hudShowLanes": true,
+    "hudGoalHint": true,
+    "etaOnCluster": false,
+    "etaShowEstimate": false,
+    "etaClusterY": 668
   },
   "debug": {
     "capture": false,

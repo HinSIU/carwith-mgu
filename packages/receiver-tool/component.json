@@ -1,7 +1,7 @@
 {
   "id": "carwith-receiver",
   "kind": "tool",
-  "version": "0.10.7",
+  "version": "0.11.0",
   "title": "CarWith Receiver",
   "description": "CarWith wireless receiver with cluster display, vehicle data, app UI control bridge and phone debug API",
   "mguHmi": [
@@ -38,6 +38,15 @@
     },
     {
       "name": "carwith-cluster.service"
+    },
+    {
+      "name": "carwith-hud.service"
+    },
+    {
+      "name": "carwith-vision.service"
+    },
+    {
+      "name": "carwith-cluster-eta.service"
     }
   ],
   "enable": [
@@ -62,6 +71,18 @@
       "target": "multi-user.target"
     },
     {
+      "unit": "carwith-hud.service",
+      "target": "multi-user.target"
+    },
+    {
+      "unit": "carwith-vision.service",
+      "target": "multi-user.target"
+    },
+    {
+      "unit": "carwith-cluster-eta.service",
+      "target": "multi-user.target"
+    },
+    {
       "unit": "carwith-vehicle.service",
       "target": "multi-user.target"
     },
@@ -77,7 +98,10 @@
     "carwith-mediasource",
     "carwith-cluster",
     "carwith-vehicle",
-    "carwith-ui"
+    "carwith-ui",
+    "carwith-hud",
+    "carwith-vision",
+    "carwith-cluster-eta"
   ],
   "restart": [],
   "activate": [

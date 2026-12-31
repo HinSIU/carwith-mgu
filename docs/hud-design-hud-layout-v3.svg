@@ -1,0 +1,454 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="2160" height="3356" viewBox="0 0 2160 3356" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif">
+  <title>HUD 布局 v3 候选 · ETA 展示 + 非导航半屏原厂车速中移避让</title>
+  <desc>carwith-mgu HUD v3 布局候选（不覆盖 v2.2）：① 半屏非导航原厂限速+车速移至中下部后的 L-laneh 避让两方案；② 全高横幅右侧 ETA 与半屏 header / 18px 小行两方案；③ ETA 格式推荐、数据前提与降级规则。所有橙色斜线框/虚线框/L 角标示意均在 board-annotation 层，实车 alpha=0 不绘制。</desc>
+  <defs />
+  <pattern id="hatchOrange" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+    <line x1="0" y1="0" x2="0" y2="9" stroke="#FFB067" stroke-width="1.4" stroke-opacity="0.3" />
+  </pattern>
+  <rect x="0" y="0" width="2160" height="3356" fill="#0A0F14" />
+  <text x="56" y="66" font-size="30" fill="#F2F6FB" font-weight="700">HUD 布局 v3 候选 · ETA 展示 ＋ 非导航半屏车速中移避让</text>
+  <text x="56" y="98" font-size="13.5" fill="#8EA6BF">800×480 target 标称画布 · 沿用 v2.2 安全盒 x∈[132,676] y∈[100,380]、底带 y≥384 禁止 · 图标暂用简洁示意箭头（风格选型见 hud-design-icons-v3.svg）</text>
+  <text x="2104" y="66" font-size="13" fill="#6F869D" text-anchor="end">v3 布局候选 · 仅新增不覆盖 v2.2</text>
+  <text x="2104" y="92" font-size="12" fill="#6F869D" text-anchor="end">2026-12-31 · 概念布局，待 M1 标定替换</text>
+  <line x1="56" y1="116" x2="2104" y2="116" stroke="#1E2B38" stroke-width="1" />
+  <rect x="56" y="130" width="2048" height="58" rx="12" fill="#121A24" stroke="#2C3E52" stroke-width="1.2" />
+  <rect x="76" y="147" width="28" height="22" fill="url(#hatchOrange)" stroke="#FF9A4A" stroke-width="1.4" stroke-dasharray="4 3" />
+  <text x="114" y="164" font-size="12.5" fill="#FFD7B0" font-weight="700">橙色斜线框 / 虚线框 / L 角标 / 原厂数字 = board-annotation 说明层（仅设计板展示，实车一律不画，HUD 未绘像素 alpha=0）</text>
+  <rect x="1110" y="147" width="28" height="22" fill="none" stroke="#7FD4FF" stroke-width="1.2" stroke-dasharray="6 4" />
+  <text x="1148" y="164" font-size="12.5" fill="#CBE8FF">青色虚线 = 图层 / 安全区边界参考（board-annotation）    ·    亮色实心文字/箭头 = 唯一真正输出的 HUD 像素</text>
+  <text x="56" y="226" font-size="17" fill="#E6EEF7" font-weight="700">① 非导航半屏 L-laneh 避让 · 原厂「限速牌 + 0 km/h」移到中下部后的两个避让位置</text>
+  <rect x="56" y="244" width="2048" height="108" rx="12" fill="#0D151E" stroke="#1E2D3D" stroke-width="1.2" />
+  <text x="76" y="272" font-size="13" fill="#F2F6FB" font-weight="700">实拍照片坐标（1706×1280）：</text>
+  <text x="290" y="272" font-size="12" fill="#C9D8E6">限速圆牌 x 658..750 / y 820..916  ·  车速「0」x 880..1010 / y 828..905  ·  km/h 至 x≈1130  ·  上方 ACC 淡值 y≈770  ·  四组 L 角标 x≈376 / 1392、y≈396 / 918</text>
+  <text x="76" y="300" font-size="11.5" fill="#8EA6BF">保守重心映射（仅概念布局用）：以「限速+车速整体簇」照片中心 ≈(894, 843) 映射到画布预估框中心 (405, 285)，横向缩放 s_x≈0.487（簇宽 472px → 画布 230px）、纵向 s_y≈0.62（含 ACC 淡值高 146px → ≈90px）。</text>
+  <text x="76" y="322" font-size="11.5" fill="#FFD7B0">推论：下排 L 角标（照片 y≈918）映射在画布 y≈326..348、x≈153 与 x≈647；上排 L 角标（y≈396）映射在画布 y≈8~14 附近。右下 L 角标 x≈647 会限制下方车道条右伸！全部须 M1-H 标尺反标后替换。</text>
+  <text x="56" y="380" font-size="15" fill="#F2F6FB" font-weight="700">方案 1（推荐）· 车道条放车速区下方紧贴下沿（L-laneh-Down）</text>
+  <text x="56" y="402" font-size="11.2" fill="#8EA6BF">单格 32×42（5 格宽 160），世界 x=448..608（中心 528）、y=338..380 · 完全在现有 main_h (440,212,208,170) 层内：局部 x 8..168、y 126..168</text>
+  <g transform="translate(56,414)">
+    <rect x="0" y="0" width="800" height="480" rx="14" fill="#070E16" stroke="#253649" stroke-width="1.5" />
+    <line x1="400" y1="0" x2="400" y2="480" stroke="#7FD4FF" stroke-width="0.8" stroke-opacity="0.08" />
+    <g class="board-annotation">
+      <rect x="0" y="384" width="800" height="96" fill="#FF7A7A" fill-opacity="0.045" />
+      <line x1="0" y1="384" x2="800" y2="384" stroke="#FF8E8E" stroke-opacity="0.65" stroke-dasharray="7 5" stroke-width="1.2" />
+      <text x="24" y="412" font-size="11" fill="#FF8E8E" fill-opacity="0.85">底带 y ≥ 384 · 永久禁止绘制</text>
+    </g>
+    <g class="board-annotation">
+      <rect x="132" y="202" width="272" height="178" fill="none" stroke="#7FD4FF" stroke-width="1" stroke-dasharray="5 4" stroke-opacity="0.22" />
+      <text x="140" y="216" font-size="9.5" fill="#7FD4FF" opacity="0.65">v2.2 左下保留区参考（在预估区左侧重叠部分为保守余量）</text>
+      <rect x="440" y="212" width="208" height="170" fill="none" stroke="#7FD4FF" stroke-width="1.2" stroke-dasharray="6 4" stroke-opacity="0.65" />
+      <text x="544" y="208" font-size="10" fill="#7FD4FF" text-anchor="middle">main_h (440,212,208,170)</text>
+    </g>
+    <g class="board-annotation">
+      <rect x="290" y="235" width="230" height="100" rx="8" fill="url(#hatchOrange)" stroke="#FF9A4A" stroke-width="2" stroke-dasharray="7 4" />
+      <text x="405.0" y="251" font-size="12" fill="#8EA6BF" fill-opacity="0.42" text-anchor="middle">ACC 60（淡值）</text>
+      <circle cx="344" cy="295" r="25" fill="none" stroke="#C9D6E6" stroke-opacity="0.42" stroke-width="4" />
+      <text x="344" y="304" font-size="23" font-weight="700" fill="#C9D6E6" fill-opacity="0.42" text-anchor="middle">60</text>
+      <text x="432" y="314" font-size="52" font-weight="600" fill="#C9D6E6" fill-opacity="0.45" text-anchor="middle">0</text>
+      <text x="468" y="312" font-size="18" fill="#C9D6E6" fill-opacity="0.38">km/h</text>
+      <line x1="252" y1="273" x2="286" y2="273" stroke="#FF9A4A" stroke-width="1.4" />
+      <text x="244" y="261" font-size="12" font-weight="700" fill="#FF9A4A" text-anchor="end">非导航车速+限速区</text>
+      <text x="244" y="291" font-size="11" font-weight="700" fill="#FF9A4A" text-anchor="end">（待 M1 标定）</text>
+      <text x="244" y="311" font-size="10" fill="#FF9A4A" fill-opacity="0.85" text-anchor="end">x 290..520 y 235..335</text>
+      <path d="M153,348 L153,326 L175,326" fill="none" stroke="#C9D6E6" stroke-opacity="0.34" stroke-width="2.4" />
+      <path d="M647,304 L647,326 L625,326" fill="none" stroke="#C9D6E6" stroke-opacity="0.34" stroke-width="2.4" />
+      <text x="153" y="364" font-size="9.5" fill="#7FD4FF" fill-opacity="0.75" text-anchor="middle">左L角标(153,326)</text>
+      <text x="627" y="320" font-size="9" fill="#7FD4FF" fill-opacity="0.85" text-anchor="middle">右L</text>
+      <path d="M143,14 L163,14" stroke="#7FD4FF" stroke-opacity="0.28" stroke-width="1.5" />
+      <path d="M637,14 L657,14" stroke="#7FD4FF" stroke-opacity="0.28" stroke-width="1.5" />
+      <text x="405" y="20" font-size="10" fill="#7FD4FF" fill-opacity="0.6" text-anchor="middle">上排 L 角标预估映射在画布 y≈8~14 附近（半屏视口之上，不影响半屏）</text>
+    </g>
+    <g class="display-content">
+      <path d="M464.0,371.5 L464.0,356.7 L464.0,350.9" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="464.0,346.0 469.4,353.4 458.6,353.4" fill="#8EA6BF" />
+      <path d="M496.0,371.5 L496.0,356.7 L496.0,350.9" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="496.0,346.0 501.4,353.4 490.6,353.4" fill="#8EA6BF" />
+      <line x1="480" y1="344" x2="480" y2="374" stroke="#8EA6BF" stroke-width="1.2" stroke-opacity="0.35" />
+      <path d="M528.0,371.5 L528.0,356.7 L522.2,350.9" fill="none" stroke="#F2F6FB" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="518.7,347.5 527.8,348.9 520.2,356.5" fill="#F2F6FB" />
+      <rect x="514" y="339" width="28" height="40" rx="8" fill="#FF9A4A" stroke="#FF9A4A" stroke-width="2.2" fill-opacity="0.12" />
+      <line x1="512" y1="344" x2="512" y2="374" stroke="#8EA6BF" stroke-width="1.2" stroke-opacity="0.35" />
+      <path d="M560.0,371.5 L560.0,356.7 L560.0,350.9" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="560.0,346.0 565.4,353.4 554.6,353.4" fill="#8EA6BF" />
+      <line x1="544" y1="344" x2="544" y2="374" stroke="#8EA6BF" stroke-width="1.2" stroke-opacity="0.35" />
+      <path d="M592.0,371.5 L592.0,356.7 L596.1,350.9" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="599.0,346.9 599.0,356.1 590.3,349.8" fill="#8EA6BF" />
+      <line x1="576" y1="344" x2="576" y2="374" stroke="#8EA6BF" stroke-width="1.2" stroke-opacity="0.35" />
+    </g>
+    <g class="board-annotation">
+      <rect x="448" y="338" width="160" height="42" fill="none" stroke="#6EE7A8" stroke-width="1.5" stroke-dasharray="4 3" />
+      <line x1="622" y1="338" x2="682" y2="230" stroke="#6EE7A8" stroke-width="1" stroke-opacity="0.65" />
+      <text x="688" y="234" font-size="10.5" fill="#6EE7A8">车道顶338</text>
+      <line x1="622" y1="338" x2="682" y2="250" stroke="#FF9A4A" stroke-width="1" stroke-opacity="0.65" />
+      <text x="688" y="254" font-size="10.5" fill="#FF9A4A">距框底3px</text>
+      <line x1="622" y1="380" x2="682" y2="352" stroke="#6EE7A8" stroke-width="1" stroke-opacity="0.65" />
+      <text x="688" y="356" font-size="10.5" fill="#6EE7A8">底380·离384:4px</text>
+      <line x1="622" y1="380" x2="682" y2="376" stroke="#6EE7A8" stroke-width="1" stroke-opacity="0.65" />
+      <text x="688" y="380" font-size="10.5" fill="#6EE7A8">右缘608离右L:39px</text>
+      <text x="712" y="226" font-size="11" fill="#6F869D">避让参数</text>
+    </g>
+  </g>
+  <text x="1104" y="380" font-size="15" fill="#F2F6FB" font-weight="700">方案 2（备选）· 车道条放车速区上方窄带（L-laneh-Up）</text>
+  <text x="1104" y="402" font-size="11.2" fill="#8EA6BF">单格 32×44（5 格宽 160），世界 x=448..608（中心 528）、y=198..242 · 需将层框向上扩为 (440,190,208,192) 才能包住</text>
+  <g transform="translate(1104,414)">
+    <rect x="0" y="0" width="800" height="480" rx="14" fill="#070E16" stroke="#253649" stroke-width="1.5" />
+    <line x1="400" y1="0" x2="400" y2="480" stroke="#7FD4FF" stroke-width="0.8" stroke-opacity="0.08" />
+    <g class="board-annotation">
+      <rect x="0" y="384" width="800" height="96" fill="#FF7A7A" fill-opacity="0.045" />
+      <line x1="0" y1="384" x2="800" y2="384" stroke="#FF8E8E" stroke-opacity="0.65" stroke-dasharray="7 5" stroke-width="1.2" />
+      <text x="24" y="412" font-size="11" fill="#FF8E8E" fill-opacity="0.85">底带 y ≥ 384 · 永久禁止绘制</text>
+    </g>
+    <g class="board-annotation">
+      <rect x="132" y="202" width="272" height="178" fill="none" stroke="#7FD4FF" stroke-width="1" stroke-dasharray="5 4" stroke-opacity="0.18" />
+      <rect x="440" y="190" width="208" height="192" fill="none" stroke="#7FD4FF" stroke-width="1.2" stroke-dasharray="6 4" stroke-opacity="0.55" />
+      <text x="544" y="186" font-size="10" fill="#7FD4FF" text-anchor="middle">所需层包络 y 190..382</text>
+      <line x1="132" y1="208" x2="676" y2="208" stroke="#FF8E8E" stroke-width="1" stroke-opacity="0.75" stroke-dasharray="4 3" />
+      <text x="426" y="212" font-size="9.5" fill="#FF9E9E" text-anchor="end">overflow 上限 y=208</text>
+      <text x="426" y="194" font-size="9.5" fill="#7FD4FF" text-anchor="end">本层顶190 / 车道顶198</text>
+    </g>
+    <g class="board-annotation">
+      <rect x="290" y="235" width="230" height="100" rx="8" fill="url(#hatchOrange)" stroke="#FF9A4A" stroke-width="2" stroke-dasharray="7 4" />
+      <text x="405.0" y="251" font-size="12" fill="#8EA6BF" fill-opacity="0.42" text-anchor="middle">ACC 60（淡值）</text>
+      <circle cx="344" cy="295" r="25" fill="none" stroke="#C9D6E6" stroke-opacity="0.42" stroke-width="4" />
+      <text x="344" y="304" font-size="23" font-weight="700" fill="#C9D6E6" fill-opacity="0.42" text-anchor="middle">60</text>
+      <text x="432" y="314" font-size="52" font-weight="600" fill="#C9D6E6" fill-opacity="0.45" text-anchor="middle">0</text>
+      <text x="468" y="312" font-size="18" fill="#C9D6E6" fill-opacity="0.38">km/h</text>
+      <line x1="252" y1="273" x2="286" y2="273" stroke="#FF9A4A" stroke-width="1.4" />
+      <text x="244" y="261" font-size="12" font-weight="700" fill="#FF9A4A" text-anchor="end">非导航车速+限速区</text>
+      <text x="244" y="291" font-size="11" font-weight="700" fill="#FF9A4A" text-anchor="end">（待 M1 标定）</text>
+      <text x="244" y="311" font-size="10" fill="#FF9A4A" fill-opacity="0.85" text-anchor="end">x 290..520 y 235..335</text>
+      <path d="M153,348 L153,326 L175,326" fill="none" stroke="#C9D6E6" stroke-opacity="0.34" stroke-width="2.4" />
+      <path d="M647,304 L647,326 L625,326" fill="none" stroke="#C9D6E6" stroke-opacity="0.34" stroke-width="2.4" />
+      <text x="153" y="364" font-size="9.5" fill="#7FD4FF" fill-opacity="0.75" text-anchor="middle">左L角标(153,326)</text>
+      <text x="627" y="320" font-size="9" fill="#7FD4FF" fill-opacity="0.85" text-anchor="middle">右L</text>
+      <path d="M143,14 L163,14" stroke="#7FD4FF" stroke-opacity="0.28" stroke-width="1.5" />
+      <path d="M637,14 L657,14" stroke="#7FD4FF" stroke-opacity="0.28" stroke-width="1.5" />
+      <text x="405" y="20" font-size="10" fill="#7FD4FF" fill-opacity="0.6" text-anchor="middle">上排 L 角标预估映射在画布 y≈8~14 附近（半屏视口之上，不影响半屏）</text>
+    </g>
+    <g class="display-content">
+      <path d="M464.0,233.1 L464.0,217.6 L464.0,211.5" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="464.0,206.3 469.6,214.1 458.4,214.1" fill="#8EA6BF" />
+      <path d="M496.0,233.1 L496.0,217.6 L496.0,211.5" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="496.0,206.3 501.6,214.1 490.4,214.1" fill="#8EA6BF" />
+      <line x1="480" y1="204" x2="480" y2="236" stroke="#8EA6BF" stroke-width="1.2" stroke-opacity="0.35" />
+      <path d="M528.0,233.1 L528.0,217.6 L522.0,211.5" fill="none" stroke="#F2F6FB" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="518.3,207.9 527.8,209.4 519.8,217.3" fill="#F2F6FB" />
+      <rect x="514" y="199" width="28" height="42" rx="8" fill="#FF9A4A" stroke="#FF9A4A" stroke-width="2.2" fill-opacity="0.12" />
+      <line x1="512" y1="204" x2="512" y2="236" stroke="#8EA6BF" stroke-width="1.2" stroke-opacity="0.35" />
+      <path d="M560.0,233.1 L560.0,217.6 L560.0,211.5" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="560.0,206.3 565.6,214.1 554.4,214.1" fill="#8EA6BF" />
+      <line x1="544" y1="204" x2="544" y2="236" stroke="#8EA6BF" stroke-width="1.2" stroke-opacity="0.35" />
+      <path d="M592.0,233.1 L592.0,217.6 L596.3,211.5" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="599.3,207.3 599.4,216.9 590.2,210.4" fill="#8EA6BF" />
+      <line x1="576" y1="204" x2="576" y2="236" stroke="#8EA6BF" stroke-width="1.2" stroke-opacity="0.35" />
+    </g>
+    <g class="board-annotation">
+      <rect x="448" y="198" width="160" height="44" fill="none" stroke="#6EE7A8" stroke-width="1.5" stroke-dasharray="4 3" />
+      <line x1="620" y1="198" x2="680" y2="178" stroke="#6EE7A8" stroke-width="1" stroke-opacity="0.65" />
+      <text x="686" y="182" font-size="10" fill="#6EE7A8">顶198超208共10px</text>
+      <line x1="620" y1="242" x2="680" y2="268" stroke="#FF9A4A" stroke-width="1" stroke-opacity="0.65" />
+      <text x="686" y="272" font-size="10" fill="#FF9A4A">底242与框顶235差7px</text>
+      <line x1="620" y1="242" x2="680" y2="294" stroke="#FFC9B0" stroke-width="1" stroke-opacity="0.65" />
+      <text x="686" y="298" font-size="10" fill="#FFC9B0">圆牌本体顶约268</text>
+    </g>
+  </g>
+  <rect x="56" y="908" width="1000" height="196.6" rx="12" fill="#0D151E" stroke="#6EE7A8" stroke-width="1.2" stroke-opacity="0.65" />
+  <text x="76" y="938" font-size="14.5" fill="#6EE7A8" font-weight="700">方案 1（下方紧贴）取舍与风险 —— 本稿推荐</text>
+  <text x="76" y="966" font-size="11.4" fill="#D5E3F2">✔ 优点 1：不碰限速圆牌/车速数字本体（预估框底 335，车道条顶 338 留 3px）；完全复用现有 main_h (440,212,208,170) 层，零新增图层、零扩层。</text>
+  <text x="76" y="988.1" font-size="11.4" fill="#D5E3F2">✔ 优点 2：5 格中心放在 x=528（范围 448..608）而不是车速框中心 405，右边缘 608 距预估右下 L 角标（x≈647）有 39px 净距，避开角标臂。</text>
+  <text x="76" y="1010.2" font-size="11.4" fill="#D5E3F2">✔ 优点 3：位置与半屏导航 L1h 的车道条位置（世界 y≈324..374）几乎一致，导航↔非导航切换时车道条「原地不动」，视觉连续性最好。</text>
+  <text x="76" y="1032.3" font-size="11.4" fill="#FFC9B0">✘ 风险 1（底带余量）：底 380 距底带红线 384 只有 4px（与 L1h 内容底 382 同级）；若 M1 实测原厂告警/Arc 在 y=376 附近出现，需压格高到 38（y=340..378）。</text>
+  <text x="76" y="1054.4" font-size="11.4" fill="#FFC9B0">✘ 风险 2（预估误差）：橙框 y 底 335 是照片线性外推；若实测 km/h 下沿低于 338，车道条会碰单位文字 → 必须 M1 反标后写入 reserved 配置动态下移。</text>
+  <text x="76" y="1076.5" font-size="11.4" fill="#D5E3F2">建议参数：L4h_down = { cw:32, ch:42, maxN:5, centerX:528, y:338, layer:'main_h', localRect:{x:8, y:126, w:160, h:42} }（4 格时宽 128、同中心 x=528）。</text>
+  <rect x="1104" y="908" width="1000" height="230.8" rx="12" fill="#0D151E" stroke="#FFB067" stroke-width="1.2" stroke-opacity="0.65" />
+  <text x="1124" y="938" font-size="14.5" fill="#FFB067" font-weight="700">方案 2（上方窄带）取舍与风险</text>
+  <text x="1124" y="966" font-size="11.4" fill="#D5E3F2">✔ 优点 1：彻底远离底带 384（车道底 242，距底带 142px），也不碰底部 L 角标与任何底部告警信息。</text>
+  <text x="1124" y="988.1" font-size="11.4" fill="#D5E3F2">✔ 优点 2：32×44 格高略大于方案 1（44 高 vs 42 高），箭头比例更接近原 34×50（注意：上方窄带只是高度多 2px，真正空间问题是上方越界）。</text>
+  <text x="1124" y="1010.2" font-size="11.4" fill="#FFC9B0">✘ 风险 1（越界与上方空旷未知）：顶 198 比 v2.2 half.overflow.y=208 又向上超出 10px（比标称 half.y=228 超出 30px），必须放宽 half.overflow 到 y≤190，且依赖「半屏时 y≈19</text>
+  <text x="1124" y="1027.3" font-size="11.4" fill="#FFC9B0">0 处无原厂其它信息」。</text>
+  <text x="1124" y="1049.4" font-size="11.4" fill="#FFC9B0">✘ 风险 2（压 ACC 淡值/预估框顶）：车道底 242 低于预估框顶 235 共 7px——虽然可能只压在淡 ACC 数字附近而不碰圆牌（圆牌顶约 268），但 ACC 值若上移或出现提示条就会叠字</text>
+  <text x="1124" y="1066.5" font-size="11.4" fill="#FFC9B0">。</text>
+  <text x="1124" y="1088.6" font-size="11.4" fill="#FFC9B0">✘ 风险 3（切换跳动）：导航 L1h 车道条在下方（世界 y≈324..374），非导航跳上方（y≈198）会让同一排车道在视野里上下跳 126px。</text>
+  <text x="1124" y="1110.7" font-size="11.4" fill="#D5E3F2">备选参数（仅 M1 证明上方 y≥190 完全空旷时考虑）：L4h_up = { cw:32, ch:44, maxN:5, centerX:528, y:198 }，overflow.y 需放宽至 190。</text>
+  <text x="56" y="1170.8" font-size="17" fill="#E6EEF7" font-weight="700">② 全高布局 ETA 设计（推荐：顶部道路横幅右侧，不另起悬浮卡片） · L1 完整帧（转向 + ETA 横幅）</text>
+  <text x="56" y="1206.8" font-size="15" fill="#F2F6FB" font-weight="700">L1 全高帧 · 东平大道 · 左转 120 m（ETA 横幅方案）</text>
+  <text x="56" y="1228.8" font-size="11.2" fill="#8EA6BF">banner 544×38 @ (132,100) 尺寸不变 · 左：路名左对齐 x=154 · 右：ETA 右对齐 x=660 · 不画底色卡、不另起悬浮卡片</text>
+  <g transform="translate(56,1240.8)">
+    <rect x="0" y="0" width="800" height="480" rx="14" fill="#070E16" stroke="#253649" stroke-width="1.5" />
+    <line x1="400" y1="0" x2="400" y2="480" stroke="#7FD4FF" stroke-width="0.8" stroke-opacity="0.08" />
+    <g class="board-annotation">
+      <rect x="0" y="384" width="800" height="96" fill="#FF7A7A" fill-opacity="0.045" />
+      <line x1="0" y1="384" x2="800" y2="384" stroke="#FF8E8E" stroke-opacity="0.65" stroke-dasharray="7 5" stroke-width="1.2" />
+      <text x="24" y="412" font-size="11" fill="#FF8E8E" fill-opacity="0.85">底带 y ≥ 384 · 永久禁止绘制</text>
+    </g>
+    <g class="board-annotation">
+      <rect x="132" y="100" width="544" height="280" fill="none" stroke="#7FD4FF" stroke-width="1" stroke-dasharray="6 5" stroke-opacity="0.28" />
+      <rect x="132" y="100" width="544" height="38" fill="none" stroke="#6EE7A8" stroke-width="1" stroke-dasharray="4 3" stroke-opacity="0.55" />
+      <rect x="132" y="202" width="272" height="178" fill="url(#hatchOrange)" stroke="#FF9A4A" stroke-width="1" stroke-opacity="0.35" />
+      <text x="268" y="290" font-size="11" fill="#FF9A4A" text-anchor="middle" opacity="0.7">全高原厂 ACC/车速参考区</text>
+      <text x="268" y="308" font-size="10" fill="#FF9A4A" text-anchor="middle" opacity="0.65">x≤404 · y≥202（保留不动）</text>
+      <rect x="450" y="100" width="226" height="38" fill="#FF9A4A" stroke="#FF9A4A" stroke-width="0.8" stroke-dasharray="3 3" fill-opacity="0.04" stroke-opacity="0.45" />
+      <text x="563" y="95" font-size="9.5" fill="#FF9A4A" text-anchor="middle">ETA 右槽 maxW≈216</text>
+    </g>
+    <g class="display-content">
+      <text x="154" y="127" font-size="25" fill="#F2F6FB" font-weight="700">东平大道</text>
+      <text x="660" y="126" font-size="19" fill="#F2F6FB" text-anchor="end">
+        <tspan font-size="19" fill="#F2F6FB" font-weight="700">13分钟</tspan>
+        <tspan font-size="17" fill="#8EA6BF" font-weight="400">  ·  </tspan>
+        <tspan font-size="20" fill="#F2F6FB" font-weight="700">8.5</tspan>
+        <tspan font-size="15" fill="#8EA6BF" font-weight="400"> km</tspan>
+      </text>
+      <line x1="154" y1="135" x2="660" y2="135" stroke="#F2F6FB" stroke-width="1" stroke-opacity="0.16" />
+      <g>
+        <path d="M150,180 L150,166 L138,166" fill="none" stroke="#8EA6BF" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+        <polygon points="134,166 141,161 141,171" fill="#8EA6BF" />
+      </g>
+      <text x="166" y="177" font-size="19" fill="#8EA6BF">随后</text>
+      <text x="210" y="177" font-size="23" fill="#F2F6FB" font-weight="700">直行</text>
+      <text x="398" y="177" font-size="19" fill="#8EA6BF" text-anchor="end">350 m</text>
+      <g>
+        <path d="M476,234 L476,208 L450,208" fill="none" stroke="#F2F6FB" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" />
+        <polygon points="442,208 458,194 458,222" fill="#F2F6FB" />
+      </g>
+      <text x="668" y="214" font-size="56" fill="#F2F6FB" font-weight="700" text-anchor="end">120</text>
+      <text x="676" y="214" font-size="22" fill="#8EA6BF">m</text>
+      <text x="532" y="242" font-size="22" fill="#F2F6FB" font-weight="700">左转</text>
+      <rect x="532" y="252" width="120" height="4" rx="2" fill="#8EA6BF" fill-opacity="0.45" />
+      <rect x="532" y="252" width="36" height="4" rx="2" fill="#FF9A4A" />
+      <path d="M482.0,339.3 L482.0,322.2 L482.0,315.6" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="482.0,309.9 488.2,318.4 475.8,318.4" fill="#8EA6BF" />
+      <path d="M522.0,339.3 L522.0,327.9 L514.4,327.9" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="507.8,327.9 517.2,321.7 517.2,334.1" fill="#8EA6BF" />
+      <path d="M562.0,339.3 L562.0,327.9 L554.4,327.9" fill="none" stroke="#F2F6FB" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="547.8,327.9 557.2,321.7 557.2,334.1" fill="#F2F6FB" />
+      <rect x="544" y="302" width="36" height="48" rx="10" fill="#FF9A4A" stroke="#FF9A4A" stroke-width="2.5" fill-opacity="0.12" />
+      <path d="M602.0,339.3 L602.0,327.9 L609.6,327.9" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="616.2,327.9 606.8,321.7 606.8,334.1" fill="#8EA6BF" />
+    </g>
+  </g>
+  <text x="56" y="1740.8" font-size="11.5" fill="#D5E3F2">不另起悬浮卡片的理由：① 544×38 横幅本就有 ~340px 右侧富余，独立悬浮卡片会在风挡上多占一块矩形亮区、打破安全盒边界；</text>
+  <text x="56" y="1760.8" font-size="11.5" fill="#8EA6BF">② 原设计原则「不画半透明黑底」，悬浮卡若无底只剩零散文字漂浮在风挡中部，视觉锚点弱；挂在路名横幅右端形成「路名 — 全程摘要」一行语义；</text>
+  <text x="56" y="1780.8" font-size="11.5" fill="#8EA6BF">③ 原 v2.2 横幅是整体居中，加入右槽 ETA 后改为「左对齐路名 x=154 ＋ 右对齐 ETA x=660」，中间留弹性留白，长路名先省略路名、绝不动 ETA。</text>
+  <text x="956" y="1186.8" font-size="13.5" fill="#E6EEF7" font-weight="700">横幅右侧 ETA 排版三选一对比（下框为 544×38 横幅按 1.50× 放大 = 816×57，字号坐标同步放大）</text>
+  <rect x="956" y="1200.8" width="1148" height="112" rx="10" fill="#0C141D" stroke="#1D2B3A" stroke-width="1.1" />
+  <text x="972" y="1224.8" font-size="12.8" fill="#FF9A4A" font-weight="700">推荐 ①：剩余时间 + 剩余里程（驾驶中最实用）</text>
+  <rect x="974" y="1234.8" width="816" height="57" fill="#060C13" stroke="#6EE7A8" stroke-width="1" stroke-opacity="0.4" />
+  <text x="1007" y="1275.3" font-size="37.5" fill="#F2F6FB" font-weight="700">东平大道</text>
+  <text x="1766" y="1274.8" font-size="28.5" fill="#F2F6FB" text-anchor="end">
+    <tspan font-size="28.5" fill="#F2F6FB" font-weight="700">13分钟</tspan>
+    <tspan font-size="24.0" fill="#8EA6BF" font-weight="400">  ·  </tspan>
+    <tspan font-size="30.0" fill="#F2F6FB" font-weight="700">8.5</tspan>
+    <tspan font-size="22.5" fill="#8EA6BF" font-weight="400"> km</tspan>
+  </text>
+  <text x="1806" y="1246.8" font-size="11" fill="#8EA6BF">1× 宽 ≈168px（槽上限 216px）。一眼看懂还要几分钟、</text>
+  <text x="1806" y="1263.8" font-size="11" fill="#8EA6BF">剩几公里，信息密度最高且不冗长。</text>
+  <rect x="956" y="1324.8" width="1148" height="112" rx="10" fill="#0C141D" stroke="#1D2B3A" stroke-width="1.1" />
+  <text x="972" y="1348.8" font-size="12.8" fill="#F2F6FB" font-weight="700">备选 ②：纯数字到达时刻 13:02（最像原厂仪表）</text>
+  <rect x="974" y="1358.8" width="816" height="57" fill="#060C13" stroke="#6EE7A8" stroke-width="1" stroke-opacity="0.4" />
+  <text x="1007" y="1399.3" font-size="37.5" fill="#F2F6FB" font-weight="700">东平大道</text>
+  <text x="1766" y="1398.8" font-size="28.5" fill="#F2F6FB" text-anchor="end">
+    <tspan font-size="33.0" fill="#F2F6FB" font-weight="700">13:02</tspan>
+  </text>
+  <text x="1806" y="1370.8" font-size="11" fill="#8EA6BF">1× 宽 ≈62px，极简克制。24h 数字时刻无需「下午/到达</text>
+  <text x="1806" y="1387.8" font-size="11" fill="#8EA6BF">」汉字；缺点是没有剩余里程。</text>
+  <rect x="956" y="1448.8" width="1148" height="112" rx="10" fill="#0C141D" stroke="#1D2B3A" stroke-width="1.1" />
+  <text x="972" y="1472.8" font-size="12.8" fill="#F2F6FB" font-weight="700">备选 ③：到达时刻 + 剩余时间（长途友好）</text>
+  <rect x="974" y="1482.8" width="816" height="57" fill="#060C13" stroke="#6EE7A8" stroke-width="1" stroke-opacity="0.4" />
+  <text x="1007" y="1523.3" font-size="37.5" fill="#F2F6FB" font-weight="700">东平大道</text>
+  <text x="1766" y="1522.8" font-size="28.5" fill="#F2F6FB" text-anchor="end">
+    <tspan font-size="30.0" fill="#F2F6FB" font-weight="700">13:02</tspan>
+    <tspan font-size="24.0" fill="#8EA6BF" font-weight="400">  ·  </tspan>
+    <tspan font-size="27.0" fill="#8EA6BF" font-weight="400">13分钟</tspan>
+  </text>
+  <text x="1806" y="1494.8" font-size="11" fill="#8EA6BF">1× 宽 ≈132px。到达时刻白粗体为主、剩余分钟蓝灰为辅</text>
+  <text x="1806" y="1511.8" font-size="11" fill="#8EA6BF">，不再硬塞第三组里程。</text>
+  <rect x="956" y="1572.8" width="1148" height="130" rx="10" fill="#0E1722" stroke="#2A3B4F" stroke-width="1.1" />
+  <text x="974" y="1599.8" font-size="13" fill="#FF9A4A" font-weight="700">横幅右槽降级与超长规则（`etaSlotState`）</text>
+  <text x="974" y="1622.8" font-size="11" fill="#D5E3F2">• 有效：剩余时间非空且数据年龄 ≤15 s → 显「13分钟[ · 8.5 km]」（里程 null 则只显时间；时间 null 但到达时刻有效 → 退显 13:02）。</text>
+  <text x="974" y="1643.3" font-size="11" fill="#D5E3F2">• 缺失/超时：字段为 null 或年龄 &gt;15 s → 右槽直接隐藏，不画 `--`、不留空块；路名保持左对齐不动（避免路名忽左忽右跳位）。</text>
+  <text x="974" y="1663.8" font-size="11" fill="#D5E3F2">• 无路名时：roadName 为空按原规则不建 banner，ETA 也不强出头（保持克制，不单独为 ETA 弹一块横幅）。</text>
+  <text x="974" y="1684.3" font-size="11" fill="#D5E3F2">• 长路名：路名可用宽 = 544 − 左内边距22 − ETA实宽 − 右内边距16 − 最小间距36；超出先 fitText 省略路名（至少保留 4 汉字），绝不覆盖 ETA。</text>
+  <text x="56" y="1832.8" font-size="17" fill="#E6EEF7" font-weight="700">③ 半屏布局 ETA 候选（半屏视口 y∈[228,384]、main_h 仅 208×170，空间极紧——画出来直接看挤不挤）</text>
+  <text x="56" y="1870.8" font-size="15" fill="#F2F6FB" font-weight="700">半屏 (a) · ETA 塞进 header 一行（不推荐拼接，画出来看效果）</text>
+  <text x="56" y="1892.8" font-size="11.2" fill="#8EA6BF">main_h 208×170 @ (440,212) 原尺寸不动 · header 16px 单行宽 200px 内塞「随后 左转 2.0km · 13分」</text>
+  <g transform="translate(56,1904.8)">
+    <rect x="0" y="0" width="800" height="480" rx="14" fill="#070E16" stroke="#253649" stroke-width="1.5" />
+    <line x1="400" y1="0" x2="400" y2="480" stroke="#7FD4FF" stroke-width="0.8" stroke-opacity="0.08" />
+    <g class="board-annotation">
+      <rect x="0" y="384" width="800" height="96" fill="#FF7A7A" fill-opacity="0.045" />
+      <line x1="0" y1="384" x2="800" y2="384" stroke="#FF8E8E" stroke-opacity="0.65" stroke-dasharray="7 5" stroke-width="1.2" />
+      <text x="24" y="412" font-size="11" fill="#FF8E8E" fill-opacity="0.85">底带 y ≥ 384 · 永久禁止绘制</text>
+    </g>
+    <g class="board-annotation">
+      <rect x="440" y="212" width="208" height="170" fill="none" stroke="#7FD4FF" stroke-width="1.2" stroke-dasharray="6 4" stroke-opacity="0.65" />
+      <rect x="440" y="212" width="208" height="20" fill="#FF7A7A" stroke="#FF8E8E" stroke-width="1" stroke-dasharray="3 2" fill-opacity="0.12" />
+      <text x="432" y="226" font-size="9.5" fill="#FF9E9E" text-anchor="end">header 槽</text>
+    </g>
+    <g class="display-content">
+      <text x="444" y="227" font-size="14.5" fill="#F2F6FB">
+        <tspan font-weight="700" fill="#F2F6FB">随后 左转</tspan>
+        <tspan font-size="12.5" fill="#8EA6BF"> 2.0km</tspan>
+        <tspan font-size="12.5" fill="#FF9A4A"> · 13分</tspan>
+      </text>
+      <g transform="translate(444,232) scale(0.75)">
+        <path d="M56,88 L56,62 L26,62" fill="none" stroke="#F2F6FB" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" />
+        <polygon points="18,62 35,48 35,76" fill="#F2F6FB" />
+      </g>
+      <text x="644" y="274" font-size="44" fill="#F2F6FB" font-weight="700" text-anchor="end">120</text>
+      <text x="646" y="274" font-size="18" fill="#8EA6BF">m</text>
+      <text x="536" y="300" font-size="20" fill="#F2F6FB" font-weight="700">左转</text>
+      <rect x="536" y="308" width="100" height="4" rx="2" fill="#8EA6BF" fill-opacity="0.45" />
+      <rect x="536" y="308" width="28" height="4" rx="2" fill="#FF9A4A" />
+    </g>
+    <g class="display-content">
+      <path d="M476.0,363.7 L476.0,346.1 L476.0,339.2" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="476.0,333.3 482.4,342.2 469.6,342.2" fill="#8EA6BF" />
+      <path d="M510.0,363.7 L510.0,352.0 L502.2,352.0" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="495.3,352.0 505.1,345.6 505.1,358.3" fill="#8EA6BF" />
+      <line x1="493" y1="330" x2="493" y2="368" stroke="#8EA6BF" stroke-width="1.2" stroke-opacity="0.35" />
+      <path d="M544.0,363.7 L544.0,346.1 L537.1,339.2" fill="none" stroke="#F2F6FB" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="533.0,335.1 543.7,336.8 534.7,345.8" fill="#F2F6FB" />
+      <rect x="529" y="325" width="30" height="48" rx="8" fill="#FF9A4A" stroke="#FF9A4A" stroke-width="2.2" fill-opacity="0.12" />
+      <line x1="527" y1="330" x2="527" y2="368" stroke="#8EA6BF" stroke-width="1.2" stroke-opacity="0.35" />
+      <path d="M578.0,363.7 L578.0,346.1 L578.0,339.2" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="578.0,333.3 584.4,342.2 571.6,342.2" fill="#8EA6BF" />
+      <line x1="561" y1="330" x2="561" y2="368" stroke="#8EA6BF" stroke-width="1.2" stroke-opacity="0.35" />
+      <path d="M612.0,363.7 L612.0,352.0 L619.8,352.0" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="626.7,352.0 616.9,345.6 616.9,358.3" fill="#8EA6BF" />
+      <line x1="595" y1="330" x2="595" y2="368" stroke="#8EA6BF" stroke-width="1.2" stroke-opacity="0.35" />
+    </g>
+  </g>
+  <rect x="56" y="2400.8" width="1000" height="130.3" rx="12" fill="#0D151E" stroke="#FF8E8E" stroke-width="1.2" stroke-opacity="0.65" />
+  <text x="76" y="2430.8" font-size="14.5" fill="#FF9E9E" font-weight="700">半屏 (a) 为什么不推荐</text>
+  <text x="76" y="2458.8" font-size="11.4" fill="#D5E3F2">header 净宽只有 200px（x 444..644）：14.5/12.5 混字号拼上「随后 左转 2.0km · 13分」后已顶到 header 右边界（且红框内文字大小忽大忽小，精致感差）。</text>
+  <text x="76" y="2480.9" font-size="11.4" fill="#D5E3F2">一旦遇到「随后 左前转弯」或长 then（`随后 左转 2.0 km` 16px 标准字），拼接必然超宽 → 只能砍掉 then 距离或缩到 13px，牺牲安全相关的下一动作预告。</text>
+  <text x="76" y="2503" font-size="11.4" fill="#D5E3F2">若改成「then 与 ETA 二选一」：导航中 then / goalHint 几乎常驻，ETA 一年也露不了几次脸，形同虚设。结论：(a) 否掉。</text>
+  <text x="1104" y="1870.8" font-size="15" fill="#F2F6FB" font-weight="700">半屏 (b) · main 内窄行紧贴车道条上方（若半屏必须要 ETA，推荐这个）</text>
+  <text x="1104" y="1892.8" font-size="11.2" fill="#8EA6BF">header 保留 then · 图标 84→80 上移 · 车道格高 50→44 · 中间插入一行 15px「13分钟 · 8.5 km」</text>
+  <g transform="translate(1104,1904.8)">
+    <rect x="0" y="0" width="800" height="480" rx="14" fill="#070E16" stroke="#253649" stroke-width="1.5" />
+    <line x1="400" y1="0" x2="400" y2="480" stroke="#7FD4FF" stroke-width="0.8" stroke-opacity="0.08" />
+    <g class="board-annotation">
+      <rect x="0" y="384" width="800" height="96" fill="#FF7A7A" fill-opacity="0.045" />
+      <line x1="0" y1="384" x2="800" y2="384" stroke="#FF8E8E" stroke-opacity="0.65" stroke-dasharray="7 5" stroke-width="1.2" />
+      <text x="24" y="412" font-size="11" fill="#FF8E8E" fill-opacity="0.85">底带 y ≥ 384 · 永久禁止绘制</text>
+    </g>
+    <g class="board-annotation">
+      <rect x="440" y="212" width="208" height="170" fill="none" stroke="#7FD4FF" stroke-width="1.2" stroke-dasharray="6 4" stroke-opacity="0.65" />
+      <rect x="444" y="306" width="200" height="20" fill="#FF9A4A" stroke="#FF9A4A" stroke-width="1" stroke-dasharray="3 2" fill-opacity="0.05" />
+      <text x="432" y="320" font-size="9.5" fill="#FF9A4A" text-anchor="end">ETA 行</text>
+      <text x="660" y="322" font-size="9.5" fill="#FF9A4A">行底323→格顶328 留5px</text>
+      <text x="660" y="340" font-size="9.5" fill="#6EE7A8">车道底372 → 距380留8px</text>
+    </g>
+    <g class="display-content">
+      <text x="444" y="228" font-size="15.5" fill="#F2F6FB" font-weight="700">随后 左转</text>
+      <g transform="translate(444,224) scale(0.7143)">
+        <path d="M56,88 L56,62 L26,62" fill="none" stroke="#F2F6FB" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" />
+        <polygon points="18,62 35,48 35,76" fill="#F2F6FB" />
+      </g>
+      <text x="644" y="266" font-size="42" fill="#F2F6FB" font-weight="700" text-anchor="end">120</text>
+      <text x="646" y="266" font-size="17" fill="#8EA6BF">m</text>
+      <text x="536" y="291" font-size="19" fill="#F2F6FB" font-weight="700">左转</text>
+      <rect x="536" y="298" width="100" height="4" rx="2" fill="#8EA6BF" fill-opacity="0.45" />
+      <rect x="536" y="298" width="28" height="4" rx="2" fill="#FF9A4A" />
+      <text x="544" y="321" font-size="15" fill="#8EA6BF" text-anchor="middle">
+        <tspan font-weight="700" fill="#F2F6FB">13分钟</tspan>
+        <tspan fill="#8EA6BF"> · </tspan>
+        <tspan font-weight="700" fill="#F2F6FB">8.5</tspan>
+        <tspan font-size="12" fill="#8EA6BF"> km</tspan>
+      </text>
+    </g>
+    <g class="display-content">
+      <path d="M476.0,363.1 L476.0,347.6 L476.0,341.5" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="476.0,336.3 481.6,344.1 470.4,344.1" fill="#8EA6BF" />
+      <path d="M510.0,363.1 L510.0,352.7 L503.1,352.7" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="497.1,352.7 505.7,347.1 505.7,358.3" fill="#8EA6BF" />
+      <line x1="493" y1="334" x2="493" y2="366" stroke="#8EA6BF" stroke-width="1.2" stroke-opacity="0.35" />
+      <path d="M544.0,363.1 L544.0,347.6 L538.0,341.5" fill="none" stroke="#F2F6FB" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="534.3,337.9 543.8,339.4 535.8,347.3" fill="#F2F6FB" />
+      <rect x="529" y="329" width="30" height="42" rx="8" fill="#FF9A4A" stroke="#FF9A4A" stroke-width="2.2" fill-opacity="0.12" />
+      <line x1="527" y1="334" x2="527" y2="366" stroke="#8EA6BF" stroke-width="1.2" stroke-opacity="0.35" />
+      <path d="M578.0,363.1 L578.0,347.6 L578.0,341.5" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="578.0,336.3 583.6,344.1 572.4,344.1" fill="#8EA6BF" />
+      <line x1="561" y1="334" x2="561" y2="366" stroke="#8EA6BF" stroke-width="1.2" stroke-opacity="0.35" />
+      <path d="M612.0,363.1 L612.0,352.7 L618.9,352.7" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="624.9,352.7 616.3,347.1 616.3,358.3" fill="#8EA6BF" />
+      <line x1="595" y1="334" x2="595" y2="366" stroke="#8EA6BF" stroke-width="1.2" stroke-opacity="0.35" />
+    </g>
+  </g>
+  <rect x="1104" y="2400.8" width="1000" height="186.6" rx="12" fill="#0D151E" stroke="#FF9A4A" stroke-width="1.2" stroke-opacity="0.65" />
+  <text x="1124" y="2430.8" font-size="14.5" fill="#FF9A4A" font-weight="700">半屏 (b) 参数与取舍（main_h 208×170 不变）</text>
+  <text x="1124" y="2458.8" font-size="11.4" fill="#D5E3F2">精确坐标：header 基线 y=228；图标 80×80 @ (446,226)；距离 42px 右对齐 x=644 基线 y=266；单位 17px；文案 19px y=291；进度条 (536,298,100,4)；</text>
+  <text x="1124" y="2480.9" font-size="11.4" fill="#D5E3F2">ETA 行：居中基线 y=321（15px 主数字白色粗体 + 12px km 蓝灰，行槽 y=306..326 高 20px）；车道条 5 格 cw=34 ch=44 @ y=328..372、中心 x=544。</text>
+  <text x="1124" y="2503" font-size="11.4" fill="#D5E3F2">取舍：ETA 行本身清晰可读，与进度条底（302）隔 4px、与车道格顶（328）隔 5px，不直接压字；但代价是图标缩到 80、车道格高从 50 压到 44（箭头小 12%），削弱了半屏最核心</text>
+  <text x="1124" y="2520.1" font-size="11.4" fill="#D5E3F2">的转向/车道信息。</text>
+  <text x="1124" y="2542.2" font-size="11.4" fill="#D5E3F2">适用条件：仅当产品明确要求「半屏也要随时看到全程 ETA」时采用；ETA 超时/缺失时整行不画，图标与车道条恢复 v2.2 原尺寸（或固定新尺寸避免跳动，推荐固定 (b) 尺寸只切文字</text>
+  <text x="1124" y="2559.3" font-size="11.4" fill="#D5E3F2">显隐）。</text>
+  <text x="56" y="2615.4" font-size="15" fill="#F2F6FB" font-weight="700">半屏 (c) · 半屏不显示 ETA（最克制推荐，与 (b) 二选一由你拍板）</text>
+  <text x="56" y="2637.4" font-size="11.2" fill="#8EA6BF">完全沿用 v2.2 L1h 原尺寸：图标 84、距离 44、车道 34×50 · 零新增像素 · ETA 只在全高横幅出现</text>
+  <g transform="translate(56,2649.3999999999996)">
+    <rect x="0" y="0" width="800" height="480" rx="14" fill="#070E16" stroke="#253649" stroke-width="1.5" />
+    <line x1="400" y1="0" x2="400" y2="480" stroke="#7FD4FF" stroke-width="0.8" stroke-opacity="0.08" />
+    <g class="board-annotation">
+      <rect x="0" y="384" width="800" height="96" fill="#FF7A7A" fill-opacity="0.045" />
+      <line x1="0" y1="384" x2="800" y2="384" stroke="#FF8E8E" stroke-opacity="0.65" stroke-dasharray="7 5" stroke-width="1.2" />
+      <text x="24" y="412" font-size="11" fill="#FF8E8E" fill-opacity="0.85">底带 y ≥ 384 · 永久禁止绘制</text>
+    </g>
+    <g class="board-annotation">
+      <rect x="440" y="212" width="208" height="170" fill="none" stroke="#7FD4FF" stroke-width="1.2" stroke-dasharray="6 4" stroke-opacity="0.65" />
+    </g>
+    <g class="display-content">
+      <text x="444" y="228" font-size="16" fill="#F2F6FB" font-weight="700">随后 左转</text>
+      <g transform="translate(444,232) scale(0.75)">
+        <path d="M56,88 L56,62 L26,62" fill="none" stroke="#F2F6FB" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" />
+        <polygon points="18,62 35,48 35,76" fill="#F2F6FB" />
+      </g>
+      <text x="644" y="274" font-size="44" fill="#F2F6FB" font-weight="700" text-anchor="end">120</text>
+      <text x="646" y="274" font-size="18" fill="#8EA6BF">m</text>
+      <text x="536" y="300" font-size="20" fill="#F2F6FB" font-weight="700">左转</text>
+      <rect x="536" y="308" width="100" height="4" rx="2" fill="#8EA6BF" fill-opacity="0.45" />
+      <rect x="536" y="308" width="28" height="4" rx="2" fill="#FF9A4A" />
+    </g>
+    <g class="display-content">
+      <path d="M476.0,363.7 L476.0,346.1 L476.0,339.2" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="476.0,333.3 482.4,342.2 469.6,342.2" fill="#8EA6BF" />
+      <path d="M510.0,363.7 L510.0,352.0 L502.2,352.0" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="495.3,352.0 505.1,345.6 505.1,358.3" fill="#8EA6BF" />
+      <line x1="493" y1="330" x2="493" y2="368" stroke="#8EA6BF" stroke-width="1.2" stroke-opacity="0.35" />
+      <path d="M544.0,363.7 L544.0,346.1 L537.1,339.2" fill="none" stroke="#F2F6FB" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="533.0,335.1 543.7,336.8 534.7,345.8" fill="#F2F6FB" />
+      <rect x="529" y="325" width="30" height="48" rx="8" fill="#FF9A4A" stroke="#FF9A4A" stroke-width="2.2" fill-opacity="0.12" />
+      <line x1="527" y1="330" x2="527" y2="368" stroke="#8EA6BF" stroke-width="1.2" stroke-opacity="0.35" />
+      <path d="M578.0,363.7 L578.0,346.1 L578.0,339.2" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="578.0,333.3 584.4,342.2 571.6,342.2" fill="#8EA6BF" />
+      <line x1="561" y1="330" x2="561" y2="368" stroke="#8EA6BF" stroke-width="1.2" stroke-opacity="0.35" />
+      <path d="M612.0,363.7 L612.0,352.0 L619.8,352.0" fill="none" stroke="#8EA6BF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="626.7,352.0 616.9,345.6 616.9,358.3" fill="#8EA6BF" />
+      <line x1="595" y1="330" x2="595" y2="368" stroke="#8EA6BF" stroke-width="1.2" stroke-opacity="0.35" />
+    </g>
+  </g>
+  <rect x="56" y="3145.4" width="1000" height="130.75" rx="12" fill="#0D151E" stroke="#6EE7A8" stroke-width="1.2" stroke-opacity="0.65" />
+  <text x="76" y="3175.4" font-size="14.5" fill="#6EE7A8" font-weight="700">半屏 (c) 推荐理由 —— 「简约高级 = 敢于留白」</text>
+  <text x="76" y="3203.4" font-size="11.5" fill="#D5E3F2">半屏是 iDrive Reduced height 的「最小必要驾驶信息」模式，只回答「下一秒往哪转、还有多远、走哪条道」。</text>
+  <text x="76" y="3225.65" font-size="11.5" fill="#D5E3F2">全程 ETA 是低紧迫度的行程摘要（且原厂仪表/中控地图已有），全高时挂在横幅右侧是顺手之事；半屏硬塞反而让箭头/车道变小 12%。</text>
+  <text x="76" y="3247.9" font-size="11.5" fill="#D5E3F2">综合推荐：① 若你认可半屏极致克制 → 选 (c)；② 若觉得半屏看不到 ETA 可惜 → 选 (b)（不要选 (a) 塞 header）。</text>
+  <rect x="1104" y="2649.4" width="1000" height="342.5" rx="12" fill="#0D151E" stroke="#2A3B4F" stroke-width="1.2" />
+  <text x="1126" y="2681.4" font-size="14.5" fill="#FF9A4A" font-weight="700">ETA 显示格式推荐 与 数据源前提（落地必读）</text>
+  <text x="1126" y="2711.4" font-size="12" fill="#7FD4FF" font-weight="700">剩余时间</text>
+  <text x="1244" y="2711.4" font-size="11.2" fill="#D5E3F2">推荐「13分钟」（中文无空格）；半屏窄行可选紧凑「13分」。不推荐「13 min」：与左转/直行/随后等中文文案混排时英文 min 显杂，且「分钟」在现有 36px 字库内</text>
+  <text x="1244" y="2728.9" font-size="11.2" fill="#D5E3F2">、语义零歧义。</text>
+  <text x="1126" y="2758.4" font-size="12" fill="#7FD4FF" font-weight="700">剩余里程</text>
+  <text x="1244" y="2758.4" font-size="11.2" fill="#D5E3F2">沿用统一 formatDistance：`8.5 km`（km 用蓝灰、比数字小 4px）；&lt;1 km 写 `850 m`（不写 `0.85 km`）。</text>
+  <text x="1126" y="2787.9" font-size="12" fill="#7FD4FF" font-weight="700">到达时间</text>
+  <text x="1244" y="2787.9" font-size="11.2" fill="#D5E3F2">推荐纯数字 24h `13:02`（优于「下午1:02」）：24h 时刻无需「下午/到达」汉字，远距辨识最快、宽度最小（≈62px）。</text>
+  <text x="1126" y="2817.4" font-size="12" fill="#7FD4FF" font-weight="700">组合上限</text>
+  <text x="1244" y="2817.4" font-size="11.2" fill="#D5E3F2">一行最多两组：`13分钟 · 8.5 km` 或 `13:02 · 13分钟`；绝不把三组全塞一行（≈250px 超槽）。</text>
+  <rect x="1120" y="2848.9" width="968" height="125" rx="8" fill="#161B22" stroke="#FF9A4A" stroke-width="1.1" stroke-opacity="0.65" />
+  <text x="1134" y="2873.9" font-size="12" fill="#FF9A4A" font-weight="700">⚠ 数据源前提与刷新建议（当前 0x10030 无全程 ETA 字段，不接入数据源则实车不显示）</text>
+  <text x="1134" y="2897.9" font-size="11" fill="#FFE0C2">1. 现状记录（hud-design-plan.md 第 72/144/163/210 行）：CarWith `0x10030` 当前只上报路口距离，`remainingDistanceMeters` / `remainingTimeSeconds` / `etaEpochSecond</text>
+  <text x="1134" y="2914.4" font-size="11" fill="#FFE0C2">s` 键存在但实车恒为 `null`（v0.10.5 确认无全程剩余数据）。</text>
+  <text x="1134" y="2935.9" font-size="11" fill="#FFE0C2">2. 本稿画的是「字段可得时的目标视觉」。落地需先扩展 NavState 全程字段来源（导航播报/协议抓包/手机侧字段）；字段未接入前右槽按降级规则恒隐藏，不影响转向与车道。</text>
+  <text x="1134" y="2957.4" font-size="11" fill="#FFE0C2">3. 新鲜度与刷新：分钟级数据 1–2 s 轮询足够；年龄 &gt;15 s 判超时隐藏；时间量化到整分钟（不写秒，避免每秒重绘整行文字）；右槽宽度按当前文字实宽计算，不预留固定空灰块。</text>
+  <text x="56" y="3300.15" font-size="11.5" fill="#6F869D">页脚说明：所有橙色斜线框/虚线框、预估数字圆牌、L 形角标示意、青色图层虚线与「待 M1 标定」文字均在 class='board-annotation' 组内，仅供评审；实车 HUD 只输出 display-content 中的亮色像素，其余 alpha=0 透出原厂 HUD。</text>
+  <text x="56" y="3324.15" font-size="11.5" fill="#6F869D">关联文件：图标风格候选见 docs/hud-design-icons-v3.svg。本稿仅为 v3 候选，未修改 hud-design-plan.md，未覆盖 hud-design-icons.svg / hud-design-states.svg（v2.2）。</text>
+</svg>

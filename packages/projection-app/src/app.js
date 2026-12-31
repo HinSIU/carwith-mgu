@@ -95,7 +95,9 @@ const COMPONENT_NAMES = [
     'forgetStatus', 'forgetNote', 'forgetList', 'forgetEmpty',
     'debugStatus', 'debugSub', 'debugNote', 'debugToggle', 'debugPort', 'debugAddress', 'debugQr',
     'debugApiHeader', 'debugApiStatus', 'debugApiDebug', 'debugApiLogs', 'debugHint',
-    'displayStatus', 'displayNote', 'displayMedia', 'displayPanel', 'displayXviewY', 'displayXviewInput', 'displayHint',
+    'displayStatus', 'displayNote', 'displayMedia', 'displayPanel', 'displayXviewY', 'displayXviewInput',
+    'displayHud', 'displayHudShowLanes', 'displayHudGoalHint', 'displayEtaOnCluster', 'displayEtaShowEstimate',
+    'displayHint',
 ];
 const QR_MAX_PX = 240;
 
@@ -528,6 +530,31 @@ class CarWithApplication extends OnlineApp {
             const view = model.displayView(this._status, '');
             this._command('display-set', { key: 'panel', on: !view.panel.on }, 'display',
                 view.panel.on ? '扩展区已关闭，原厂 BC 卡片将恢复' : '扩展区已开启');
+        });
+        this._bind('displayHud', () => {
+            const view = model.displayView(this._status, '');
+            this._command('display-set', { key: 'hud', on: !view.hud.on }, 'display',
+                view.hud.on ? 'HUD 导航已关闭，恢复原厂 HUD' : 'HUD 导航已开启');
+        });
+        this._bind('displayHudShowLanes', () => {
+            const view = model.displayView(this._status, '');
+            this._command('display-set', { key: 'hudShowLanes', on: !view.hudShowLanes.on }, 'display',
+                view.hudShowLanes.on ? 'HUD 车道已关闭' : 'HUD 车道已开启');
+        });
+        this._bind('displayHudGoalHint', () => {
+            const view = model.displayView(this._status, '');
+            this._command('display-set', { key: 'hudGoalHint', on: !view.hudGoalHint.on }, 'display',
+                view.hudGoalHint.on ? '目标预告已关闭' : '目标预告已开启');
+        });
+        this._bind('displayEtaOnCluster', () => {
+            const view = model.displayView(this._status, '');
+            this._command('display-set', { key: 'etaOnCluster', on: !view.etaOnCluster.on }, 'display',
+                view.etaOnCluster.on ? '底部 ETA 已关闭' : '底部 ETA 已开启');
+        });
+        this._bind('displayEtaShowEstimate', () => {
+            const view = model.displayView(this._status, '');
+            this._command('display-set', { key: 'etaShowEstimate', on: !view.etaShowEstimate.on }, 'display',
+                view.etaShowEstimate.on ? 'ETA 估算已关闭' : 'ETA 估算已开启');
         });
         this._bind('displayXviewY', () => {
             const view = model.displayView(this._status, '');
@@ -1025,7 +1052,12 @@ class CarWithApplication extends OnlineApp {
             this._pair('displayPanel', display.panel.left, display.panel.right);
             this._pair('displayXviewY', display.xviewY.left, display.xviewY.right);
             this._pair('displayXviewInput', display.xviewInput.left, display.xviewInput.right);
-            this._text('displayHint', '扩展区（顶部 xView 与 BC 功能卡）共用同一 panel 区域；xView 固定在仪表顶部，可调 8-120（默认 22），用旋钮调整或精确输入');
+            this._pair('displayHud', display.hud.left, display.hud.right);
+            this._pair('displayHudShowLanes', display.hudShowLanes.left, display.hudShowLanes.right);
+            this._pair('displayHudGoalHint', display.hudGoalHint.left, display.hudGoalHint.right);
+            this._pair('displayEtaOnCluster', display.etaOnCluster.left, display.etaOnCluster.right);
+            this._pair('displayEtaShowEstimate', display.etaShowEstimate.left, display.etaShowEstimate.right);
+            this._text('displayHint', '扩展区（顶部 xView 与 BC 功能卡）共用同一 panel 区域；xView 固定在仪表顶部，可调 8-120（默认 22），用旋钮调整或精确输入；HUD 导航/底部 ETA 默认关闭，hudProfile 与 etaClusterY 为配置文件项（不经 UI）');
         }
     }
 }

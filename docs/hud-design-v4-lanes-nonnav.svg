@@ -1,0 +1,344 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1800" height="2170" viewBox="0 0 1800 2170" font-family="'Noto Sans SC','Microsoft YaHei',sans-serif">
+<title>HUD v4 非导航车道设计稿 · L-lane 右上安全带 / L-laneh 默认 HIDDEN / reserved.oemSpeedCluster 避让 / 车道格样式（不覆盖 v2.2/v3）</title>
+<desc>carwith-mgu HUD v4 非导航车道设计稿（新增，不覆盖 v2.2/v3）：① 全高 L-lane 右上安全带：main 层 set({y:108}) → (408,108,268,240)，6 格 44×54，世界 x410..674, y114..168，行中心 (542,141)；② 半屏 L-laneh 默认 HIDDEN（rejectReason=half_nonnav_uncalibrated）；③ 运行时避让 reserved.oemSpeedCluster（原厂「限速牌+车速+上方水平线/淡值」簇，待 M1-H 标定）相交 → 整层 HIDDEN（rejectReason=oem_speed_cluster），三种相交情形；④ 车道格四状态样式（推荐 / 可选 / 不可用 / info=LABEL `未划线` 不画箭头）。依据 docs/hud-design-plan-v3.md §4。</desc>
+
+<defs><radialGradient id="boardBg" cx="50%" cy="0%" r="115%"><stop offset="0" stop-color="#0F1A25"/><stop offset=".55" stop-color="#080E15"/><stop offset="1" stop-color="#04070B"/></radialGradient><linearGradient id="panelBg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0B121A"/><stop offset="1" stop-color="#080D13"/></linearGradient><radialGradient id="glass" cx="50%" cy="34%" r="78%"><stop offset="0" stop-color="#101C28"/><stop offset=".55" stop-color="#08121B"/><stop offset="1" stop-color="#04080D"/></radialGradient><pattern id="hatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="9" stroke="#FFB067" stroke-width="1" stroke-opacity=".26"/></pattern><pattern id="hatchRed" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="9" stroke="#FF6E6E" stroke-width="1.2" stroke-opacity=".3"/></pattern><linearGradient id="roadGrad" gradientUnits="userSpaceOnUse" x1="0" y1="34" x2="0" y2="102"><stop offset="0" stop-color="#8EA6BF" stop-opacity=".08"/><stop offset=".55" stop-color="#8EA6BF" stop-opacity=".12"/><stop offset="1" stop-color="#8EA6BF" stop-opacity=".16"/></linearGradient><linearGradient id="whiteGrad" gradientUnits="userSpaceOnUse" x1="0" y1="34" x2="0" y2="102"><stop offset="0" stop-color="#8FA3B8"/><stop offset=".25" stop-color="#C9D6E6"/><stop offset=".75" stop-color="#E4ECF5"/><stop offset="1" stop-color="#FFFFFF"/></linearGradient></defs>
+
+<rect x="0" y="0" width="1800" height="2170" fill="url(#boardBg)"/>
+<text x="56" y="62" font-size="28" font-weight="700" fill="#F2F6FB">HUD v4 · 非导航车道（L-lane / L-laneh / oemSpeedCluster 避让）</text>
+<text x="56" y="92" font-size="12.6" fill="#8EA6BF">非导航不画转向 / 横幅 / 距离 / then / 标题，只画居中车道条 · 导航结束保留 ≤5s · 车道新鲜度：导航 ≤3s / 非导航 ≤5s / 导航结束保留 ≤5s</text>
+<text x="1744" y="62" font-size="12.5" fill="#6F869D" text-anchor="end">v4 · 新增设计稿 · 不覆盖 v2.2/v3 · 仅供评审</text>
+<text x="1744" y="88" font-size="11.8" fill="#6F869D" text-anchor="end">2026-12-31 · 原厂车速簇位置待 M1-H 实拍标定</text>
+<line x1="56" y1="110" x2="1744" y2="110" stroke="#1E2B38" stroke-width="1"/>
+<rect x="56" y="126" width="1688" height="52" rx="12" fill="#121A24" stroke="#2C3E52" stroke-width="1.2"/>
+<rect x="74" y="141" width="26" height="20" fill="url(#hatch)" stroke="#FF9A4A" stroke-width="1.4" stroke-dasharray="4 3"/>
+<text x="110" y="156" font-size="12.2" fill="#FFD7B0">橙色斜线框 = 原厂元素示意 / 待标定值（class=&quot;board-annotation&quot;，实车不绘制）· 亮色实心箭头/胶囊 = class=&quot;display-content&quot; 实际输出</text>
+<rect x="860" y="141" width="26" height="20" fill="none" stroke="#7FD4FF" stroke-width="1.2" stroke-dasharray="6 4"/>
+<text x="894" y="156" font-size="12.2" fill="#CBE8FF">车道格不画「车道」标题；info=LABEL 文字格不画箭头</text>
+<text x="56" y="222" font-size="19" font-weight="700" fill="#E6EEF7">① 全高 L-lane（推荐）· main 层 set({y:108}) → 层矩形 (408,108,268,240) · 6 格 44×54 · 世界 x410..674, y114..168（行中心 542,141）</text>
+<text x="56" y="243" font-size="11.6" fill="#8EA6BF">非导航地图上下文 mapContext.ok、confidence≥0.85、稳定 3 帧、age≤5s → 才显示；高亮仅 confidence≥0.90 且强高亮才采纳（否则全格降为普通可选）</text>
+<g transform="translate(56,280)">
+<rect x="0" y="0" width="800" height="480" rx="14" fill="url(#glass)" stroke="none"/>
+<rect x="0.75" y="0.75" width="798.5" height="478.5" rx="14" fill="none" stroke="#223140" stroke-width="1.5"/>
+<g class="board-annotation">
+<rect x="0" y="0" width="132" height="480" fill="#FF7A7A" fill-opacity="0.05"/>
+<rect x="676" y="0" width="124" height="480" fill="#FF7A7A" fill-opacity="0.05"/>
+<rect x="0" y="0" width="800" height="2170" fill="#FF7A7A" fill-opacity="0.05"/>
+<rect x="0" y="384" width="800" height="96" fill="#FF7A7A" fill-opacity="0.05"/>
+<line x1="132" y1="0" x2="132" y2="480" stroke="#FF8E8E" stroke-opacity="0.55" stroke-dasharray="6 5" stroke-width="1"/>
+<line x1="676" y1="0" x2="676" y2="480" stroke="#FF8E8E" stroke-opacity="0.55" stroke-dasharray="6 5" stroke-width="1"/>
+<line x1="0" y1="100" x2="800" y2="100" stroke="#FF8E8E" stroke-opacity="0.55" stroke-dasharray="6 5" stroke-width="1"/>
+<line x1="0" y1="384" x2="800" y2="384" stroke="#FF8E8E" stroke-opacity="0.7" stroke-dasharray="7 5" stroke-width="1.2"/>
+<text x="10" y="60" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">左条 x&lt;132 禁止</text>
+<text x="420" y="22" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">顶带 y&lt;100 永久避让</text>
+<text x="688" y="240" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">右条</text>
+<text x="688" y="254" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">x&gt;676</text>
+<text x="16" y="410" font-size="11" fill="#FF8E8E" fill-opacity="0.9">底带 y ≥ 384 · 永久禁止绘制</text>
+<rect x="132" y="100" width="544" height="280" fill="none" stroke="#7FD4FF" stroke-width="1.3" stroke-dasharray="7 5" stroke-opacity="0.8"/>
+<path d="M132 114 L132 100 L146 100 M662 100 L676 100 L676 114 M132 366 L132 380 L146 380 M662 380 L676 380 L676 366" fill="none" stroke="#7FD4FF" stroke-width="2"/>
+<text x="136" y="114" font-size="10" fill="#7FD4FF">安全盒 x∈[132,676] y∈[100,380] · 544×280</text>
+<rect x="132" y="202" width="272" height="178" fill="url(#hatch)" stroke="#FFB067" stroke-width="1.2" stroke-dasharray="5 4"/>
+<text x="268" y="300" font-size="12.5" font-weight="700" fill="#FFB067" text-anchor="middle">原厂 ACC/车速 保留区</text>
+<text x="268" y="318" font-size="10.5" fill="#FFB067" text-anchor="middle">x∈[132,404] ∧ y≥202（条件避让）</text>
+<rect x="408" y="108" width="268" height="240" fill="none" stroke="#6EE7A8" stroke-width="1.2" stroke-dasharray="4 3" stroke-opacity="0.75"/>
+<text x="411" y="104" font-size="9.8" fill="#6EE7A8">main set({y:108}) → (408,108,268,240)</text>
+</g>
+<g class="board-annotation" fill="#7FD4FF" fill-opacity="0.78" font-size="9.5">
+<line x1="0" y1="480" x2="0" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="0" y="498" text-anchor="middle">0</text>
+<line x1="100" y1="480" x2="100" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="100" y="498" text-anchor="middle">100</text>
+<line x1="200" y1="480" x2="200" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="200" y="498" text-anchor="middle">200</text>
+<line x1="300" y1="480" x2="300" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="300" y="498" text-anchor="middle">300</text>
+<line x1="400" y1="480" x2="400" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="400" y="498" text-anchor="middle">400</text>
+<line x1="500" y1="480" x2="500" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="500" y="498" text-anchor="middle">500</text>
+<line x1="600" y1="480" x2="600" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="600" y="498" text-anchor="middle">600</text>
+<line x1="700" y1="480" x2="700" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="700" y="498" text-anchor="middle">700</text>
+<line x1="800" y1="480" x2="800" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="800" y="498" text-anchor="middle">800</text>
+<line x1="-7" y1="100" x2="0" y2="100" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="103" text-anchor="end">100</text>
+<line x1="-7" y1="200" x2="0" y2="200" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="203" text-anchor="end">200</text>
+<line x1="-7" y1="300" x2="0" y2="300" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="303" text-anchor="end">300</text>
+<line x1="-7" y1="400" x2="0" y2="400" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="403" text-anchor="end">400</text>
+</g>
+<text x="0" y="-14" font-size="13.5" font-weight="700" fill="#F2F6FB">L-lane · 全高非导航（只用 main 层；无 banner / 无 then / 无转向 / 无距离）</text>
+<text x="0" y="512" font-size="10.8" fill="#8EA6BF">世界 800×480 · main 层矩形 (408,108,268,240)（层 set({y:108})）· 车道 6 格 44×54 世界 x410..674, y114..168 · 行中心 (542,141) · 例：5 普通 + 1 推荐（第 4 格）</text>
+</g>
+<g transform="translate(56,280)"><g class="display-content">
+<polyline points="436.24,162.91 436.24,139.96 423.53,139.96" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6.26" stroke-linecap="round" stroke-linejoin="round"/><polygon points="423.53,131.61 423.53,148.30 415.27,139.96" fill="#8EA6BF" fill-opacity="0.65"/>
+<polyline points="476.00,162.91 476.00,138.39" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6.26" stroke-linecap="round" stroke-linejoin="round"/><polygon points="476.00,122.22 483.62,137.87 468.38,137.87" fill="#8EA6BF" fill-opacity="0.65"/>
+<line x1="454.00" y1="117.00" x2="454.00" y2="165.00" stroke="#8EA6BF" stroke-width="2.0" stroke-opacity="0.4"/>
+<polyline points="520.00,162.91 520.00,138.39" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6.26" stroke-linecap="round" stroke-linejoin="round"/><polygon points="520.00,122.22 527.62,137.87 512.38,137.87" fill="#8EA6BF" fill-opacity="0.65"/>
+<line x1="498.00" y1="117.00" x2="498.00" y2="165.00" stroke="#8EA6BF" stroke-width="2.0" stroke-opacity="0.4"/>
+<rect x="544.00" y="115.00" width="40.00" height="52.00" rx="11.0" fill="#FF9A4A" fill-opacity="0.12" stroke="#FF9A4A" stroke-width="3"/>
+<polyline points="564.00,162.91 564.00,138.39" fill="none" stroke="#F2F6FB" stroke-opacity="1.0" stroke-width="6.26" stroke-linecap="round" stroke-linejoin="round"/><polygon points="564.00,122.22 571.62,137.87 556.38,137.87" fill="#FF9A4A" fill-opacity="1.0"/>
+<line x1="542.00" y1="117.00" x2="542.00" y2="165.00" stroke="#8EA6BF" stroke-width="2.0" stroke-opacity="0.4"/>
+<polyline points="608.00,162.91 608.00,138.39" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6.26" stroke-linecap="round" stroke-linejoin="round"/><polygon points="608.00,122.22 615.62,137.87 600.38,137.87" fill="#8EA6BF" fill-opacity="0.65"/>
+<line x1="586.00" y1="117.00" x2="586.00" y2="165.00" stroke="#8EA6BF" stroke-width="2.0" stroke-opacity="0.4"/>
+<rect x="632.00" y="115.00" width="40.00" height="52.00" rx="11.0" fill="none" stroke="#8EA6BF" stroke-width="2" stroke-opacity="0.35" stroke-dasharray="4 4"/>
+<g transform="translate(1304.00,0) scale(-1,1)"><polyline points="4.24,162.91 4.24,139.96 -8.47,139.96" fill="none" stroke="#8EA6BF" stroke-opacity="0.35" stroke-width="6.26" stroke-linecap="round" stroke-linejoin="round"/><polygon points="-8.47,131.61 -8.47,148.30 -16.73,139.96" fill="#8EA6BF" fill-opacity="0.35"/></g>
+<line x1="639.68" y1="122.64" x2="664.32" y2="159.36" stroke="#6F869D" stroke-width="2" stroke-opacity="0.45" stroke-linecap="round"/>
+<line x1="630.00" y1="117.00" x2="630.00" y2="165.00" stroke="#8EA6BF" stroke-width="2.0" stroke-opacity="0.4"/>
+</g><g class="board-annotation">
+<rect x="410" y="114" width="264" height="54" fill="none" stroke="#6EE7A8" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="410" y="182" font-size="9.2" fill="#6EE7A8">L-lane 内容 世界 x410..674, y114..168（中心 542,141）· 6 格 44×54 · 胶囊 40×52 r11</text>
+<text x="410" y="196" font-size="9.2" fill="#7FD4FF">main 层矩形 x408..676, y108..348（局部内绘制：局部 = 世界 − (408,108)）</text>
+</g></g>
+<rect x="920" y="266" width="824" height="560" rx="12" fill="#0C141D" stroke="#243448" stroke-width="1.2"/>
+<text x="938" y="292" font-size="14.2" font-weight="700" fill="#FF9A4A">L-lane 契约（全高非导航车道）</text>
+<line x1="938" y1="302" x2="1726" y2="302" stroke="#1D2B3A" stroke-width="1"/>
+<text x="938" y="324.0" font-size="11.6" font-weight="700" fill="#7FD4FF"> 层：复用 main，layer.set({y:108}) → 层矩形 (408,108,268,240)（默认 main 是 (408,140,268,240)）</text>
+<text x="938" y="344.4" font-size="11.6" font-weight="400" fill="#D5E3F2">  层局部 = 世界 − (408,108)。车道 6 格 44×54，世界 x410..674, y114..168，行中心 (542,141)</text>
+<text x="938" y="364.8" font-size="11.6" font-weight="400" fill="#D5E3F2">  即局部 x2..266, y6..60；与 676/132 安全边、顶带 y&lt;100、左下原厂区均无冲突（本行在 y114..168，位于保留区 y≥202 之上）</text>
+<text x="938" y="385.2" font-size="11.6" font-weight="400" fill="#D5E3F2">只画车道条：不画横幅 / then / 转向图标 / 距离 / 进度条 / 标题；其余全部透明（alpha=0）</text>
+<text x="938" y="405.6" font-size="11.6" font-weight="700" fill="#7FD4FF"> 显示条件（全部满足，见 §4 / plan v2.2 §3.4.5）</text>
+<text x="938" y="426.0" font-size="11.6" font-weight="400" fill="#D5E3F2">  display.hud &amp;&amp; hudShowLanes &amp;&amp; hudNonNavLanes（默认 true）· 无让出/冲突 · state∈{S2,S4} · displayable=true</text>
+<text x="938" y="446.4" font-size="11.6" font-weight="400" fill="#D5E3F2">  confidence≥0.85 · stableFrames≥3 · mapContext.ok=true · quality.geometryOk=true · age≤5000 ms</text>
+<text x="938" y="466.8" font-size="11.6" font-weight="700" fill="#7FD4FF"> 高亮采纳：仅 confidence≥0.90 且强高亮 → 橙胶囊；否则全格 hi=false（普通可选）</text>
+<text x="938" y="487.2" font-size="11.6" font-weight="400" fill="#6EE7A8"> 导航结束保留：navEndHoldUntil = navInactiveSince + 5000 ms，期间显示最后有效行（最多 5s）；明确拒绝/过期立即清空</text>
+<text x="938" y="507.6" font-size="11.6" font-weight="400" fill="#FFC9B0"> 非导航禁画：转向、路名横幅、距离、then、出口徽章、进度条、「车道」标题</text>
+<text x="938" y="528.0" font-size="11.6" font-weight="400" fill="#FFC9B0"> 待 M1-H 标定：reserved.oemSpeedCluster（原厂「限速牌 + 车速 + 上方水平线/淡值」）实际画布位置；一旦与本行 y 带相交 → 整层 HIDDE</text>
+<text x="938" y="548.4" font-size="11.6" font-weight="400" fill="#FFC9B0">  N</text>
+<text x="938" y="568.8" font-size="11.6" font-weight="400" fill="#6EE7A8"> 垂直位置说明：v2.2 原 L-lane 居中方案行中心 (542,260)（局部 y93..147）与实拍原厂车速簇在画布上推估范围冲突 → 改「右上安全带」y10</text>
+<text x="938" y="589.2" font-size="11.6" font-weight="400" fill="#6EE7A8">  8..</text>
+<text x="938" y="609.6" font-size="11.6" font-weight="400" fill="#D5E3F2">  本行位于安全盒顶部（y108），完全避开左下原厂 ACC 保留区（y≥202）与原厂车速簇的保守推估框</text>
+<text x="56" y="870" font-size="19" font-weight="700" fill="#E6EEF7">② 半屏 L-laneh 默认 HIDDEN（rejectReason=half_nonnav_uncalibrated）· ③ 运行时避让 reserved.oemSpeedCluster 三种相交情形</text>
+<g transform="translate(56,916)">
+<rect x="0" y="0" width="800" height="480" rx="14" fill="url(#glass)" stroke="none"/>
+<rect x="0.75" y="0.75" width="798.5" height="478.5" rx="14" fill="none" stroke="#223140" stroke-width="1.5"/>
+<g class="board-annotation">
+<rect x="0" y="0" width="132" height="480" fill="#FF7A7A" fill-opacity="0.05"/>
+<rect x="676" y="0" width="124" height="480" fill="#FF7A7A" fill-opacity="0.05"/>
+<rect x="0" y="0" width="800" height="2170" fill="#FF7A7A" fill-opacity="0.05"/>
+<rect x="0" y="384" width="800" height="96" fill="#FF7A7A" fill-opacity="0.05"/>
+<line x1="132" y1="0" x2="132" y2="480" stroke="#FF8E8E" stroke-opacity="0.55" stroke-dasharray="6 5" stroke-width="1"/>
+<line x1="676" y1="0" x2="676" y2="480" stroke="#FF8E8E" stroke-opacity="0.55" stroke-dasharray="6 5" stroke-width="1"/>
+<line x1="0" y1="100" x2="800" y2="100" stroke="#FF8E8E" stroke-opacity="0.55" stroke-dasharray="6 5" stroke-width="1"/>
+<line x1="0" y1="384" x2="800" y2="384" stroke="#FF8E8E" stroke-opacity="0.7" stroke-dasharray="7 5" stroke-width="1.2"/>
+<text x="10" y="60" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">左条 x&lt;132 禁止</text>
+<text x="420" y="22" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">顶带 y&lt;100 永久避让</text>
+<text x="688" y="240" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">右条</text>
+<text x="688" y="254" font-size="10.5" fill="#FF8E8E" fill-opacity="0.85">x&gt;676</text>
+<text x="16" y="410" font-size="11" fill="#FF8E8E" fill-opacity="0.9">底带 y ≥ 384 · 永久禁止绘制</text>
+<rect x="132" y="100" width="544" height="280" fill="none" stroke="#7FD4FF" stroke-width="1.3" stroke-dasharray="7 5" stroke-opacity="0.8"/>
+<path d="M132 114 L132 100 L146 100 M662 100 L676 100 L676 114 M132 366 L132 380 L146 380 M662 380 L676 380 L676 366" fill="none" stroke="#7FD4FF" stroke-width="2"/>
+<text x="136" y="114" font-size="10" fill="#7FD4FF">安全盒 x∈[132,676] y∈[100,380] · 544×280</text>
+<rect x="132" y="228" width="544" height="156" fill="none" stroke="#7FD4FF" stroke-width="1.2" stroke-dasharray="6 4" stroke-opacity="0.6"/>
+<text x="136" y="244" font-size="10" fill="#7FD4FF">半屏标称盒 y∈[228,384] · 544×156</text>
+<line x1="132" y1="208" x2="676" y2="208" stroke="#FFD479" stroke-width="1" stroke-dasharray="4 3"/>
+<text x="672" y="204" font-size="10" fill="#FFD479" text-anchor="end">溢出包络上限 y=208（向上 ≤20px）</text>
+<rect x="440" y="212" width="208" height="170" fill="none" stroke="#6F869D" stroke-width="1.2" stroke-dasharray="4 3" stroke-opacity="0.75"/>
+<text x="443" y="208" font-size="9.8" fill="#6F869D">main_h（HIDDEN，不建层 / visible:false）</text>
+</g>
+<g class="board-annotation" fill="#7FD4FF" fill-opacity="0.78" font-size="9.5">
+<line x1="0" y1="480" x2="0" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="0" y="498" text-anchor="middle">0</text>
+<line x1="100" y1="480" x2="100" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="100" y="498" text-anchor="middle">100</text>
+<line x1="200" y1="480" x2="200" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="200" y="498" text-anchor="middle">200</text>
+<line x1="300" y1="480" x2="300" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="300" y="498" text-anchor="middle">300</text>
+<line x1="400" y1="480" x2="400" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="400" y="498" text-anchor="middle">400</text>
+<line x1="500" y1="480" x2="500" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="500" y="498" text-anchor="middle">500</text>
+<line x1="600" y1="480" x2="600" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="600" y="498" text-anchor="middle">600</text>
+<line x1="700" y1="480" x2="700" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="700" y="498" text-anchor="middle">700</text>
+<line x1="800" y1="480" x2="800" y2="486" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="800" y="498" text-anchor="middle">800</text>
+<line x1="-7" y1="100" x2="0" y2="100" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="103" text-anchor="end">100</text>
+<line x1="-7" y1="200" x2="0" y2="200" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="203" text-anchor="end">200</text>
+<line x1="-7" y1="300" x2="0" y2="300" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="303" text-anchor="end">300</text>
+<line x1="-7" y1="400" x2="0" y2="400" stroke="#7FD4FF" stroke-width="1" stroke-opacity="0.5"/>
+<text x="-10" y="403" text-anchor="end">400</text>
+</g>
+<text x="0" y="-14" font-size="13.5" font-weight="700" fill="#F2F6FB">半屏非导航 · L-laneh 默认不显示（整层 HIDDEN）</text>
+<text x="0" y="512" font-size="10.8" fill="#8EA6BF">原因：半屏可见区 y∈[208,384] 内原厂限速牌+车速簇位置未标定；任何 R 像素都有叠字风险 → 默认关闭，待 M1-H 标定后才可启用</text>
+</g>
+<g transform="translate(56,916)"><g class="board-annotation">
+<rect x="502" y="236" width="170" height="104" rx="10" fill="url(#hatchRed)" stroke="#FF8E8E" stroke-width="1.6" stroke-dasharray="6 4"/>
+<text x="587" y="272" font-size="14" font-weight="700" fill="#FF8E8E" text-anchor="middle">L-laneh = HIDDEN</text>
+<text x="587" y="292" font-size="8.6" fill="#FF8E8E" text-anchor="middle">rejectReason =</text>
+<text x="587" y="304" font-size="8.6" fill="#FF8E8E" text-anchor="middle">half_nonnav_uncalibrated</text>
+<text x="587" y="324" font-size="9.2" fill="#FF8E8E" text-anchor="middle">半屏非导航不画任何车道像素</text>
+<rect x="276" y="224" width="210" height="104" rx="8" fill="url(#hatch)" stroke="#FF9A4A" stroke-width="1.4" stroke-dasharray="6 4"/>
+<text x="381" y="262" font-size="10.4" fill="#C9D6E6" fill-opacity="0.7" text-anchor="middle">原厂限速圆牌 + 车速 +</text>
+<text x="381" y="278" font-size="10.4" fill="#C9D6E6" fill-opacity="0.7" text-anchor="middle">上方水平线 / 淡值</text>
+<text x="381" y="298" font-size="10" fill="#FF9A4A" text-anchor="middle">待 M1-H 标定（保守推估框）</text>
+<text x="381" y="314" font-size="9.2" fill="#FF9A4A" text-anchor="middle">x 276..486 · y 224..328</text>
+</g></g>
+<rect x="920" y="892" width="824" height="500" rx="12" fill="#0C141D" stroke="#243448" stroke-width="1.2"/>
+<text x="938" y="918" font-size="14" font-weight="700" fill="#FF9A4A">reserved.oemSpeedCluster 相交检查（任一相交 → 整层 HIDDEN，rejectReason=oem_speed_cluster）</text>
+<text x="938" y="940" font-size="11.2" fill="#8EA6BF">检查对象：L-lane 6 格内容矩形 (410,114,264,54) ∩ reserved.oemSpeedCluster（待 M1-H）非空 → HIDDEN；半屏因未标定直接 HIDDEN。</text>
+<rect x="942" y="960" width="240" height="230" rx="10" fill="#070E16" stroke="#253649" stroke-width="1.2"/>
+<text x="952" y="980" font-size="11.4" font-weight="700" fill="#FFC9B0">情形 A · 车速簇上移，压住车道行上半</text>
+<text x="952" y="998" font-size="9.4" fill="#8EA6BF">限速/车速簇框向上进入 y114..168</text>
+<rect x="952" y="1020" width="220" height="54" fill="none" stroke="#6EE7A8" stroke-width="1.2" stroke-dasharray="4 3"/>
+<rect x="972" y="1004" width="200" height="42" rx="8" fill="url(#hatch)" stroke="#FF9A4A" stroke-width="1.4" stroke-dasharray="5 4"/>
+<rect x="952" y="1024" width="220" height="24" fill="#FF7A7A" fill-opacity="0.08" stroke="#FF8E8E" stroke-width="1" stroke-dasharray="3 2"/>
+<text x="1062" y="1040" font-size="13" font-weight="700" fill="#FF8E8E" text-anchor="middle">∩ 非空 → HIDDEN</text>
+<text x="978" y="1078" font-size="10" fill="#FF8E8E">rejectReason = oem_speed_cluster</text>
+<text x="952" y="1100" font-size="9.6" fill="#8EA6BF">车道行 (410,114,264,54)</text>
+<text x="952" y="1118" font-size="9.6" fill="#FF9A4A">reserved.oemSpeedCluster（待 M1-H）</text>
+<text x="952" y="1136" font-size="9.6" fill="#6F869D">整层不发送新帧；下一轮询（≤125ms）重查</text>
+<text x="952" y="1152" font-size="9.6" fill="#6F869D">恢复：簇离开后且其它条件仍满足 → 整帧重传</text>
+<text x="952" y="1168" font-size="9.6" fill="#6F869D">对象不同不影响：车道行永不让位于文字重叠</text>
+<rect x="1210" y="960" width="240" height="230" rx="10" fill="#070E16" stroke="#253649" stroke-width="1.2"/>
+<text x="1220" y="980" font-size="11.4" font-weight="700" fill="#FFC9B0">情形 B · 车速簇下移，压住车道行下半</text>
+<text x="1220" y="998" font-size="9.4" fill="#8EA6BF">簇框向上越过 y=168</text>
+<rect x="1220" y="1020" width="220" height="54" fill="none" stroke="#6EE7A8" stroke-width="1.2" stroke-dasharray="4 3"/>
+<rect x="1240" y="1042" width="200" height="42" rx="8" fill="url(#hatch)" stroke="#FF9A4A" stroke-width="1.4" stroke-dasharray="5 4"/>
+<rect x="1220" y="1024" width="220" height="24" fill="#FF7A7A" fill-opacity="0.08" stroke="#FF8E8E" stroke-width="1" stroke-dasharray="3 2"/>
+<text x="1330" y="1040" font-size="13" font-weight="700" fill="#FF8E8E" text-anchor="middle">∩ 非空 → HIDDEN</text>
+<text x="1246" y="1078" font-size="10" fill="#FF8E8E">rejectReason = oem_speed_cluster</text>
+<text x="1220" y="1100" font-size="9.6" fill="#8EA6BF">车道行 (410,114,264,54)</text>
+<text x="1220" y="1118" font-size="9.6" fill="#FF9A4A">reserved.oemSpeedCluster（待 M1-H）</text>
+<text x="1220" y="1136" font-size="9.6" fill="#6F869D">整层不发送新帧；下一轮询（≤125ms）重查</text>
+<text x="1220" y="1152" font-size="9.6" fill="#6F869D">恢复：簇离开后且其它条件仍满足 → 整帧重传</text>
+<text x="1220" y="1168" font-size="9.6" fill="#6F869D">对象不同不影响：车道行永不让位于文字重叠</text>
+<rect x="1478" y="960" width="240" height="230" rx="10" fill="#070E16" stroke="#253649" stroke-width="1.2"/>
+<text x="1488" y="980" font-size="11.4" font-weight="700" fill="#FFC9B0">情形 C · 横向错位但重叠（原厂簇在右）</text>
+<text x="1488" y="998" font-size="9.4" fill="#8EA6BF">原厂簇 x 与 410..674 有交集</text>
+<rect x="1488" y="1020" width="220" height="54" fill="none" stroke="#6EE7A8" stroke-width="1.2" stroke-dasharray="4 3"/>
+<rect x="1564" y="1016" width="140" height="60" rx="8" fill="url(#hatch)" stroke="#FF9A4A" stroke-width="1.4" stroke-dasharray="5 4"/>
+<rect x="1488" y="1024" width="220" height="24" fill="#FF7A7A" fill-opacity="0.08" stroke="#FF8E8E" stroke-width="1" stroke-dasharray="3 2"/>
+<text x="1598" y="1040" font-size="13" font-weight="700" fill="#FF8E8E" text-anchor="middle">∩ 非空 → HIDDEN</text>
+<text x="1514" y="1078" font-size="10" fill="#FF8E8E">rejectReason = oem_speed_cluster</text>
+<text x="1488" y="1100" font-size="9.6" fill="#8EA6BF">车道行 (410,114,264,54)</text>
+<text x="1488" y="1118" font-size="9.6" fill="#FF9A4A">reserved.oemSpeedCluster（待 M1-H）</text>
+<text x="1488" y="1136" font-size="9.6" fill="#6F869D">整层不发送新帧；下一轮询（≤125ms）重查</text>
+<text x="1488" y="1152" font-size="9.6" fill="#6F869D">恢复：簇离开后且其它条件仍满足 → 整帧重传</text>
+<text x="1488" y="1168" font-size="9.6" fill="#6F869D">对象不同不影响：车道行永不让位于文字重叠</text>
+<text x="938" y="1234.0" font-size="11.2" fill="#FFC9B0">规则：检查在 §4.1 优先级 6/7（非导航 SHOW）之前执行；相交 → 不进入 SHOW，直接 HIDDEN 并写 rejectReason=oem_speed_cluster。</text>
+<text x="938" y="1260.0" font-size="11.2" fill="#8EA6BF">HUD 不从 reserved 推出其它位置迁移（不自动下移/右移）。reserved.oemSpeedCluster 初始值 = M1-H 前的保守推估框 (290,235,230,100)，M1-H</text>
+<text x="938" y="1278.0" font-size="11.2" fill="#8EA6BF">   后回填真实框。</text>
+<text x="938" y="1304.0" font-size="11.2" fill="#8EA6BF">若 M1-H 证明半屏无该簇（或位置 y＞380）→ hudNonNavHalfLanes 可改为 true，L-laneh 启用 main_h 层 5 格 34×50 中心 x=544。</text>
+<text x="938" y="1348.0" font-size="11.2" fill="#8EA6BF">debug：/run/carwith/hud.json 记录 lanesRejectReason；调试文件清单新增 lanes.json / eta.json / hud.json / vision.json / cluster-e</text>
+<text x="938" y="1366.0" font-size="11.2" fill="#8EA6BF">  ta.json。</text>
+<text x="56" y="1482" font-size="19" font-weight="700" fill="#E6EEF7">④ 车道格四状态样式（推荐 / 可选 / 不可用 / info=LABEL `未划线`）· 三种尺寸档：L1 36×48 r10 · L-lane 40×52 r11（44×54 格）· 半屏 30×46 r8</text>
+<rect x="56" y="1532" width="410" height="220" rx="12" fill="url(#panelBg)" stroke="#1A2635" stroke-width="1.2"/>
+<text x="70" y="1556" font-size="12.6" font-weight="700" fill="#FF9A4A">推荐 hi=true</text>
+<text x="70" y="1576" font-size="10.2" fill="#8EA6BF">white arrow + orange head #FF9A4A · 胶囊 3px</text>
+<text x="70" y="1592" font-size="10.2" fill="#8EA6BF"> 圆角描边橙 · 12% 橙填充</text>
+<g class="display-content">
+<rect x="72.00" y="1609.00" width="40.00" height="52.00" rx="11.0" fill="#FF9A4A" fill-opacity="0.12" stroke="#FF9A4A" stroke-width="3"/>
+<polyline points="92.00,1656.91 92.00,1632.39" fill="none" stroke="#F2F6FB" stroke-opacity="1.0" stroke-width="6.26" stroke-linecap="round" stroke-linejoin="round"/><polygon points="92.00,1616.22 99.62,1631.87 84.38,1631.87" fill="#FF9A4A" fill-opacity="1.0"/>
+</g>
+<g class="display-content">
+<rect x="124.00" y="1609.00" width="40.00" height="52.00" rx="11.0" fill="#FF9A4A" fill-opacity="0.12" stroke="#FF9A4A" stroke-width="3"/>
+<polyline points="148.24,1656.91 148.24,1633.96 135.53,1633.96" fill="none" stroke="#F2F6FB" stroke-opacity="1.0" stroke-width="6.26" stroke-linecap="round" stroke-linejoin="round"/><polygon points="135.53,1625.61 135.53,1642.30 127.27,1633.96" fill="#FF9A4A" fill-opacity="1.0"/>
+</g>
+<line x1="122.0" y1="1611" x2="122.0" y2="1659" stroke="#8EA6BF" stroke-width="2" stroke-opacity="0.4"/>
+<g class="display-content">
+<rect x="176.00" y="1609.00" width="40.00" height="52.00" rx="11.0" fill="#FF9A4A" fill-opacity="0.12" stroke="#FF9A4A" stroke-width="3"/>
+<path d="M204.47,1656.91 L204.47,1620.39 Q204.47,1620.39 194.41,1620.39 L188.59,1631.87" fill="none" stroke="#F2F6FB" stroke-opacity="1.0" stroke-width="5.63" stroke-linecap="round" stroke-linejoin="round"/><polygon points="188.59,1632.91 182.87,1632.91 188.59,1644.39" fill="#FF9A4A" fill-opacity="1.0"/>
+</g>
+<line x1="174.0" y1="1611" x2="174.0" y2="1659" stroke="#8EA6BF" stroke-width="2" stroke-opacity="0.4"/>
+<text x="70" y="1688" font-size="9.8" fill="#6F869D">L-lane 44×54 格 · 胶囊 3px r11 · 分隔线 2px #8EA6BF@40%（半屏 1.5px）</text>
+<text x="70" y="1706" font-size="9.8" fill="#6F869D">推荐填充 C_ACCENT@12%；不可用 35%+虚线胶囊+斜线；LABEL 无箭头</text>
+<text x="70" y="1724" font-size="9.8" fill="#6F869D">不画「车道」标题；格内箭头保持 2D 扁平（不透视）</text>
+<rect x="488" y="1532" width="410" height="220" rx="12" fill="url(#panelBg)" stroke="#1A2635" stroke-width="1.2"/>
+<text x="502" y="1556" font-size="12.6" font-weight="700" fill="#FF9A4A">可选 hi=false</text>
+<text x="502" y="1576" font-size="10.2" fill="#8EA6BF">箭头 #8EA6BF @65% · 无胶囊 · 无填充</text>
+<text x="502" y="1592" font-size="10.2" fill="#8EA6BF"></text>
+<g class="display-content">
+<polyline points="524.00,1656.91 524.00,1632.39" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6.26" stroke-linecap="round" stroke-linejoin="round"/><polygon points="524.00,1616.22 531.62,1631.87 516.38,1631.87" fill="#8EA6BF" fill-opacity="0.65"/>
+</g>
+<g class="display-content">
+<polyline points="580.24,1656.91 580.24,1633.96 567.53,1633.96" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6.26" stroke-linecap="round" stroke-linejoin="round"/><polygon points="567.53,1625.61 567.53,1642.30 559.27,1633.96" fill="#8EA6BF" fill-opacity="0.65"/>
+</g>
+<line x1="554.0" y1="1611" x2="554.0" y2="1659" stroke="#8EA6BF" stroke-width="2" stroke-opacity="0.4"/>
+<g class="display-content">
+<g transform="translate(1256.00,0) scale(-1,1)"><polyline points="3.18,1656.91 3.18,1637.09 0.00,1628.22 -5.82,1628.22" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="5.63" stroke-linecap="round" stroke-linejoin="round"/><polygon points="-5.82,1620.60 -5.82,1635.83 -14.61,1628.22" fill="#8EA6BF" fill-opacity="0.65"/></g>
+</g>
+<line x1="606.0" y1="1611" x2="606.0" y2="1659" stroke="#8EA6BF" stroke-width="2" stroke-opacity="0.4"/>
+<text x="502" y="1688" font-size="9.8" fill="#6F869D">L-lane 44×54 格 · 胶囊 3px r11 · 分隔线 2px #8EA6BF@40%（半屏 1.5px）</text>
+<text x="502" y="1706" font-size="9.8" fill="#6F869D">推荐填充 C_ACCENT@12%；不可用 35%+虚线胶囊+斜线；LABEL 无箭头</text>
+<text x="502" y="1724" font-size="9.8" fill="#6F869D">不画「车道」标题；格内箭头保持 2D 扁平（不透视）</text>
+<rect x="920" y="1532" width="410" height="220" rx="12" fill="url(#panelBg)" stroke="#1A2635" stroke-width="1.2"/>
+<text x="934" y="1556" font-size="12.6" font-weight="700" fill="#FF9A4A">不可用 BLOCKED</text>
+<text x="934" y="1576" font-size="10.2" fill="#8EA6BF">35% 亮度 + 虚线胶囊 + 斜线（不画橙，不画 glow）</text>
+<text x="934" y="1592" font-size="10.2" fill="#8EA6BF"></text>
+<g class="display-content">
+<rect x="936.00" y="1609.00" width="40.00" height="52.00" rx="11.0" fill="none" stroke="#8EA6BF" stroke-width="2" stroke-opacity="0.35" stroke-dasharray="4 4"/>
+<g transform="translate(1912.00,0) scale(-1,1)"><polyline points="4.24,1656.91 4.24,1633.96 -8.47,1633.96" fill="none" stroke="#8EA6BF" stroke-opacity="0.35" stroke-width="6.26" stroke-linecap="round" stroke-linejoin="round"/><polygon points="-8.47,1625.61 -8.47,1642.30 -16.73,1633.96" fill="#8EA6BF" fill-opacity="0.35"/></g>
+<line x1="943.68" y1="1616.64" x2="968.32" y2="1653.36" stroke="#6F869D" stroke-width="2" stroke-opacity="0.45" stroke-linecap="round"/>
+</g>
+<text x="934" y="1688" font-size="9.8" fill="#6F869D">L-lane 44×54 格 · 胶囊 3px r11 · 分隔线 2px #8EA6BF@40%（半屏 1.5px）</text>
+<text x="934" y="1706" font-size="9.8" fill="#6F869D">推荐填充 C_ACCENT@12%；不可用 35%+虚线胶囊+斜线；LABEL 无箭头</text>
+<text x="934" y="1724" font-size="9.8" fill="#6F869D">不画「车道」标题；格内箭头保持 2D 扁平（不透视）</text>
+<rect x="1352" y="1532" width="410" height="220" rx="12" fill="url(#panelBg)" stroke="#1A2635" stroke-width="1.2"/>
+<text x="1366" y="1556" font-size="12.6" font-weight="700" fill="#FF9A4A">info=LABEL（`未划线`）</text>
+<text x="1366" y="1576" font-size="10.2" fill="#8EA6BF">不画箭头：只画分隔线 + 可选 `…` 省略点（3 点 r=2 #8EA6BF 65</text>
+<text x="1366" y="1592" font-size="10.2" fill="#8EA6BF">%）</text>
+<g class="display-content">
+<circle cx="1379.00" cy="1635.00" r="2" fill="#8EA6BF" fill-opacity="0.65"/>
+<circle cx="1388.00" cy="1635.00" r="2" fill="#8EA6BF" fill-opacity="0.65"/>
+<circle cx="1397.00" cy="1635.00" r="2" fill="#8EA6BF" fill-opacity="0.65"/>
+</g>
+<text x="1366" y="1688" font-size="9.8" fill="#6F869D">L-lane 44×54 格 · 胶囊 3px r11 · 分隔线 2px #8EA6BF@40%（半屏 1.5px）</text>
+<text x="1366" y="1706" font-size="9.8" fill="#6F869D">推荐填充 C_ACCENT@12%；不可用 35%+虚线胶囊+斜线；LABEL 无箭头</text>
+<text x="1366" y="1724" font-size="9.8" fill="#6F869D">不画「车道」标题；格内箭头保持 2D 扁平（不透视）</text>
+<text x="56" y="1782" font-size="13" font-weight="700" fill="#E6EEF7">尺寸档对照（6 格满窗）：</text>
+<text x="250" y="1782" font-size="11.2" fill="#8EA6BF">L1 导航全高 · 36×48 r10 · 全宽 216（x422..638）</text>
+<rect x="56" y="1792" width="760" height="70" rx="10" fill="#070E16" stroke="#253649" stroke-width="1"/>
+<g transform="translate(0,0)"><g class="display-content">
+<rect x="152.00" y="1805.00" width="32.00" height="46.00" rx="10.0" fill="#FF9A4A" fill-opacity="0.12" stroke="#FF9A4A" stroke-width="3"/>
+<polyline points="171.29,1847.17 171.29,1827.09 161.41,1827.09" fill="none" stroke="#F2F6FB" stroke-opacity="1.0" stroke-width="5.48" stroke-linecap="round" stroke-linejoin="round"/><polygon points="161.41,1819.78 161.41,1834.39 154.99,1827.09" fill="#FF9A4A" fill-opacity="1.0"/>
+<polyline points="204.00,1847.17 204.00,1825.72" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="5.48" stroke-linecap="round" stroke-linejoin="round"/><polygon points="204.00,1811.57 209.93,1825.26 198.07,1825.26" fill="#8EA6BF" fill-opacity="0.65"/>
+<line x1="186.00" y1="1807.00" x2="186.00" y2="1849.00" stroke="#8EA6BF" stroke-width="2.0" stroke-opacity="0.4"/>
+<polyline points="240.00,1847.17 240.00,1825.72" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="5.48" stroke-linecap="round" stroke-linejoin="round"/><polygon points="240.00,1811.57 245.93,1825.26 234.07,1825.26" fill="#8EA6BF" fill-opacity="0.65"/>
+<line x1="222.00" y1="1807.00" x2="222.00" y2="1849.00" stroke="#8EA6BF" stroke-width="2.0" stroke-opacity="0.4"/>
+<rect x="260.00" y="1805.00" width="32.00" height="46.00" rx="10.0" fill="none" stroke="#8EA6BF" stroke-width="2" stroke-opacity="0.35" stroke-dasharray="4 4"/>
+<polyline points="276.00,1847.17 276.00,1825.72" fill="none" stroke="#8EA6BF" stroke-opacity="0.35" stroke-width="5.48" stroke-linecap="round" stroke-linejoin="round"/><polygon points="276.00,1811.57 281.93,1825.26 270.07,1825.26" fill="#8EA6BF" fill-opacity="0.35"/>
+<line x1="265.92" y1="1811.68" x2="286.08" y2="1844.32" stroke="#6F869D" stroke-width="2" stroke-opacity="0.45" stroke-linecap="round"/>
+<line x1="258.00" y1="1807.00" x2="258.00" y2="1849.00" stroke="#8EA6BF" stroke-width="2.0" stroke-opacity="0.4"/>
+<polyline points="312.00,1847.17 312.00,1825.72" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="5.48" stroke-linecap="round" stroke-linejoin="round"/><polygon points="312.00,1811.57 317.93,1825.26 306.07,1825.26" fill="#8EA6BF" fill-opacity="0.65"/>
+<line x1="294.00" y1="1807.00" x2="294.00" y2="1849.00" stroke="#8EA6BF" stroke-width="2.0" stroke-opacity="0.4"/>
+
+<line x1="330.00" y1="1807.00" x2="330.00" y2="1849.00" stroke="#8EA6BF" stroke-width="2.0" stroke-opacity="0.4"/>
+</g></g>
+<text x="520" y="1786" font-size="11.2" fill="#8EA6BF">半屏 · 30×46 r8 · 全宽 150（x459..609 居中 x=534）· 分隔线 1.5px</text>
+<g class="display-content">
+<rect x="617.00" y="1805.00" width="26.00" height="44.00" rx="8.0" fill="#FF9A4A" fill-opacity="0.12" stroke="#FF9A4A" stroke-width="3"/>
+<polyline points="632.59,1845.26 632.59,1826.13 624.82,1826.13" fill="none" stroke="#F2F6FB" stroke-opacity="1.0" stroke-width="5.22" stroke-linecap="round" stroke-linejoin="round"/><polygon points="624.82,1819.17 624.82,1833.09 619.78,1826.13" fill="#FF9A4A" fill-opacity="1.0"/>
+<polyline points="660.00,1845.26 660.00,1824.83" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="5.22" stroke-linecap="round" stroke-linejoin="round"/><polygon points="660.00,1811.35 664.66,1824.39 655.34,1824.39" fill="#8EA6BF" fill-opacity="0.65"/>
+<line x1="645.00" y1="1807.00" x2="645.00" y2="1847.00" stroke="#8EA6BF" stroke-width="1.5" stroke-opacity="0.4"/>
+<polyline points="690.00,1845.26 690.00,1824.83" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="5.22" stroke-linecap="round" stroke-linejoin="round"/><polygon points="690.00,1811.35 694.66,1824.39 685.34,1824.39" fill="#8EA6BF" fill-opacity="0.65"/>
+<line x1="675.00" y1="1807.00" x2="675.00" y2="1847.00" stroke="#8EA6BF" stroke-width="1.5" stroke-opacity="0.4"/>
+<rect x="707.00" y="1805.00" width="26.00" height="44.00" rx="8.0" fill="none" stroke="#8EA6BF" stroke-width="2" stroke-opacity="0.35" stroke-dasharray="4 4"/>
+<polyline points="720.00,1845.26 720.00,1824.83" fill="none" stroke="#8EA6BF" stroke-opacity="0.35" stroke-width="5.22" stroke-linecap="round" stroke-linejoin="round"/><polygon points="720.00,1811.35 724.66,1824.39 715.34,1824.39" fill="#8EA6BF" fill-opacity="0.35"/>
+<line x1="711.60" y1="1811.36" x2="728.40" y2="1842.64" stroke="#6F869D" stroke-width="2" stroke-opacity="0.45" stroke-linecap="round"/>
+<line x1="705.00" y1="1807.00" x2="705.00" y2="1847.00" stroke="#8EA6BF" stroke-width="1.5" stroke-opacity="0.4"/>
+<polyline points="750.00,1845.26 750.00,1824.83" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="5.22" stroke-linecap="round" stroke-linejoin="round"/><polygon points="750.00,1811.35 754.66,1824.39 745.34,1824.39" fill="#8EA6BF" fill-opacity="0.65"/>
+<line x1="735.00" y1="1807.00" x2="735.00" y2="1847.00" stroke="#8EA6BF" stroke-width="1.5" stroke-opacity="0.4"/>
+</g>
+<text x="56" y="1886" font-size="11.2" fill="#8EA6BF">L-lane 非导航 · 44×54 r11（见上方 ①）· L1 的 36×48 与半屏 30×46 为导航车道格；胶囊尺寸 34×44 / 28×44 内缩 ≤2px。</text>
+<line x1="56" y1="1932" x2="1744" y2="1932" stroke="#1E2B38" stroke-width="1"/>
+<text x="56" y="1956" font-size="12.6" fill="#FFD7B0" font-weight="700">若标定值与此图不符，只改下列常量（单点）：</text>
+<text x="56" y="1975" font-size="11.4" fill="#C9D3DE">LANE_NONNAV_FULL = {layer:&quot;main&quot;, layerOffsetY:108, rect:(408,108,268,240), cells:44×54, n:6, x0:410, y0:114, center:(542,141), radii:11, sep:2px}</text>
+<text x="56" y="1994" font-size="11.4" fill="#C9D3DE">LANE_NONNAV_HALF = {enabled:false, rejectReason:&quot;half_nonnav_uncalibrated&quot;}（M1-H 标定后才可启用）</text>
+<text x="56" y="2013" font-size="11.4" fill="#C9D3DE">LANE_NONNAV_CELL = {rec:orange capsule 3px r11 + 12% fill + white arrow + orange head, opt:C_BLUE_GRAY@65%, blocked:35% + dashed + slash, label:no arrow + optional dots}</text>
+<text x="56" y="2032" font-size="11.4" fill="#C9D3DE">RESERVED.oemSpeedCluster（待 M1-H 标定，初始保守框 (290,235,230,100)）: 与 (410,114,264,54) 相交 → HIDDEN rejectReason=&quot;oem_speed_cluster&quot;</text>
+<text x="56" y="2051" font-size="11.4" fill="#C9D3DE">LANE_FRESH = {nav:3000ms, nonnav:5000ms, navEndHold:5000ms} · LANE_WINDOW_MAX = {full:6, half:5} · NONNAV_MIN = {confidence:0.85, stableFrames:3, hiConfidence:0.90}</text>
+<text x="56" y="2070" font-size="11.4" fill="#C9D3DE">lanes.json 新增字段 info=&quot;LABEL&quot;（`未划线` 文字格），HUD 渲染为无箭头文字格；displayReason/rejectReason/stableFrames/mapContext/highlightAdopted 沿用 v2.2</text>
+<text x="56" y="2092" font-size="11.4" fill="#6F869D">透明规则：HUD 未绘像素 alpha=0（透明让原厂内容透出） · 深色玻璃底/斜线/虚线/青色图层框/原厂元素示意均属 board-annotation，实车一律不绘制。</text>
+<text x="56" y="2110" font-size="11.4" fill="#6F869D">关联：hud-design-v4-state-machine.svg（让出八级与 oemSpeedCluster 分支）· docs/hud-design-lanes.svg（v2.2 原稿，未修改）· hud-design-v4-vision-roi.svg。本图不修改任何现有 v2.2 / v3 设计稿。</text>
+</svg>

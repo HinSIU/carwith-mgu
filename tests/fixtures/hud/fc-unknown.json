@@ -1,0 +1,33 @@
+{
+  "name": "fc-unknown",
+  "profile": "auto",
+  "now": 1798700000000,
+  "display": {
+    "hud": true,
+    "hudShowLanes": true,
+    "hudGoalHint": true
+  },
+  "mapOverride": {
+    "codes": {
+      "5": "left"
+    }
+  },
+  "nav": {
+    "version": 1,
+    "active": true,
+    "stale": false,
+    "timestamp": 1798699999580,
+    "maneuver": {
+      "actionCode": 2,
+      "modifierCode": 99,
+      "roundaboutExit": 0
+    },
+    "distanceToManeuverMeters": 120,
+    "segmentTotalMeters": 3700,
+    "roadName": "东平大道"
+  },
+  "vehicle": {
+    "speedKmh": 60,
+    "updatedAt": 1798699999900
+  }
+}

@@ -59,12 +59,23 @@ class AppUiBuildTests(unittest.TestCase):
             "forgetStatus", "forgetNote", "forgetList", "forgetEmpty",
             "debugStatus", "debugSub", "debugNote", "debugToggle", "debugPort", "debugAddress", "debugQr",
             "debugApiHeader", "debugApiStatus", "debugApiDebug", "debugApiLogs", "debugHint",
-            "displayStatus", "displayNote", "displayMedia", "displayPanel", "displayXviewY", "displayXviewInput", "displayHint",
+            "displayStatus", "displayNote", "displayMedia", "displayPanel", "displayXviewY", "displayXviewInput",
+            "displayHud", "displayHudShowLanes", "displayHudGoalHint", "displayEtaOnCluster", "displayEtaShowEstimate",
+            "displayHint",
         }
         self.assertTrue(expected.issubset(names), sorted(expected - names))
         comps = {}
         for container in containers.values():
             comps.update(container["components"])
+        for cid, name in (("68", "displayHud"), ("69", "displayHudShowLanes"), ("70", "displayHudGoalHint"),
+                          ("71", "displayEtaOnCluster"), ("72", "displayEtaShowEstimate")):
+            self.assertEqual(comps[cid]["name"], name)
+            self.assertEqual(comps[cid]["type"], "button")
+        self.assertEqual(comps["68"]["rows"][0]["Text1stCol"]["value"], "HUD 导航")
+        self.assertEqual(comps["68"]["rows"][0]["Text2ndCol"]["value"], "关")
+        self.assertEqual(comps["71"]["rows"][0]["Text1stCol"]["value"], "底部 ETA")
+        self.assertIn("hudProfile", comps["67"]["rows"][0]["Text"]["value"])
+        self.assertIn("etaClusterY", comps["67"]["rows"][0]["Text"]["value"])
         self.assertEqual(comps["13"]["rows"][0]["Text1stCol"]["value"], "连接 CarWith")
         self.assertEqual(comps["27"]["type"], "button")
         self.assertEqual(comps["27"]["rows"][0]["Text1stCol"]["value"], "")

@@ -1,0 +1,1078 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="6270" viewBox="0 0 1800 6270" font-family="'Noto Sans SC','Microsoft YaHei',sans-serif">
+<title>HUD 导航图标 v5 简洁方案（图标 v5）· 主评审板 · 112 基准 / 17 类金值 / 状态变体 / 环岛 / unknown / 镜像</title>
+<desc>v5 导航图标简洁方案（图标 v5）· 不覆盖 v2.2/v3/v4。图标绘制部分替代 v4 透视 AR 图标（hud-design-v4-icons-ar.svg 保留为历史稿）。纯几何单线粗箭头，无路面/网格/护栏/挤出/渐变/发光/底卡；HUD 未绘像素 alpha=0（透明让原厂内容透出）。深底仅为评审显示，实车为透明叠加。class=board-annotation 为评审标注，class=display-content 为图标真实绘制像素。17 类几何按 action 变体金值展示，含 2× 几何与 112 实尺寸；环岛 e=1..4 与 invalid；unknown L0/L1；7 组镜像；尺寸档 128..36。</desc>
+<g class="board-annotation">
+<rect x="0" y="0" width="1800" height="6270" fill="#070C12"/>
+<rect x="56" y="0" width="64" height="3" fill="#FF9A4A"/>
+<rect x="56" y="132" width="1688" height="42" rx="10" fill="#0C151F" stroke="#223245" stroke-width="1"/>
+<rect x="586" y="143" width="28" height="20" rx="4" fill="#05090E" stroke="#2C4258" stroke-width="1"/>
+<rect x="56" y="252" width="980" height="566" rx="14" fill="#0B131C" stroke="#223245" stroke-width="1.2"/>
+<rect x="1056" y="252" width="688" height="566" rx="14" fill="#0B131C" stroke="#223245" stroke-width="1.2"/>
+<rect x="140" y="312" width="448" height="448" rx="4" fill="#05090E" stroke="#2A3D50" stroke-width="1.2"/>
+<rect x="858" y="330" width="168" height="168" rx="6" fill="#05090E" stroke="#2A3D50" stroke-width="1.2"/>
+<rect x="1076" y="312" width="132" height="100" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1076" y="418" width="132" height="100" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1076" y="524" width="132" height="100" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1076" y="636" width="648" height="160" rx="10" fill="#0D1620" stroke="#223245" stroke-width="1"/>
+<rect x="56" y="890" width="740" height="390" rx="14" fill="#0B131C" stroke="#223245" stroke-width="1.2"/>
+<rect x="816" y="890" width="928" height="390" rx="14" fill="#0B131C" stroke="#223245" stroke-width="1.2"/>
+<rect x="72" y="928" width="346" height="74" rx="10" fill="#0D1620" stroke="#223245" stroke-width="1"/>
+<rect x="430" y="928" width="346" height="74" rx="10" fill="#0D1620" stroke="#223245" stroke-width="1"/>
+<rect x="72" y="1008" width="346" height="74" rx="10" fill="#0D1620" stroke="#223245" stroke-width="1"/>
+<rect x="430" y="1008" width="346" height="74" rx="10" fill="#0D1620" stroke="#223245" stroke-width="1"/>
+<rect x="832" y="948" width="894" height="62" fill="#0D1620"/>
+<rect x="832" y="1072" width="894" height="62" fill="#0D1620"/>
+<rect x="56" y="1382" width="410" height="360" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="70" y="1430" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="322" y="1486" width="124" height="124" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="482" y="1382" width="410" height="360" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="496" y="1430" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="748" y="1486" width="124" height="124" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="908" y="1382" width="410" height="360" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="922" y="1430" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1174" y="1486" width="124" height="124" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1334" y="1382" width="410" height="360" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="1348" y="1430" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1600" y="1486" width="124" height="124" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="56" y="1756" width="410" height="360" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="70" y="1804" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="322" y="1860" width="124" height="124" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="482" y="1756" width="410" height="360" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="496" y="1804" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="748" y="1860" width="124" height="124" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="908" y="1756" width="410" height="360" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="922" y="1804" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1174" y="1860" width="124" height="124" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1334" y="1756" width="410" height="360" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="1348" y="1804" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1600" y="1860" width="124" height="124" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="56" y="2130" width="410" height="360" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="70" y="2178" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="322" y="2234" width="124" height="124" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="482" y="2130" width="410" height="360" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="496" y="2178" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="748" y="2234" width="124" height="124" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="908" y="2130" width="410" height="360" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="922" y="2178" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1174" y="2234" width="124" height="124" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1334" y="2130" width="410" height="360" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="1348" y="2178" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1600" y="2234" width="124" height="124" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="56" y="2504" width="410" height="360" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="70" y="2552" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="322" y="2608" width="124" height="124" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="482" y="2504" width="410" height="360" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="496" y="2552" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="748" y="2608" width="124" height="124" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="908" y="2504" width="410" height="360" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="922" y="2552" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1174" y="2608" width="124" height="124" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1334" y="2504" width="410" height="360" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="1348" y="2552" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1600" y="2608" width="124" height="124" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="56" y="2878" width="410" height="360" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="70" y="2926" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="322" y="2982" width="124" height="124" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="482" y="2878" width="1262" height="360" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="56" y="3328" width="236" height="310" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="92" y="3366" width="164" height="164" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="298" y="3328" width="236" height="310" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="334" y="3366" width="164" height="164" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="540" y="3328" width="236" height="310" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="576" y="3366" width="164" height="164" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="782" y="3328" width="236" height="310" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="818" y="3366" width="164" height="164" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1024" y="3328" width="236" height="310" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="1060" y="3366" width="164" height="164" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1266" y="3328" width="236" height="310" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="1302" y="3366" width="164" height="164" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1508" y="3328" width="236" height="310" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="1544" y="3366" width="164" height="164" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="56" y="3752" width="1688" height="112" rx="8" fill="#0A121B" stroke="#1A2938" stroke-width="1"/>
+<rect x="1486.31" y="3755" width="255.69" height="106" rx="5" fill="#FF9A4A" fill-opacity="0.04"/>
+<rect x="56" y="3880" width="1688" height="178" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="74" y="3926" width="68" height="20" rx="10" fill="#2A1B12" stroke="#FF9A4A" stroke-width="1"/>
+<rect x="56" y="4066" width="1688" height="178" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="74" y="4112" width="68" height="20" rx="10" fill="#2A1B12" stroke="#FF9A4A" stroke-width="1"/>
+<rect x="56" y="4252" width="1688" height="178" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="74" y="4298" width="68" height="20" rx="10" fill="#2A1B12" stroke="#FF9A4A" stroke-width="1"/>
+<rect x="56" y="4438" width="1688" height="178" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="74" y="4484" width="68" height="20" rx="10" fill="#2A1B12" stroke="#FF9A4A" stroke-width="1"/>
+<rect x="56" y="4712" width="326.4" height="404" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="101.2" y="4758" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="396.4" y="4712" width="326.4" height="404" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="441.6" y="4758" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="736.8" y="4712" width="326.4" height="404" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="782" y="4758" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1077.2" y="4712" width="326.4" height="404" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="1122.4" y="4758" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1417.6" y="4712" width="326.4" height="404" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="1462.8" y="4758" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="56" y="5238" width="560" height="352" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="80" y="5288" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="342" y="5288" width="124" height="124" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="632" y="5238" width="560" height="352" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="656" y="5288" width="236" height="236" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="918" y="5288" width="124" height="124" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1208" y="5238" width="536" height="352" rx="12" fill="#0D1620" stroke="#223245" stroke-width="1.2"/>
+<rect x="56" y="5686" width="1688" height="300" rx="12" fill="#0B121A" stroke="#223245" stroke-width="1.2"/>
+<rect x="940" y="5730" width="118" height="118" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1066" y="5730" width="118" height="118" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1200" y="5730" width="118" height="118" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1326" y="5730" width="118" height="118" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1460" y="5730" width="118" height="118" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="1586" y="5730" width="118" height="118" rx="8" fill="#05090E" stroke="#1A2734" stroke-width="1"/>
+<rect x="56" y="6034" width="1688" height="166" rx="12" fill="#0A121B" stroke="#223245" stroke-width="1"/>
+</g>
+<g class="display-content">
+<g transform="translate(140,312) scale(4)"><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(140,312) scale(4)"><circle cx="56" cy="16" r="6" fill="#02060C" fill-opacity="0.94"/><circle cx="56" cy="16" r="4.2" fill="#FF9A4A"/></g>
+<g transform="translate(858,330) scale(1.5)"><circle cx="56" cy="56" r="26" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6"/><circle cx="56" cy="56" r="26" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="8"/><path d="M 56,98 L 56,82" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,98 L 56,82" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#02060C" fill-opacity="0.94" stroke="#02060C" stroke-opacity="0.94" stroke-width="3.6" stroke-linejoin="round">2</text><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#F2F6FB">2</text></g>
+<g transform="translate(1096,316) scale(0.821429)"><path d="M 52,62 L 80,44" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="9.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,62 L 80,44" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1096,422) scale(0.821429)"><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<circle cx="1102" cy="574" r="14" fill="#02060C" fill-opacity="0.94"/>
+<circle cx="1102" cy="574" r="9.5" fill="#FF9A4A"/>
+<text x="1140" y="586" font-size="36" font-weight="700" fill="#02060C" fill-opacity="0.94" text-anchor="middle" stroke="#02060C" stroke-opacity="0.94" stroke-width="5" stroke-linejoin="round">2</text>
+<text x="1140" y="586" font-size="36" font-weight="700" fill="#F2F6FB" fill-opacity="1" text-anchor="middle" >2</text>
+<text x="1178" y="586" font-size="36" font-weight="700" fill="#02060C" fill-opacity="0.94" text-anchor="middle" stroke="#02060C" stroke-opacity="0.94" stroke-width="5" stroke-linejoin="round">?</text>
+<text x="1178" y="586" font-size="36" font-weight="700" fill="#F2F6FB" fill-opacity="1" text-anchor="middle" >?</text>
+<g transform="translate(76,1436) scale(2)"><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(328,1492) scale(1)"><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(502,1436) scale(2)"><path d="M 56,94 L 56,64 L 38,38 M 30.1,61.7 L 38,38 L 63,39" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,64 L 38,38 M 30.1,61.7 L 38,38 L 63,39" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(754,1492) scale(1)"><path d="M 56,94 L 56,64 L 38,38 M 30.1,61.7 L 38,38 L 63,39" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,64 L 38,38 M 30.1,61.7 L 38,38 L 63,39" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(928,1436) scale(2)"><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1180,1492) scale(1)"><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1354,1436) scale(2)"><path d="M 76,92 L 76,62 L 34,84 M 38,59.3 L 34,84 L 56.6,94.8" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 76,92 L 76,62 L 34,84 M 38,59.3 L 34,84 L 56.6,94.8" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1606,1492) scale(1)"><path d="M 76,92 L 76,62 L 34,84 M 38,59.3 L 34,84 L 56.6,94.8" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 76,92 L 76,62 L 34,84 M 38,59.3 L 34,84 L 56.6,94.8" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(76,1810) scale(2)"><path d="M 72,90 L 72,46 L 71.45,41.86 L 69.86,38 L 67.31,34.69 L 64,32.14 L 60.14,30.55 L 56,30 L 51.86,30.55 L 48,32.14 L 44.69,34.69 L 42.14,38 L 40.55,41.86 L 40,46 L 40,74 M 20,59 L 40,74 L 60,59" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 72,90 L 72,46 L 71.45,41.86 L 69.86,38 L 67.31,34.69 L 64,32.14 L 60.14,30.55 L 56,30 L 51.86,30.55 L 48,32.14 L 44.69,34.69 L 42.14,38 L 40.55,41.86 L 40,46 L 40,74 M 20,59 L 40,74 L 60,59" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(328,1866) scale(1)"><path d="M 72,90 L 72,46 L 71.45,41.86 L 69.86,38 L 67.31,34.69 L 64,32.14 L 60.14,30.55 L 56,30 L 51.86,30.55 L 48,32.14 L 44.69,34.69 L 42.14,38 L 40.55,41.86 L 40,46 L 40,74 M 20,59 L 40,74 L 60,59" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 72,90 L 72,46 L 71.45,41.86 L 69.86,38 L 67.31,34.69 L 64,32.14 L 60.14,30.55 L 56,30 L 51.86,30.55 L 48,32.14 L 44.69,34.69 L 42.14,38 L 40.55,41.86 L 40,46 L 40,74 M 20,59 L 40,74 L 60,59" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(502,1810) scale(2)"><path d="M 56,94 L 56,64 L 74,38 M 49,39 L 74,38 L 81.9,61.7" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,64 L 74,38 M 49,39 L 74,38 L 81.9,61.7" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(754,1866) scale(1)"><path d="M 56,94 L 56,64 L 74,38 M 49,39 L 74,38 L 81.9,61.7" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,64 L 74,38 M 49,39 L 74,38 L 81.9,61.7" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(928,1810) scale(2)"><path d="M 44,94 L 44,56 L 76,56 M 61,36 L 76,56 L 61,76" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 44,94 L 44,56 L 76,56 M 61,36 L 76,56 L 61,76" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1180,1866) scale(1)"><path d="M 44,94 L 44,56 L 76,56 M 61,36 L 76,56 L 61,76" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 44,94 L 44,56 L 76,56 M 61,36 L 76,56 L 61,76" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1354,1810) scale(2)"><path d="M 36,92 L 36,62 L 78,84 M 55.4,94.8 L 78,84 L 74,59.3" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 36,92 L 36,62 L 78,84 M 55.4,94.8 L 78,84 L 74,59.3" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1606,1866) scale(1)"><path d="M 36,92 L 36,62 L 78,84 M 55.4,94.8 L 78,84 L 74,59.3" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 36,92 L 36,62 L 78,84 M 55.4,94.8 L 78,84 L 74,59.3" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(76,2184) scale(2)"><path d="M 40,90 L 40,46 L 40.55,41.86 L 42.14,38 L 44.69,34.69 L 48,32.14 L 51.86,30.55 L 56,30 L 60.14,30.55 L 64,32.14 L 67.31,34.69 L 69.86,38 L 71.45,41.86 L 72,46 L 72,74 M 52,59 L 72,74 L 92,59" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 40,90 L 40,46 L 40.55,41.86 L 42.14,38 L 44.69,34.69 L 48,32.14 L 51.86,30.55 L 56,30 L 60.14,30.55 L 64,32.14 L 67.31,34.69 L 69.86,38 L 71.45,41.86 L 72,46 L 72,74 M 52,59 L 72,74 L 92,59" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(328,2240) scale(1)"><path d="M 40,90 L 40,46 L 40.55,41.86 L 42.14,38 L 44.69,34.69 L 48,32.14 L 51.86,30.55 L 56,30 L 60.14,30.55 L 64,32.14 L 67.31,34.69 L 69.86,38 L 71.45,41.86 L 72,46 L 72,74 M 52,59 L 72,74 L 92,59" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 40,90 L 40,46 L 40.55,41.86 L 42.14,38 L 44.69,34.69 L 48,32.14 L 51.86,30.55 L 56,30 L 60.14,30.55 L 64,32.14 L 67.31,34.69 L 69.86,38 L 71.45,41.86 L 72,46 L 72,74 M 52,59 L 72,74 L 92,59" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(502,2184) scale(2)"><path d="M 52,62 L 80,44" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="9.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,62 L 80,44" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,94 L 52,62 L 36,32 M 25.4,54.7 L 36,32 L 60.7,35.8" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,94 L 52,62 L 36,32 M 25.4,54.7 L 36,32 L 60.7,35.8" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(754,2240) scale(1)"><path d="M 52,62 L 80,44" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="9.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,62 L 80,44" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,94 L 52,62 L 36,32 M 25.4,54.7 L 36,32 L 60.7,35.8" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,94 L 52,62 L 36,32 M 25.4,54.7 L 36,32 L 60.7,35.8" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(928,2184) scale(2)"><path d="M 60,62 L 32,44" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="9.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 60,62 L 32,44" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 60,94 L 60,62 L 76,32 M 51.3,35.8 L 76,32 L 86.6,54.7" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 60,94 L 60,62 L 76,32 M 51.3,35.8 L 76,32 L 86.6,54.7" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1180,2240) scale(1)"><path d="M 60,62 L 32,44" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="9.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 60,62 L 32,44" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 60,94 L 60,62 L 76,32 M 51.3,35.8 L 76,32 L 86.6,54.7" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 60,94 L 60,62 L 76,32 M 51.3,35.8 L 76,32 L 86.6,54.7" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1354,2184) scale(2)"><circle cx="56" cy="56" r="26" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6"/><circle cx="56" cy="56" r="26" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="8"/><path d="M 56,98 L 56,82" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,98 L 56,82" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#02060C" fill-opacity="0.94" stroke="#02060C" stroke-opacity="0.94" stroke-width="3.6" stroke-linejoin="round">2</text><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#F2F6FB">2</text></g>
+<g transform="translate(1606,2240) scale(1)"><circle cx="56" cy="56" r="26" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6"/><circle cx="56" cy="56" r="26" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="8"/><path d="M 56,98 L 56,82" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,98 L 56,82" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#02060C" fill-opacity="0.94" stroke="#02060C" stroke-opacity="0.94" stroke-width="3.6" stroke-linejoin="round">2</text><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#F2F6FB">2</text></g>
+<g transform="translate(76,2558) scale(2)"><path d="M 44,64 L 44,26" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="9.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 44,64 L 44,26" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 44,94 L 44,64 L 82,38 M 58.3,30 L 82,38 L 80.9,63" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 44,94 L 44,64 L 82,38 M 58.3,30 L 82,38 L 80.9,63" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(328,2614) scale(1)"><path d="M 44,64 L 44,26" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="9.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 44,64 L 44,26" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 44,94 L 44,64 L 82,38 M 58.3,30 L 82,38 L 80.9,63" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 44,94 L 44,64 L 82,38 M 58.3,30 L 82,38 L 80.9,63" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(502,2558) scale(2)"><path d="M 30,94 L 30,72 L 56,60" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 30,94 L 30,72 L 56,60" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 82,94 L 82,72 L 56,60" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 82,94 L 82,72 L 56,60" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,64 L 56,26 M 36,41 L 56,26 L 76,41" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,64 L 56,26 M 36,41 L 56,26 L 76,41" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(754,2614) scale(1)"><path d="M 30,94 L 30,72 L 56,60" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 30,94 L 30,72 L 56,60" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 82,94 L 82,72 L 56,60" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 82,94 L 82,72 L 56,60" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,64 L 56,26 M 36,41 L 56,26 L 76,41" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,64 L 56,26 M 36,41 L 56,26 L 76,41" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(928,2558) scale(2)"><path d="M 56,66 L 34,34" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="9.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,66 L 34,34" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,66 L 78,34 M 53,35 L 78,34 L 86,57.7" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,66 L 78,34 M 53,35 L 78,34 L 86,57.7" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1180,2614) scale(1)"><path d="M 56,66 L 34,34" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="9.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,66 L 34,34" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,66 L 78,34 M 53,35 L 78,34 L 86,57.7" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,66 L 78,34 M 53,35 L 78,34 L 86,57.7" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1354,2558) scale(2)"><path d="M 39.62,51.47 L 37.87,48.45 L 36.68,45.18 L 36.08,41.74 L 36.08,38.26 L 36.68,34.82 L 37.87,31.55 L 39.62,28.53 L 41.86,25.86 L 44.53,23.62 L 47.55,21.87 L 50.82,20.68 L 54.26,20.08 L 57.74,20.08 L 61.18,20.68 L 64.45,21.87 L 67.47,23.62 L 70.14,25.86 L 72.38,28.53 L 74.13,31.55 L 75.32,34.82 L 75.92,38.26 L 75.92,41.74 L 75.32,45.18 L 74.13,48.45 L 72.38,51.47 L 56,92 Z" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 39.62,51.47 L 37.87,48.45 L 36.68,45.18 L 36.08,41.74 L 36.08,38.26 L 36.68,34.82 L 37.87,31.55 L 39.62,28.53 L 41.86,25.86 L 44.53,23.62 L 47.55,21.87 L 50.82,20.68 L 54.26,20.08 L 57.74,20.08 L 61.18,20.68 L 64.45,21.87 L 67.47,23.62 L 70.14,25.86 L 72.38,28.53 L 74.13,31.55 L 75.32,34.82 L 75.92,38.26 L 75.92,41.74 L 75.32,45.18 L 74.13,48.45 L 72.38,51.47 L 56,92 Z" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1606,2614) scale(1)"><path d="M 39.62,51.47 L 37.87,48.45 L 36.68,45.18 L 36.08,41.74 L 36.08,38.26 L 36.68,34.82 L 37.87,31.55 L 39.62,28.53 L 41.86,25.86 L 44.53,23.62 L 47.55,21.87 L 50.82,20.68 L 54.26,20.08 L 57.74,20.08 L 61.18,20.68 L 64.45,21.87 L 67.47,23.62 L 70.14,25.86 L 72.38,28.53 L 74.13,31.55 L 75.32,34.82 L 75.92,38.26 L 75.92,41.74 L 75.32,45.18 L 74.13,48.45 L 72.38,51.47 L 56,92 Z" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 39.62,51.47 L 37.87,48.45 L 36.68,45.18 L 36.08,41.74 L 36.08,38.26 L 36.68,34.82 L 37.87,31.55 L 39.62,28.53 L 41.86,25.86 L 44.53,23.62 L 47.55,21.87 L 50.82,20.68 L 54.26,20.08 L 57.74,20.08 L 61.18,20.68 L 64.45,21.87 L 67.47,23.62 L 70.14,25.86 L 72.38,28.53 L 74.13,31.55 L 75.32,34.82 L 75.92,38.26 L 75.92,41.74 L 75.32,45.18 L 74.13,48.45 L 72.38,51.47 L 56,92 Z" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(76,2932) scale(2)"><rect x="22" y="16" width="68" height="80" rx="14" fill="#02060C" fill-opacity="0.94"/><rect x="24" y="18" width="64" height="76" rx="12" fill="#33465A"/><circle cx="44" cy="42" r="6" fill="#A9BED4"/><polygon points="31,79 46,55 57,69 65,60 81,79" fill="#7F95AB"/></g>
+<g transform="translate(328,2988) scale(1)"><text x="56" y="79.04" font-size="64" font-weight="700" text-anchor="middle" fill="#02060C" fill-opacity="0.94" stroke="#02060C" stroke-opacity="0.94" stroke-width="3.6" stroke-linejoin="round">?</text><text x="56" y="79.04" font-size="64" font-weight="700" text-anchor="middle" fill="#F2F6FB">?</text></g>
+<g transform="translate(104.88,3378.88) scale(1.234286)"><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="12.08" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#F2F6FB" stroke-width="8.33" stroke-linecap="round" stroke-linejoin="round"/><circle cx="56" cy="16" r="6.08" fill="#02060C" fill-opacity="0.94"/><circle cx="56" cy="16" r="4.2" fill="#FF9A4A"/></g>
+<g transform="translate(344,3376) scale(1.285714)"><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(586,3376) scale(1.285714)"><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(828,3376) scale(1.285714)"><path d="M 30,94 L 30,72 L 56,60" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 30,94 L 30,72 L 56,60" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 82,94 L 82,72 L 56,60" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 82,94 L 82,72 L 56,60" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,64 L 56,26 M 36,41 L 56,26 L 76,41" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,64 L 56,26 M 36,41 L 56,26 L 76,41" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1070,3376) scale(1.285714)"><path d="M 30,94 L 30,72 L 56,60" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 30,94 L 30,72 L 56,60" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 82,94 L 82,72 L 56,60" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 82,94 L 82,72 L 56,60" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,64 L 56,26 M 36,41 L 56,26 L 76,41" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,64 L 56,26 M 36,41 L 56,26 L 76,41" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1312,3376) scale(1.285714)"><circle cx="56" cy="56" r="26" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6"/><circle cx="56" cy="56" r="26" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="8"/><path d="M 56,98 L 56,82" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,98 L 56,82" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#02060C" fill-opacity="0.94" stroke="#02060C" stroke-opacity="0.94" stroke-width="3.6" stroke-linejoin="round">2</text><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#F2F6FB">2</text></g>
+<g transform="translate(1554,3376) scale(1.285714)"><circle cx="56" cy="56" r="26" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6"/><circle cx="56" cy="56" r="26" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="8"/><path d="M 56,98 L 56,82" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,98 L 56,82" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#02060C" fill-opacity="0.94" stroke="#02060C" stroke-opacity="0.94" stroke-width="3.6" stroke-linejoin="round">2</text><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#F2F6FB">2</text></g>
+<g transform="translate(326,3896) scale(1.142857)"><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(520,3904) scale(1)"><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(698,3912) scale(0.857143)"><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(860,3918) scale(0.75)"><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1010,3926) scale(0.607143)"><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="12.28" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1144,3936) scale(0.428571)"><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="14.07" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1258,3938) scale(0.392857)"><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="14.62" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1368,3942) scale(0.321429)"><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="17.42" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,28 M 36,43 L 56,28 L 76,43" fill="none" stroke="#FF9A4A" stroke-width="9.33" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(326,4082) scale(1.142857)"><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(520,4090) scale(1)"><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(698,4098) scale(0.857143)"><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(860,4104) scale(0.75)"><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1010,4112) scale(0.607143)"><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="12.28" stroke-linecap="round" stroke-linejoin="round"/><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1144,4122) scale(0.428571)"><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="14.07" stroke-linecap="round" stroke-linejoin="round"/><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1258,4124) scale(0.392857)"><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="14.62" stroke-linecap="round" stroke-linejoin="round"/><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1368,4128) scale(0.321429)"><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="17.42" stroke-linecap="round" stroke-linejoin="round"/><path d="M 68,94 L 68,56 L 36,56 M 51,36 L 36,56 L 51,76" fill="none" stroke="#FF9A4A" stroke-width="9.33" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(326,4268) scale(1.142857)"><path d="M 52,62 L 80,44" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="9.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,62 L 80,44" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,94 L 52,62 L 36,32 M 25.4,54.7 L 36,32 L 60.7,35.8" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,94 L 52,62 L 36,32 M 25.4,54.7 L 36,32 L 60.7,35.8" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(520,4276) scale(1)"><path d="M 52,62 L 80,44" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="9.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,62 L 80,44" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,94 L 52,62 L 36,32 M 25.4,54.7 L 36,32 L 60.7,35.8" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,94 L 52,62 L 36,32 M 25.4,54.7 L 36,32 L 60.7,35.8" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(698,4284) scale(0.857143)"><path d="M 52,62 L 80,44" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="9.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,62 L 80,44" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,94 L 52,62 L 36,32 M 25.4,54.7 L 36,32 L 60.7,35.8" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,94 L 52,62 L 36,32 M 25.4,54.7 L 36,32 L 60.7,35.8" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(860,4290) scale(0.75)"><path d="M 52,62 L 80,44" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="9.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,62 L 80,44" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,94 L 52,62 L 36,32 M 25.4,54.7 L 36,32 L 60.7,35.8" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,94 L 52,62 L 36,32 M 25.4,54.7 L 36,32 L 60.7,35.8" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1010,4298) scale(0.607143)"><path d="M 52,62 L 80,44" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="10.28" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,62 L 80,44" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,94 L 52,62 L 36,32 M 25.4,54.7 L 36,32 L 60.7,35.8" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="12.28" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,94 L 52,62 L 36,32 M 25.4,54.7 L 36,32 L 60.7,35.8" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1144,4308) scale(0.428571)"><path d="M 52,62 L 80,44" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="12.13" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,62 L 80,44" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6.07" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,94 L 52,62 L 36,32 M 25.4,54.7 L 36,32 L 60.7,35.8" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="14.07" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,94 L 52,62 L 36,32 M 25.4,54.7 L 36,32 L 60.7,35.8" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1258,4310) scale(0.392857)"><path d="M 52,62 L 80,44" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="13.24" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,62 L 80,44" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6.62" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,94 L 52,62 L 36,32 M 25.4,54.7 L 36,32 L 60.7,35.8" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="14.62" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,94 L 52,62 L 36,32 M 25.4,54.7 L 36,32 L 60.7,35.8" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1368,4314) scale(0.321429)"><path d="M 52,62 L 80,44" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="16.18" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,62 L 80,44" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="8.09" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,94 L 52,62 L 36,32 M 25.4,54.7 L 36,32 L 60.7,35.8" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="17.42" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,94 L 52,62 L 36,32 M 25.4,54.7 L 36,32 L 60.7,35.8" fill="none" stroke="#FF9A4A" stroke-width="9.33" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(326,4454) scale(1.142857)"><circle cx="56" cy="56" r="26" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6"/><circle cx="56" cy="56" r="26" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="8"/><path d="M 56,98 L 56,82" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,98 L 56,82" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#02060C" fill-opacity="0.94" stroke="#02060C" stroke-opacity="0.94" stroke-width="3.6" stroke-linejoin="round">2</text><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#F2F6FB">2</text></g>
+<g transform="translate(520,4462) scale(1)"><circle cx="56" cy="56" r="26" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6"/><circle cx="56" cy="56" r="26" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="8"/><path d="M 56,98 L 56,82" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,98 L 56,82" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#02060C" fill-opacity="0.94" stroke="#02060C" stroke-opacity="0.94" stroke-width="3.6" stroke-linejoin="round">2</text><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#F2F6FB">2</text></g>
+<g transform="translate(698,4470) scale(0.857143)"><circle cx="56" cy="56" r="26" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6"/><circle cx="56" cy="56" r="26" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="8"/><path d="M 56,98 L 56,82" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,98 L 56,82" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#02060C" fill-opacity="0.94" stroke="#02060C" stroke-opacity="0.94" stroke-width="3.6" stroke-linejoin="round">2</text><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#F2F6FB">2</text></g>
+<g transform="translate(860,4476) scale(0.75)"><circle cx="56" cy="56" r="26" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6"/><circle cx="56" cy="56" r="26" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="8"/><path d="M 56,98 L 56,82" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,98 L 56,82" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#02060C" fill-opacity="0.94" stroke="#02060C" stroke-opacity="0.94" stroke-width="3.6" stroke-linejoin="round">2</text><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#F2F6FB">2</text></g>
+<g transform="translate(1010,4484) scale(0.607143)"><circle cx="56" cy="56" r="26" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="12.28"/><circle cx="56" cy="56" r="26" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="8"/><path d="M 56,98 L 56,82" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="12.28" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="12.28" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,98 L 56,82" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#02060C" fill-opacity="0.94" stroke="#02060C" stroke-opacity="0.94" stroke-width="4.28" stroke-linejoin="round">2</text><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#F2F6FB">2</text></g>
+<g transform="translate(1144,4494) scale(0.428571)"><circle cx="56" cy="56" r="26" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="14.07"/><circle cx="56" cy="56" r="26" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="8"/><path d="M 56,98 L 56,82" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="14.07" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="14.07" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,98 L 56,82" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#02060C" fill-opacity="0.94" stroke="#02060C" stroke-opacity="0.94" stroke-width="6.07" stroke-linejoin="round">2</text><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#F2F6FB">2</text></g>
+<g transform="translate(1258,4496) scale(0.392857)"><circle cx="56" cy="56" r="26" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="14.62"/><circle cx="56" cy="56" r="26" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="8"/><path d="M 56,98 L 56,82" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="14.62" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="14.62" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,98 L 56,82" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="67" font-size="30.55" font-weight="700" text-anchor="middle" fill="#02060C" fill-opacity="0.94" stroke="#02060C" stroke-opacity="0.94" stroke-width="6.62" stroke-linejoin="round">2</text><text x="56" y="67" font-size="30.55" font-weight="700" text-anchor="middle" fill="#F2F6FB">2</text></g>
+<g transform="translate(1368,4500) scale(0.321429)"><circle cx="56" cy="56" r="26" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="17.42"/><circle cx="56" cy="56" r="26" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="9.33"/><path d="M 56,98 L 56,82" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="17.42" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="17.42" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,98 L 56,82" fill="none" stroke="#F2F6FB" stroke-width="9.33" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#FF9A4A" stroke-width="9.33" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="69.44" font-size="37.33" font-weight="700" text-anchor="middle" fill="#02060C" fill-opacity="0.94" stroke="#02060C" stroke-opacity="0.94" stroke-width="8.09" stroke-linejoin="round">2</text><text x="56" y="69.44" font-size="37.33" font-weight="700" text-anchor="middle" fill="#F2F6FB">2</text></g>
+<g transform="translate(107.2,4764) scale(2)"><circle cx="56" cy="56" r="26" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6"/><circle cx="56" cy="56" r="26" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="8"/><path d="M 56,98 L 56,82" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 M 82,56 L 92,56 M 81,42 L 92,56 L 81,70" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,98 L 56,82" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 M 82,56 L 92,56 M 81,42 L 92,56 L 81,70" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#02060C" fill-opacity="0.94" stroke="#02060C" stroke-opacity="0.94" stroke-width="3.6" stroke-linejoin="round">1</text><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#F2F6FB">1</text></g>
+<g transform="translate(447.6,4764) scale(2)"><circle cx="56" cy="56" r="26" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6"/><circle cx="56" cy="56" r="26" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="8"/><path d="M 56,98 L 56,82" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,98 L 56,82" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 M 56,30 L 56,20 M 42,31 L 56,20 L 70,31" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#02060C" fill-opacity="0.94" stroke="#02060C" stroke-opacity="0.94" stroke-width="3.6" stroke-linejoin="round">2</text><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#F2F6FB">2</text></g>
+<g transform="translate(788,4764) scale(2)"><circle cx="56" cy="56" r="26" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6"/><circle cx="56" cy="56" r="26" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="8"/><path d="M 56,98 L 56,82" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 L 54.64,30.04 L 53.28,30.14 L 51.93,30.32 L 50.59,30.57 L 49.27,30.89 L 47.97,31.27 L 46.68,31.73 L 45.42,32.25 L 44.2,32.83 L 43,33.48 L 41.84,34.19 L 40.72,34.97 L 39.64,35.79 L 38.6,36.68 L 37.62,37.62 L 36.68,38.6 L 35.79,39.64 L 34.97,40.72 L 34.19,41.84 L 33.48,43 L 32.83,44.2 L 32.25,45.42 L 31.73,46.68 L 31.27,47.97 L 30.89,49.27 L 30.57,50.59 L 30.32,51.93 L 30.14,53.28 L 30.04,54.64 L 30,56 M 30,56 L 20,56 M 31,42 L 20,56 L 31,70" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,98 L 56,82" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,82 L 57.36,81.96 L 58.72,81.86 L 60.07,81.68 L 61.41,81.43 L 62.73,81.11 L 64.03,80.73 L 65.32,80.27 L 66.58,79.75 L 67.8,79.17 L 69,78.52 L 70.16,77.81 L 71.28,77.03 L 72.36,76.21 L 73.4,75.32 L 74.38,74.38 L 75.32,73.4 L 76.21,72.36 L 77.03,71.28 L 77.81,70.16 L 78.52,69 L 79.17,67.8 L 79.75,66.58 L 80.27,65.32 L 80.73,64.03 L 81.11,62.73 L 81.43,61.41 L 81.68,60.07 L 81.86,58.72 L 81.96,57.36 L 82,56 L 81.96,54.64 L 81.86,53.28 L 81.68,51.93 L 81.43,50.59 L 81.11,49.27 L 80.73,47.97 L 80.27,46.68 L 79.75,45.42 L 79.17,44.2 L 78.52,43 L 77.81,41.84 L 77.03,40.72 L 76.21,39.64 L 75.32,38.6 L 74.38,37.62 L 73.4,36.68 L 72.36,35.79 L 71.28,34.97 L 70.16,34.19 L 69,33.48 L 67.8,32.83 L 66.58,32.25 L 65.32,31.73 L 64.03,31.27 L 62.73,30.89 L 61.41,30.57 L 60.07,30.32 L 58.72,30.14 L 57.36,30.04 L 56,30 L 54.64,30.04 L 53.28,30.14 L 51.93,30.32 L 50.59,30.57 L 49.27,30.89 L 47.97,31.27 L 46.68,31.73 L 45.42,32.25 L 44.2,32.83 L 43,33.48 L 41.84,34.19 L 40.72,34.97 L 39.64,35.79 L 38.6,36.68 L 37.62,37.62 L 36.68,38.6 L 35.79,39.64 L 34.97,40.72 L 34.19,41.84 L 33.48,43 L 32.83,44.2 L 32.25,45.42 L 31.73,46.68 L 31.27,47.97 L 30.89,49.27 L 30.57,50.59 L 30.32,51.93 L 30.14,53.28 L 30.04,54.64 L 30,56 M 30,56 L 20,56 M 31,42 L 20,56 L 31,70" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#02060C" fill-opacity="0.94" stroke="#02060C" stroke-opacity="0.94" stroke-width="3.6" stroke-linejoin="round">3</text><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#F2F6FB">3</text></g>
+<g transform="translate(1128.4,4764) scale(2)"><circle cx="56" cy="56" r="26" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6"/><circle cx="56" cy="56" r="26" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="8"/><path d="M 56,98 L 56,82" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="56" cy="56" r="26" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6"/><path d="M 56,98 L 56,82" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="56" cy="56" r="26" fill="none" stroke="#FF9A4A" stroke-width="8"/><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#02060C" fill-opacity="0.94" stroke="#02060C" stroke-opacity="0.94" stroke-width="3.6" stroke-linejoin="round">4</text><text x="56" y="66.8" font-size="30" font-weight="700" text-anchor="middle" fill="#F2F6FB">4</text></g>
+<g transform="translate(1468.8,4764) scale(2)"><circle cx="56" cy="56" r="26" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6"/><circle cx="56" cy="56" r="26" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="8"/><path d="M 56,98 L 56,82" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,98 L 56,82" fill="none" stroke="#F2F6FB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(86,5294) scale(2)"><rect x="22" y="16" width="68" height="80" rx="14" fill="#02060C" fill-opacity="0.94"/><rect x="24" y="18" width="64" height="76" rx="12" fill="#33465A"/><circle cx="44" cy="42" r="6" fill="#A9BED4"/><polygon points="31,79 46,55 57,69 65,60 81,79" fill="#7F95AB"/></g>
+<g transform="translate(348,5294) scale(1)"><rect x="22" y="16" width="68" height="80" rx="14" fill="#02060C" fill-opacity="0.94"/><rect x="24" y="18" width="64" height="76" rx="12" fill="#33465A"/><circle cx="44" cy="42" r="6" fill="#A9BED4"/><polygon points="31,79 46,55 57,69 65,60 81,79" fill="#7F95AB"/></g>
+<g transform="translate(662,5294) scale(2)"><text x="56" y="79.04" font-size="64" font-weight="700" text-anchor="middle" fill="#02060C" fill-opacity="0.94" stroke="#02060C" stroke-opacity="0.94" stroke-width="3.6" stroke-linejoin="round">?</text><text x="56" y="79.04" font-size="64" font-weight="700" text-anchor="middle" fill="#F2F6FB">?</text></g>
+<g transform="translate(924,5294) scale(1)"><text x="56" y="79.04" font-size="64" font-weight="700" text-anchor="middle" fill="#02060C" fill-opacity="0.94" stroke="#02060C" stroke-opacity="0.94" stroke-width="3.6" stroke-linejoin="round">?</text><text x="56" y="79.04" font-size="64" font-weight="700" text-anchor="middle" fill="#F2F6FB">?</text></g>
+<g transform="translate(943,5733) scale(1)"><path d="M 56,94 L 56,64 L 38,38 M 30.1,61.7 L 38,38 L 63,39" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,64 L 38,38 M 30.1,61.7 L 38,38 L 63,39" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1069,5733) scale(1)"><path d="M 56,94 L 56,64 L 74,38 M 49,39 L 74,38 L 81.9,61.7" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,64 L 74,38 M 49,39 L 74,38 L 81.9,61.7" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1203,5733) scale(1)"><path d="M 52,62 L 80,44" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="9.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,62 L 80,44" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,94 L 52,62 L 36,32 M 25.4,54.7 L 36,32 L 60.7,35.8" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 52,94 L 52,62 L 36,32 M 25.4,54.7 L 36,32 L 60.7,35.8" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1329,5733) scale(1)"><path d="M 60,62 L 32,44" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="9.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 60,62 L 32,44" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 60,94 L 60,62 L 76,32 M 51.3,35.8 L 76,32 L 86.6,54.7" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 60,94 L 60,62 L 76,32 M 51.3,35.8 L 76,32 L 86.6,54.7" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1463,5733) scale(1)"><path d="M 56,66 L 34,34" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="9.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,66 L 34,34" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,66 L 78,34 M 53,35 L 78,34 L 86,57.7" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,66 L 78,34 M 53,35 L 78,34 L 86,57.7" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(1589,5733) scale(1)"><path d="M 56,66 L 78,34" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="9.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,66 L 78,34" fill="none" stroke="#8EA6BF" stroke-opacity="0.65" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,66 L 34,34 M 26,57.7 L 34,34 L 59,35" fill="none" stroke="#02060C" stroke-opacity="0.94" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M 56,94 L 56,66 L 34,34 M 26,57.7 L 34,34 L 59,35" fill="none" stroke="#FF9A4A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+</g>
+<g class="board-annotation">
+<text x="56" y="58" font-size="30" fill="#E6EEF7" font-weight="700">HUD 导航图标 v5 · 简洁方案（纯几何单线粗箭头）</text>
+<text x="1744" y="54" font-size="12.5" fill="#8EA6BF" text-anchor="end">v5 · 新增设计稿 · 图标 v5 · 不覆盖 v2.2 / v3 / v4</text>
+<text x="1744" y="78" font-size="11.6" fill="#6F869D" text-anchor="end">2026-12-31 · 仅新增两块设计稿，不修改任何现有文件 · 不实现 hud_icons_simple.js</text>
+<text x="56" y="92" font-size="12.4" fill="#D5E3F2">图标 v5 = 纯几何单线粗箭头，无路面/网格/护栏/挤出/渐变/发光/底卡；HUD 未绘像素 alpha=0（透明让原厂内容透出）。</text>
+<text x="56" y="114" font-size="11.6" fill="#8EA6BF">图标绘制部分替代 v4 透视 AR 图标（hud-design-v4-icons-ar.svg 保留为历史稿）；保留 v3/v4 的布局、车道、ETA 与状态机。</text>
+<rect x="74" y="143" width="26" height="20" rx="3" fill="none" stroke="#FF9A4A" stroke-width="1.4" stroke-dasharray="4 3"/>
+<text x="110" y="158" font-size="11.8" fill="#FFD7B0">class="board-annotation"：评审标注（框 / 尺寸 / 坐标 / 说明）</text>
+<line x1="592" y1="153" x2="598" y2="153" stroke="#FF9A4A" stroke-width="4" stroke-linecap="round"/>
+<path d="M 598,148 L 607,153 L 598,158" fill="none" stroke="#FF9A4A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="624" y="158" font-size="11.8" fill="#CBE8FF">class="display-content"：图标真实绘制像素（实车输出部分）</text>
+<text x="1080" y="158" font-size="11.8" fill="#FFD479">深底仅为评审显示，实车为透明叠加（alpha=0）</text>
+<line x1="56" y1="190" x2="1744" y2="190" stroke="#1C2B3A" stroke-width="1"/>
+<circle cx="76" cy="209" r="14" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="76" y="214" font-size="13" fill="#FF9A4A" font-weight="700" text-anchor="middle">①</text>
+<text x="100" y="216" font-size="19" fill="#E6EEF7" font-weight="700">112 基准参数示意（放大版）· V 头推导 / 环岛基准 / 绘制顺序</text>
+<text x="56" y="238" font-size="11.4" fill="#8EA6BF">所有坐标为 112×112 路径中心线（原点左上，x 右 y 下，围绕 x=56 对称）；s=size/112 统一缩放；线帽与拐角全部 round。</text>
+<text x="72" y="278" font-size="13.5" fill="#E6EEF7" font-weight="700">112×112 基准 · 直行 + 目标点参数示意（4.0×，画布 448×448）</text>
+<line x1="140" y1="312" x2="140" y2="760" stroke="#162636" stroke-width="1" opacity="0.8"/>
+<line x1="140" y1="312" x2="588" y2="312" stroke="#162636" stroke-width="1" opacity="0.8"/>
+<line x1="204" y1="312" x2="204" y2="760" stroke="#162636" stroke-width="1" opacity="0.8"/>
+<line x1="140" y1="376" x2="588" y2="376" stroke="#162636" stroke-width="1" opacity="0.8"/>
+<line x1="268" y1="312" x2="268" y2="760" stroke="#162636" stroke-width="1" opacity="0.8"/>
+<line x1="140" y1="440" x2="588" y2="440" stroke="#162636" stroke-width="1" opacity="0.8"/>
+<line x1="332" y1="312" x2="332" y2="760" stroke="#162636" stroke-width="1" opacity="0.8"/>
+<line x1="140" y1="504" x2="588" y2="504" stroke="#162636" stroke-width="1" opacity="0.8"/>
+<line x1="396" y1="312" x2="396" y2="760" stroke="#162636" stroke-width="1" opacity="0.8"/>
+<line x1="140" y1="568" x2="588" y2="568" stroke="#162636" stroke-width="1" opacity="0.8"/>
+<line x1="460" y1="312" x2="460" y2="760" stroke="#162636" stroke-width="1" opacity="0.8"/>
+<line x1="140" y1="632" x2="588" y2="632" stroke="#162636" stroke-width="1" opacity="0.8"/>
+<line x1="524" y1="312" x2="524" y2="760" stroke="#162636" stroke-width="1" opacity="0.8"/>
+<line x1="140" y1="696" x2="588" y2="696" stroke="#162636" stroke-width="1" opacity="0.8"/>
+<line x1="588" y1="312" x2="588" y2="760" stroke="#162636" stroke-width="1" opacity="0.8"/>
+<line x1="140" y1="760" x2="588" y2="760" stroke="#162636" stroke-width="1" opacity="0.8"/>
+<line x1="140" y1="760" x2="140" y2="766" stroke="#7FD4FF" stroke-width="1" opacity="0.65"/>
+<text x="140" y="782" font-size="10" fill="#7FD4FF" text-anchor="middle" opacity="0.85">0</text>
+<line x1="134" y1="312" x2="140" y2="312" stroke="#7FD4FF" stroke-width="1" opacity="0.65"/>
+<text x="130" y="315.5" font-size="10" fill="#7FD4FF" text-anchor="end" opacity="0.85">0</text>
+<line x1="204" y1="760" x2="204" y2="766" stroke="#7FD4FF" stroke-width="1" opacity="0.65"/>
+<text x="204" y="782" font-size="10" fill="#7FD4FF" text-anchor="middle" opacity="0.85">16</text>
+<line x1="134" y1="376" x2="140" y2="376" stroke="#7FD4FF" stroke-width="1" opacity="0.65"/>
+<text x="130" y="379.5" font-size="10" fill="#7FD4FF" text-anchor="end" opacity="0.85">16</text>
+<line x1="268" y1="760" x2="268" y2="766" stroke="#7FD4FF" stroke-width="1" opacity="0.65"/>
+<text x="268" y="782" font-size="10" fill="#7FD4FF" text-anchor="middle" opacity="0.85">32</text>
+<line x1="134" y1="440" x2="140" y2="440" stroke="#7FD4FF" stroke-width="1" opacity="0.65"/>
+<text x="130" y="443.5" font-size="10" fill="#7FD4FF" text-anchor="end" opacity="0.85">32</text>
+<line x1="332" y1="760" x2="332" y2="766" stroke="#7FD4FF" stroke-width="1" opacity="0.65"/>
+<text x="332" y="782" font-size="10" fill="#7FD4FF" text-anchor="middle" opacity="0.85">48</text>
+<line x1="134" y1="504" x2="140" y2="504" stroke="#7FD4FF" stroke-width="1" opacity="0.65"/>
+<text x="130" y="507.5" font-size="10" fill="#7FD4FF" text-anchor="end" opacity="0.85">48</text>
+<line x1="396" y1="760" x2="396" y2="766" stroke="#7FD4FF" stroke-width="1" opacity="0.65"/>
+<text x="396" y="782" font-size="10" fill="#7FD4FF" text-anchor="middle" opacity="0.85">64</text>
+<line x1="134" y1="568" x2="140" y2="568" stroke="#7FD4FF" stroke-width="1" opacity="0.65"/>
+<text x="130" y="571.5" font-size="10" fill="#7FD4FF" text-anchor="end" opacity="0.85">64</text>
+<line x1="460" y1="760" x2="460" y2="766" stroke="#7FD4FF" stroke-width="1" opacity="0.65"/>
+<text x="460" y="782" font-size="10" fill="#7FD4FF" text-anchor="middle" opacity="0.85">80</text>
+<line x1="134" y1="632" x2="140" y2="632" stroke="#7FD4FF" stroke-width="1" opacity="0.65"/>
+<text x="130" y="635.5" font-size="10" fill="#7FD4FF" text-anchor="end" opacity="0.85">80</text>
+<line x1="524" y1="760" x2="524" y2="766" stroke="#7FD4FF" stroke-width="1" opacity="0.65"/>
+<text x="524" y="782" font-size="10" fill="#7FD4FF" text-anchor="middle" opacity="0.85">96</text>
+<line x1="134" y1="696" x2="140" y2="696" stroke="#7FD4FF" stroke-width="1" opacity="0.65"/>
+<text x="130" y="699.5" font-size="10" fill="#7FD4FF" text-anchor="end" opacity="0.85">96</text>
+<line x1="588" y1="760" x2="588" y2="766" stroke="#7FD4FF" stroke-width="1" opacity="0.65"/>
+<text x="588" y="782" font-size="10" fill="#7FD4FF" text-anchor="middle" opacity="0.85">112</text>
+<line x1="134" y1="760" x2="140" y2="760" stroke="#7FD4FF" stroke-width="1" opacity="0.65"/>
+<text x="130" y="763.5" font-size="10" fill="#7FD4FF" text-anchor="end" opacity="0.85">112</text>
+<line x1="364" y1="312" x2="364" y2="760" stroke="#7FD4FF" stroke-width="1.2" opacity="0.55" stroke-dasharray="7 5"/>
+<text x="364" y="304" font-size="10.5" fill="#7FD4FF" text-anchor="middle">对称轴 x=56</text>
+<line x1="364" y1="424" x2="588" y2="424" stroke="#7FD4FF" stroke-width="1" opacity="0.45" stroke-dasharray="4 4"/>
+<line x1="444" y1="484" x2="566" y2="484" stroke="#7FD4FF" stroke-width="1" opacity="0.45" stroke-dasharray="4 4"/>
+<circle cx="364" cy="424" r="3" fill="#070C12" stroke="#FFD479" stroke-width="1.3"/>
+<circle cx="284" cy="484" r="3" fill="#070C12" stroke="#FFD479" stroke-width="1.3"/>
+<circle cx="444" cy="484" r="3" fill="#070C12" stroke="#FFD479" stroke-width="1.3"/>
+<circle cx="364" cy="376" r="4" fill="none" stroke="#FF9A4A" stroke-width="1.4"/>
+<text x="373" y="416" font-size="10.8" fill="#FFD479" font-weight="700" paint-order="stroke" stroke="#070C12" stroke-opacity="0.92" stroke-width="3.4" stroke-linejoin="round">P=(56,28) 尖点</text>
+<text x="274" y="478" font-size="10.8" fill="#FFD479" text-anchor="end" paint-order="stroke" stroke="#070C12" stroke-opacity="0.92" stroke-width="3.4" stroke-linejoin="round">S−(36,43)</text>
+<text x="453" y="478" font-size="10.8" fill="#FFD479" paint-order="stroke" stroke="#070C12" stroke-opacity="0.92" stroke-width="3.4" stroke-linejoin="round">S+(76,43)</text>
+<path d="M 390,374 L 436,354 L 470,344" fill="none" stroke="#FF9A4A" stroke-width="1.1" opacity="0.8"/>
+<text x="476" y="344" font-size="10.4" fill="#FFB067" font-weight="700" paint-order="stroke" stroke="#070C12" stroke-opacity="0.92" stroke-width="3.4" stroke-linejoin="round">目标点 (56,16)</text>
+<text x="476" y="361" font-size="9.3" fill="#D5E3F2" paint-order="stroke" stroke="#070C12" stroke-opacity="0.92" stroke-width="3.4" stroke-linejoin="round">r=4.2 橙 + HALO 暗描边</text>
+<text x="476" y="377" font-size="9.3" fill="#8EA6BF" paint-order="stroke" stroke="#070C12" stroke-opacity="0.92" stroke-width="3.4" stroke-linejoin="round">仅 approach · size≥48</text>
+<line x1="364" y1="500" x2="444" y2="500" stroke="#7FD4FF" stroke-width="1.1"/>
+<line x1="364" y1="495" x2="364" y2="505" stroke="#7FD4FF" stroke-width="1.1"/>
+<line x1="444" y1="495" x2="444" y2="505" stroke="#7FD4FF" stroke-width="1.1"/>
+<line x1="364" y1="432" x2="364" y2="505" stroke="#7FD4FF" stroke-width="1" opacity="0.5" stroke-dasharray="3 3"/>
+<text x="404" y="517" font-size="10.5" fill="#7FD4FF" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#070C12" stroke-opacity="0.92" stroke-width="3.4" stroke-linejoin="round">HEAD_HALF=20（4×→80px）</text>
+<line x1="364" y1="424" x2="566" y2="424" stroke="#7FD4FF" stroke-width="1" opacity="0.45" stroke-dasharray="4 4"/>
+<line x1="444" y1="484" x2="566" y2="484" stroke="#7FD4FF" stroke-width="1" opacity="0.45" stroke-dasharray="4 4"/>
+<line x1="566" y1="424" x2="566" y2="484" stroke="#7FD4FF" stroke-width="1.1"/>
+<line x1="561" y1="424" x2="571" y2="424" stroke="#7FD4FF" stroke-width="1.1"/>
+<line x1="561" y1="484" x2="571" y2="484" stroke="#7FD4FF" stroke-width="1.1"/>
+<text x="558" y="451" font-size="10.5" fill="#7FD4FF" font-weight="700" text-anchor="end" paint-order="stroke" stroke="#070C12" stroke-opacity="0.92" stroke-width="3.4" stroke-linejoin="round">HEAD_D=15</text>
+<text x="558" y="467" font-size="10" fill="#7FD4FF" text-anchor="end" paint-order="stroke" stroke="#070C12" stroke-opacity="0.92" stroke-width="3.4" stroke-linejoin="round">(4×→60px)</text>
+<text x="424" y="548" font-size="10.5" fill="#6EE7A8" font-weight="700" paint-order="stroke" stroke="#070C12" stroke-opacity="0.92" stroke-width="3.4" stroke-linejoin="round">W_MAIN=8px @112</text>
+<text x="424" y="565" font-size="9.8" fill="#6EE7A8" paint-order="stroke" stroke="#070C12" stroke-opacity="0.92" stroke-width="3.4" stroke-linejoin="round">4×→32px · round 圆头/圆角</text>
+<path d="M 418,572 L 388,584" fill="none" stroke="#6EE7A8" stroke-width="1.1" opacity="0.85"/>
+<text x="300" y="596" font-size="10.5" fill="#FFB067" font-weight="700" text-anchor="end" paint-order="stroke" stroke="#070C12" stroke-opacity="0.92" stroke-width="3.4" stroke-linejoin="round">HALO=1.8px（单边）</text>
+<text x="300" y="613" font-size="9.8" fill="#FFB067" text-anchor="end" paint-order="stroke" stroke="#070C12" stroke-opacity="0.92" stroke-width="3.4" stroke-linejoin="round">4×→7.2px · C_OUTLINE@94%</text>
+<path d="M 306,587 L 342,587" fill="none" stroke="#FFB067" stroke-width="1.1" opacity="0.85"/>
+<text x="600" y="326" font-size="12.5" fill="#E6EEF7" font-weight="700">环岛基准（1.5× 示意 e=2）· 圆心 (56,56) r=26</text>
+<text x="600" y="352" font-size="9.9" fill="#8EA6BF">未走弧 C_BLUE_DIM 完整圆 · 线宽 W_MAIN</text>
+<text x="600" y="371.5" font-size="9.9" fill="#D5E3F2">入口 (56,98)→(56,82) C_WHITE</text>
+<text x="600" y="391" font-size="9.9" fill="#D5E3F2">已走弧 / 出口线 / 小 V 头 = 主色</text>
+<text x="600" y="410.5" font-size="9.9" fill="#D5E3F2">小 V：HEAD_D_RB=11 / HEAD_HALF_RB=14</text>
+<text x="600" y="430" font-size="9.9" fill="#D5E3F2">出口短线沿半径外伸 10px 到 T</text>
+<text x="600" y="449.5" font-size="9.9" fill="#D5E3F2">数字 max(12,30s) 粗体白 @(56,56)</text>
+<text x="600" y="469" font-size="9.9" fill="#D5E3F2">x=56+26·sinφ, y=56+26·cosφ</text>
+<text x="600" y="488.5" font-size="9.9" fill="#D5E3F2">φ=0 六点钟；顺行 90东→180北→270西→360南</text>
+<line x1="600" y1="528" x2="1024" y2="528" stroke="#1D2B3A" stroke-width="1"/>
+<text x="600" y="552" font-size="12.5" fill="#E6EEF7" font-weight="700">V 头推导与关键常量（可调基准）</text>
+<text x="600" y="578" font-size="9.8" fill="#D5E3F2">P=末端尖点；t=(tx,ty) 行进方向；n=(−ty,tx) 法向</text>
+<text x="600" y="598" font-size="9.8" fill="#D5E3F2">两肩 S± = P − 15·t ± 20·n；两肩间距 = 2×HEAD_HALF = 40</text>
+<text x="600" y="618" font-size="9.8" fill="#D5E3F2">先画箭身（终点 P），再画开口 V：S− → P → S+；同色同宽、round</text>
+<text x="600" y="638" font-size="9.8" fill="#D5E3F2">环岛出口改用 HEAD_D_RB=11 / HEAD_HALF_RB=14</text>
+<text x="600" y="658" font-size="9.8" fill="#D5E3F2">W_MAIN=max(3.0,8.0s) · W_SEC=max(2.6,6.0s) · HALO=max(1.3,1.8s)</text>
+<text x="600" y="678" font-size="9.8" fill="#FFD479">HUD_ICON_DETAIL_MIN_PX=48：&lt;48 只去目标点等，语义支线不删</text>
+<text x="600" y="698" font-size="9.8" fill="#D5E3F2">目标点 (56,16) r=4.2 仅 approach 主图标且 size≥48</text>
+<text x="600" y="718" font-size="9.8" fill="#8EA6BF">安全范围约 x∈[14,98], y∈[10,104] · 原点左上 · 坐标=路径中心线</text>
+<text x="600" y="738" font-size="9.8" fill="#6F869D">viewBox=112×112；s=size/112；文字不镜像；无渐变/阴影/glow/底卡</text>
+<text x="1072" y="278" font-size="13.5" fill="#E6EEF7" font-weight="700">绘制顺序：① 辅助支线 → ② 主形 → ③ 点缀（每步先暗描边再主色）</text>
+<text x="1072" y="299" font-size="10.2" fill="#8EA6BF">每步 2 个 pass：先暗描边（W+2·HALO）再主色（W）；全部 round 线帽/圆角；无渐变/阴影/glow/模糊/底卡。</text>
+<circle cx="1238" cy="332" r="10" fill="#132334" stroke="#FF9A4A" stroke-width="1"/>
+<text x="1238" y="336" font-size="10.5" fill="#FF9A4A" font-weight="700" text-anchor="middle">1</text>
+<text x="1256" y="336" font-size="12.2" fill="#E6EEF7" font-weight="700">① 辅助支线 · C_BLUE_DIM @65% · W_SEC</text>
+<text x="1224" y="358" font-size="9.7" fill="#D5E3F2">先暗描边 pass（W_SEC + 2·HALO），再蓝灰 pass（W_SEC）。</text>
+<text x="1224" y="376" font-size="9.7" fill="#8EA6BF">出现于：keep / fork 未选支、ramp 主线残余、roundabout 未走弧底环。</text>
+<text x="1224" y="394" font-size="9.7" fill="#8EA6BF">辅助支线为语义信息，size&lt;48 不删除，仅线宽/描边取下限。</text>
+<circle cx="1238" cy="438" r="10" fill="#132334" stroke="#FF9A4A" stroke-width="1"/>
+<text x="1238" y="442" font-size="10.5" fill="#FF9A4A" font-weight="700" text-anchor="middle">2</text>
+<text x="1256" y="442" font-size="12.2" fill="#E6EEF7" font-weight="700">② 主形 · 橙 C_ACCENT / 白 C_WHITE · W_MAIN</text>
+<text x="1224" y="464" font-size="9.7" fill="#D5E3F2">先暗描边 pass（W_MAIN + 2·HALO），再主色 pass（W_MAIN）。</text>
+<text x="1224" y="482" font-size="9.7" fill="#8EA6BF">箭身到 P，再画开口 V：S− → P → S+，同色同宽、圆头圆角。</text>
+<text x="1224" y="500" font-size="9.7" fill="#8EA6BF">action/single/destination 橙；approach/preview 白；merge 主干随变体、汇入线恒白。</text>
+<circle cx="1238" cy="544" r="10" fill="#132334" stroke="#FF9A4A" stroke-width="1"/>
+<text x="1238" y="548" font-size="10.5" fill="#FF9A4A" font-weight="700" text-anchor="middle">3</text>
+<text x="1256" y="548" font-size="12.2" fill="#E6EEF7" font-weight="700">③ 点缀 · 目标点 / 环岛数字 / ? · 先暗描边再主色</text>
+<text x="1224" y="570" font-size="9.7" fill="#D5E3F2">目标点 (56,16) r=4.2 橙（仅 approach 且 size≥48）；环岛数字白粗体；? 白 64·s。</text>
+<text x="1224" y="588" font-size="9.7" fill="#8EA6BF">环岛：底环(辅助) → 入口/已走弧/出口(主形) → 数字(点缀)。</text>
+<text x="1224" y="606" font-size="9.7" fill="#8EA6BF">unknown L0 原图优先（等比 contain + HALO），否则 L1 ?；无橙无目标点。</text>
+<text x="1142" y="610" font-size="8.5" fill="#6F869D" text-anchor="middle" letter-spacing="1.2">目标点    数字    ?</text>
+<text x="1092" y="660" font-size="11.6" fill="#FF9A4A" font-weight="700">图形约束：仅 4 令牌 · 确定性绘制顺序 · 无特效</text>
+<text x="1092" y="684" font-size="10" fill="#D5E3F2">v5 图标只用 4 令牌：C_WHITE · C_ACCENT · C_BLUE_DIM@65% · C_OUTLINE@94%。</text>
+<text x="1092" y="704" font-size="10" fill="#8EA6BF">v4 的 HI/LO/DEEP 高光、暗侧、路面、护栏、网格、发光令牌全部退役，不再用于图标。</text>
+<text x="1092" y="724" font-size="10" fill="#D5E3F2">绘制顺序固定，便于逐图标确定性快照：① 辅助 → ② 主形 → ③ 点缀。</text>
+<text x="1092" y="744" font-size="10" fill="#8EA6BF">无渐变 / 无阴影 / 无 glow / 无模糊 / 无底卡 / 无挤出；所有线帽与拐角 round。</text>
+<text x="1092" y="764" font-size="10" fill="#D5E3F2">HUD 未绘像素 alpha=0（透明让原厂内容透出）；图标仅覆盖自身笔画 + HALO 暗描边。</text>
+<text x="1092" y="784" font-size="10" fill="#D5E3F2">目标点、环岛数字、? 也走「先暗描边再主色」两步 pass。</text>
+<circle cx="76" cy="847" r="14" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="76" y="852" font-size="13" fill="#FF9A4A" font-weight="700" text-anchor="middle">②</text>
+<text x="100" y="854" font-size="19" fill="#E6EEF7" font-weight="700">调色板 · 状态变体 · 已废弃令牌对照</text>
+<text x="56" y="876" font-size="11.4" fill="#8EA6BF">图标 v5 只用 4 个颜色令牌；action / approach / preview / unknown 四种状态变体覆盖主图标、副图标、then 槽与环岛。</text>
+<text x="72" y="916" font-size="13.5" fill="#E6EEF7" font-weight="700">4 个调色板令牌（v5 图标唯一颜色）</text>
+<rect x="84" y="942" width="44" height="44" rx="8" fill="#F2F6FB"/>
+<text x="138" y="954" font-size="12" fill="#E6EEF7" font-weight="700">C_WHITE  #F2F6FB</text>
+<text x="138" y="970" font-size="9.4" fill="#8EA6BF">不透明 · #F2F6FB</text>
+<text x="138" y="987" font-size="9.2" fill="#B8C8D8">approach / preview 主形 · 入口 / 数字 · 汇入线 · ?</text>
+<rect x="442" y="942" width="44" height="44" rx="8" fill="#FF9A4A"/>
+<text x="496" y="954" font-size="12" fill="#E6EEF7" font-weight="700">C_ACCENT  #FF9A4A</text>
+<text x="496" y="970" font-size="9.4" fill="#8EA6BF">不透明 · #FF9A4A</text>
+<text x="496" y="987" font-size="9.2" fill="#B8C8D8">action / single 主形 · 已走弧 / 出口 · 目标点</text>
+<rect x="84" y="1022" width="44" height="44" rx="8" fill="#8EA6BF" fill-opacity="0.65"/>
+<text x="138" y="1034" font-size="12" fill="#E6EEF7" font-weight="700">C_BLUE_DIM  #8EA6BF @65%</text>
+<text x="138" y="1050" font-size="9.4" fill="#8EA6BF">65% · #8EA6BF</text>
+<text x="138" y="1067" font-size="9.2" fill="#B8C8D8">未选支 keep / fork · 匝道残余 · 未走弧</text>
+<rect x="442" y="1022" width="44" height="44" rx="8" fill="#02060C" stroke="#4A6078" stroke-width="1.2"/>
+<text x="496" y="1034" font-size="12" fill="#E6EEF7" font-weight="700">C_OUTLINE  #02060C @94%</text>
+<text x="496" y="1050" font-size="9.4" fill="#8EA6BF">94% · #02060C</text>
+<text x="496" y="1067" font-size="9.2" fill="#B8C8D8">全部暗描边的 HALO 单边宽度 · 先暗描边 pass</text>
+<text x="72" y="1108" font-size="11.6" fill="#8EA6BF" font-weight="700">v5 不再使用的 v4 图标令牌（灰划掉）</text>
+<text x="72" y="1130" font-size="10.4" fill="#6F869D" text-decoration="line-through">C_ORANGE_HI · C_ORANGE_LO · C_ORANGE_DEEP · C_WHITE_HI · C_WHITE_LO · C_ROAD_FILL</text>
+<text x="72" y="1150" font-size="10.4" fill="#6F869D" text-decoration="line-through">C_RAIL · C_GRID · C_TARGET · C_ARROW_SIDE · C_GLOW ·（v4 的挤出 / 路面 / 网格 / 护栏 / 高光 / 发光）</text>
+<text x="72" y="1178" font-size="10.1" fill="#8EA6BF">历史细节常量（v2–v4，已废弃）：HUD_ICON_GRID_MIN_PX=88 · HUD_ICON_RAIL_MIN_PX=48 · HUD_ICON_UNSELECTED_BAND_K=0.28</text>
+<text x="72" y="1198" font-size="10.1" fill="#FFD479">v5 只保留唯一细节阈值：HUD_ICON_DETAIL_MIN_PX=48（size&lt;48 紧凑档只去目标点等非必要细节，不删语义支线）。</text>
+<text x="72" y="1224" font-size="10.1" fill="#D5E3F2">v5 令牌来自 v3/v4 的视觉家族，但图标不再使用高光/暗侧/路面/护栏/网格/发光/挤出/底卡。</text>
+<text x="72" y="1246" font-size="10" fill="#6F869D">深底仅为评审显示；实车未绘像素 alpha=0，由原厂内容透出。</text>
+<text x="832" y="916" font-size="13.5" fill="#E6EEF7" font-weight="700">状态变体矩阵（主形 / 辅助 / 目标点 / 环岛 / glow）</text>
+<text x="832" y="940" font-size="10" fill="#8EA6BF" font-weight="700">变体</text>
+<text x="916" y="940" font-size="10" fill="#8EA6BF" font-weight="700">用途</text>
+<text x="1130" y="940" font-size="10" fill="#8EA6BF" font-weight="700">主形</text>
+<text x="1222" y="940" font-size="10" fill="#8EA6BF" font-weight="700">辅助支线</text>
+<text x="1316" y="940" font-size="10" fill="#8EA6BF" font-weight="700">目标点</text>
+<text x="1416" y="940" font-size="10" fill="#8EA6BF" font-weight="700">环岛</text>
+<text x="1628" y="940" font-size="10" fill="#8EA6BF" font-weight="700">glow</text>
+<line x1="832" y1="948" x2="1726" y2="948" stroke="#1D2B3A" stroke-width="1"/>
+<text x="832" y="968" font-size="11.8" fill="#E6EEF7" font-weight="700">action</text>
+<circle cx="843" cy="989" r="5" fill="#FF9A4A" stroke="#02060C" stroke-width="1"/>
+<text x="854" y="992" font-size="8.6" fill="#6F869D">主色</text>
+<text x="916" y="967" font-size="9.7" fill="#D5E3F2">action 阶段主图标；</text>
+<text x="916" y="983" font-size="9.7" fill="#8EA6BF">single 主图标</text>
+<circle cx="1130" cy="982" r="5" fill="#FF9A4A" stroke="#52677D" stroke-width="1"/>
+<text x="1140" y="986" font-size="9.8" fill="#D5E3F2" font-weight="700">C_ACCENT</text>
+<text x="1222" y="968" font-size="9.5" fill="#D5E3F2">C_BLUE_DIM</text>
+<text x="1222" y="984" font-size="9.5" fill="#8EA6BF">（按 kind 使用）</text>
+<text x="1316" y="965" font-size="9.4" fill="#D5E3F2">无</text>
+<text x="1316" y="980" font-size="9.4" fill="#8EA6BF">（主/副图标均无）</text>
+<text x="1416" y="964" font-size="9.4" fill="#D5E3F2">已走弧/出口 C_ACCENT；</text>
+<text x="1416" y="979" font-size="9.4" fill="#8EA6BF">入口与数字白；</text>
+<text x="1416" y="994" font-size="9.4" fill="#8EA6BF">未走弧蓝灰</text>
+<text x="1628" y="968" font-size="9.5" fill="#D5E3F2">无</text>
+<text x="1628" y="984" font-size="9.5" fill="#8EA6BF">（无 C_GLOW）</text>
+<line x1="832" y1="1010" x2="1726" y2="1010" stroke="#1A2938" stroke-width="1"/>
+<text x="832" y="1030" font-size="11.8" fill="#E6EEF7" font-weight="700">approach</text>
+<circle cx="843" cy="1051" r="5" fill="#F2F6FB" stroke="#02060C" stroke-width="1"/>
+<text x="854" y="1054" font-size="8.6" fill="#6F869D">主色</text>
+<text x="916" y="1029" font-size="9.7" fill="#D5E3F2">approach 阶段主图标；</text>
+<text x="916" y="1045" font-size="9.7" fill="#8EA6BF">固定 straight 配方 · 0.96 内缩</text>
+<circle cx="1130" cy="1044" r="5" fill="#F2F6FB" stroke="#52677D" stroke-width="1"/>
+<text x="1140" y="1048" font-size="9.8" fill="#D5E3F2" font-weight="700">C_WHITE</text>
+<text x="1130" y="1063" font-size="9.5" fill="#8EA6BF">straight 0.96 内缩</text>
+<text x="1222" y="1030" font-size="9.5" fill="#D5E3F2">不适用</text>
+<text x="1222" y="1046" font-size="9.5" fill="#8EA6BF"></text>
+<text x="1316" y="1027" font-size="9.4" fill="#D5E3F2">有：(56,16) r=4.2</text>
+<text x="1316" y="1042" font-size="9.4" fill="#8EA6BF">C_ACCENT 橙</text>
+<text x="1316" y="1057" font-size="9.4" fill="#8EA6BF">仅 size≥48</text>
+<text x="1416" y="1026" font-size="9.4" fill="#D5E3F2">不适用</text>
+<text x="1416" y="1041" font-size="9.4" fill="#8EA6BF">（approach 固定 straight）</text>
+<text x="1628" y="1030" font-size="9.5" fill="#D5E3F2">无</text>
+<text x="1628" y="1046" font-size="9.5" fill="#8EA6BF"></text>
+<line x1="832" y1="1072" x2="1726" y2="1072" stroke="#1A2938" stroke-width="1"/>
+<text x="832" y="1092" font-size="11.8" fill="#E6EEF7" font-weight="700">preview</text>
+<circle cx="843" cy="1113" r="5" fill="#F2F6FB" stroke="#02060C" stroke-width="1"/>
+<text x="854" y="1116" font-size="8.6" fill="#6F869D">主色</text>
+<text x="916" y="1091" font-size="9.7" fill="#D5E3F2">副图标（then.kind &gt; goalHint.kind）；</text>
+<text x="916" y="1107" font-size="9.7" fill="#8EA6BF">then 槽小图标</text>
+<circle cx="1130" cy="1106" r="5" fill="#F2F6FB" stroke="#52677D" stroke-width="1"/>
+<text x="1140" y="1110" font-size="9.8" fill="#D5E3F2" font-weight="700">C_WHITE</text>
+<text x="1222" y="1092" font-size="9.5" fill="#D5E3F2">C_BLUE_DIM</text>
+<text x="1222" y="1108" font-size="9.5" fill="#8EA6BF">（按 kind 使用）</text>
+<text x="1316" y="1089" font-size="9.4" fill="#D5E3F2">无</text>
+<text x="1316" y="1104" font-size="9.4" fill="#8EA6BF">（副图标不画目标点）</text>
+<text x="1416" y="1088" font-size="9.4" fill="#D5E3F2">已走弧/出口 C_WHITE；</text>
+<text x="1416" y="1103" font-size="9.4" fill="#8EA6BF">入口与数字白；</text>
+<text x="1416" y="1118" font-size="9.4" fill="#8EA6BF">未走弧蓝灰</text>
+<text x="1628" y="1092" font-size="9.5" fill="#D5E3F2">无</text>
+<text x="1628" y="1108" font-size="9.5" fill="#8EA6BF"></text>
+<line x1="832" y1="1134" x2="1726" y2="1134" stroke="#1A2938" stroke-width="1"/>
+<text x="832" y="1154" font-size="11.8" fill="#E6EEF7" font-weight="700">unknown</text>
+<circle cx="843" cy="1175" r="5" fill="#F2F6FB" stroke="#52677D" stroke-width="1"/>
+<text x="854" y="1178" font-size="8.6" fill="#6F869D">主色</text>
+<text x="916" y="1153" font-size="9.7" fill="#D5E3F2">kind = unknown；</text>
+<text x="916" y="1169" font-size="9.7" fill="#8EA6BF">无可用转向数据</text>
+<text x="1130" y="1155" font-size="9.5" fill="#D5E3F2">L0 原图 / L1 白 ?</text>
+<text x="1222" y="1154" font-size="9.5" fill="#D5E3F2">无</text>
+<text x="1222" y="1170" font-size="9.5" fill="#8EA6BF"></text>
+<text x="1316" y="1151" font-size="9.4" fill="#D5E3F2">无</text>
+<text x="1316" y="1166" font-size="9.4" fill="#8EA6BF"></text>
+<text x="1416" y="1150" font-size="9.4" fill="#D5E3F2">不适用</text>
+<text x="1416" y="1165" font-size="9.4" fill="#8EA6BF"></text>
+<text x="1628" y="1154" font-size="9.5" fill="#D5E3F2">无</text>
+<text x="1628" y="1170" font-size="9.5" fill="#8EA6BF"></text>
+<line x1="832" y1="1196" x2="1726" y2="1196" stroke="#1A2938" stroke-width="1"/>
+<text x="832" y="1220" font-size="10" fill="#D5E3F2">merge 汇入线在所有变体都用 C_WHITE，只有箭头主干随变体变色（action 橙 / preview 白）。</text>
+<text x="832" y="1240" font-size="10" fill="#8EA6BF">副图标（preview）不画目标点，即使主图标在 approach；unknown 无副图标、无目标点、无橙色；文案=前方路口。</text>
+<text x="832" y="1260" font-size="10" fill="#FFD479">环岛：preview 将 action 的橙色主色换为白色，其余不变；invalid 无弧、无出口、无数字、也不写 ?。</text>
+<circle cx="76" cy="1311" r="14" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="76" y="1316" font-size="13" fill="#FF9A4A" font-weight="700" text-anchor="middle">③</text>
+<text x="100" y="1318" font-size="19" fill="#E6EEF7" font-weight="700">17 类 action 金值卡（左侧 2× 几何 / 右侧 112 实尺寸）</text>
+<text x="56" y="1340" font-size="11.4" fill="#8EA6BF">每卡：大图=2× 几何（size 224，W_MAIN=16 / HALO=3.6），小图=实尺寸 112（W_MAIN=8 / HALO=1.8）。坐标=112 基准路径中心线（原点左上，x 右 y 下）；全部 action 变体。</text>
+<text x="56" y="1362" font-size="10.4" fill="#8EA6BF">橙=C_ACCENT 主形 · 蓝灰=C_BLUE_DIM@65% 辅助/未选/匝道残余/环岛未走弧 · 白=C_WHITE 汇入线/环岛入口与数字 · 暗描边=C_OUTLINE@94%。roundabout 完整 e=1..4 见 ⑥；unknown L0/L1 见 ⑦。</text>
+<rect x="70" y="1394" width="26" height="21" rx="6" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="83" y="1409" font-size="10.5" fill="#FF9A4A" font-weight="700" text-anchor="middle">01</text>
+<text x="104" y="1410" font-size="13.5" fill="#D5E3F2"><tspan font-weight="700" fill="#E6EEF7">直行</tspan><tspan fill="#8EA6BF"> · 直行</tspan></text>
+<text x="452" y="1409" font-size="9.4" fill="#6F869D" text-anchor="end">action 金值</text>
+<line x1="70" y1="1420" x2="452" y2="1420" stroke="#1C2B3A" stroke-width="1"/>
+<text x="322" y="1625" font-size="9.1" fill="#8EA6BF">实尺寸 112 · W_MAIN 8 / HALO 1.8</text>
+<text x="322" y="1641" font-size="8.9" fill="#B8C8D8">辅助：无</text>
+<text x="322" y="1657" font-size="8.9" fill="#B8C8D8">不镜像</text>
+<text x="70" y="1689" font-size="9.4" fill="#D5E3F2">P(56,28) · t(0,−1) · 肩 (36,43) / (76,43)</text>
+<text x="70" y="1707" font-size="9.4" fill="#D5E3F2">主形 [(56,94),(56,28)] · 开口 V 头 S−→P→S+ · 无辅助</text>
+<text x="70" y="1725" font-size="9.4" fill="#8EA6BF">金值 action：主形 C_ACCENT · 无目标点 / 无 glow · 无底卡</text>
+<rect x="496" y="1394" width="26" height="21" rx="6" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="509" y="1409" font-size="10.5" fill="#FF9A4A" font-weight="700" text-anchor="middle">02</text>
+<text x="530" y="1410" font-size="13.5" fill="#D5E3F2"><tspan font-weight="700" fill="#E6EEF7">slight_left</tspan><tspan fill="#8EA6BF"> · 稍左</tspan></text>
+<text x="878" y="1409" font-size="9.4" fill="#6F869D" text-anchor="end">action 金值</text>
+<line x1="496" y1="1420" x2="878" y2="1420" stroke="#1C2B3A" stroke-width="1"/>
+<text x="748" y="1625" font-size="9.1" fill="#8EA6BF">实尺寸 112 · W_MAIN 8 / HALO 1.8</text>
+<text x="748" y="1641" font-size="8.9" fill="#B8C8D8">辅助：无</text>
+<text x="748" y="1657" font-size="8.9" fill="#B8C8D8">镜像 ↔ slight_right</text>
+<text x="496" y="1689" font-size="9.4" fill="#D5E3F2">P(38,38) · t(−0.569,−0.822) · 肩 (30.1,61.7) / (63.0,39.0)</text>
+<text x="496" y="1707" font-size="9.4" fill="#D5E3F2">主形 [(56,94),(56,64),(38,38)] · 无辅助 · 弯角≈35°</text>
+<text x="496" y="1725" font-size="9.4" fill="#8EA6BF">金值 action：主形 C_ACCENT · 无目标点 / 无 glow · 无底卡</text>
+<rect x="922" y="1394" width="26" height="21" rx="6" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="935" y="1409" font-size="10.5" fill="#FF9A4A" font-weight="700" text-anchor="middle">03</text>
+<text x="956" y="1410" font-size="13.5" fill="#D5E3F2"><tspan font-weight="700" fill="#E6EEF7">left</tspan><tspan fill="#8EA6BF"> · 左转</tspan></text>
+<text x="1304" y="1409" font-size="9.4" fill="#6F869D" text-anchor="end">action 金值</text>
+<line x1="922" y1="1420" x2="1304" y2="1420" stroke="#1C2B3A" stroke-width="1"/>
+<text x="1174" y="1625" font-size="9.1" fill="#8EA6BF">实尺寸 112 · W_MAIN 8 / HALO 1.8</text>
+<text x="1174" y="1641" font-size="8.9" fill="#B8C8D8">辅助：无</text>
+<text x="1174" y="1657" font-size="8.9" fill="#B8C8D8">镜像 ↔ right</text>
+<text x="922" y="1689" font-size="9.4" fill="#D5E3F2">P(36,56) · t(−1,0) · 肩 (51,36) / (51,76)</text>
+<text x="922" y="1707" font-size="9.4" fill="#D5E3F2">主形 [(68,94),(68,56),(36,56)] · 无辅助</text>
+<text x="922" y="1725" font-size="9.4" fill="#8EA6BF">金值 action：主形 C_ACCENT · 无目标点 / 无 glow · 无底卡</text>
+<rect x="1348" y="1394" width="26" height="21" rx="6" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="1361" y="1409" font-size="10.5" fill="#FF9A4A" font-weight="700" text-anchor="middle">04</text>
+<text x="1382" y="1410" font-size="13.5" fill="#D5E3F2"><tspan font-weight="700" fill="#E6EEF7">sharp_left</tspan><tspan fill="#8EA6BF"> · 急左</tspan></text>
+<text x="1730" y="1409" font-size="9.4" fill="#6F869D" text-anchor="end">action 金值</text>
+<line x1="1348" y1="1420" x2="1730" y2="1420" stroke="#1C2B3A" stroke-width="1"/>
+<text x="1600" y="1625" font-size="9.1" fill="#8EA6BF">实尺寸 112 · W_MAIN 8 / HALO 1.8</text>
+<text x="1600" y="1641" font-size="8.9" fill="#B8C8D8">辅助：无</text>
+<text x="1600" y="1657" font-size="8.9" fill="#B8C8D8">镜像 ↔ sharp_right</text>
+<text x="1348" y="1689" font-size="9.4" fill="#D5E3F2">P(34,84) · t(−0.886,0.464) · 肩 (38.0,59.3) / (56.6,94.8)</text>
+<text x="1348" y="1707" font-size="9.4" fill="#D5E3F2">主形 [(76,92),(76,62),(34,84)] · 无辅助</text>
+<text x="1348" y="1725" font-size="9.4" fill="#8EA6BF">金值 action：主形 C_ACCENT · 无目标点 / 无 glow · 无底卡</text>
+<rect x="70" y="1768" width="26" height="21" rx="6" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="83" y="1783" font-size="10.5" fill="#FF9A4A" font-weight="700" text-anchor="middle">05</text>
+<text x="104" y="1784" font-size="13.5" fill="#D5E3F2"><tspan font-weight="700" fill="#E6EEF7">uturn_left</tspan><tspan fill="#8EA6BF"> · 掉头</tspan></text>
+<text x="452" y="1783" font-size="9.4" fill="#6F869D" text-anchor="end">action 金值</text>
+<line x1="70" y1="1794" x2="452" y2="1794" stroke="#1C2B3A" stroke-width="1"/>
+<text x="322" y="1999" font-size="9.1" fill="#8EA6BF">实尺寸 112 · W_MAIN 8 / HALO 1.8</text>
+<text x="322" y="2015" font-size="8.9" fill="#B8C8D8">辅助：无</text>
+<text x="322" y="2031" font-size="8.9" fill="#B8C8D8">镜像 ↔ uturn_right</text>
+<text x="70" y="2063" font-size="9.4" fill="#D5E3F2">P(40,74) · t(0,1) · 肩 (20,59)/(60,59) · 左肩墨迹至 x≈14.2</text>
+<text x="70" y="2081" font-size="9.4" fill="#D5E3F2">主形 [(72,90)→(72,46) + 上半圆 r16 经(56,30) →(40,46)→(40,74)]</text>
+<text x="70" y="2099" font-size="9.4" fill="#8EA6BF">金值 action：主形 C_ACCENT · 无目标点 / 无 glow · 无底卡</text>
+<rect x="496" y="1768" width="26" height="21" rx="6" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="509" y="1783" font-size="10.5" fill="#FF9A4A" font-weight="700" text-anchor="middle">06</text>
+<text x="530" y="1784" font-size="13.5" fill="#D5E3F2"><tspan font-weight="700" fill="#E6EEF7">slight_right</tspan><tspan fill="#8EA6BF"> · 稍右</tspan></text>
+<text x="878" y="1783" font-size="9.4" fill="#6F869D" text-anchor="end">action 金值</text>
+<line x1="496" y1="1794" x2="878" y2="1794" stroke="#1C2B3A" stroke-width="1"/>
+<text x="748" y="1999" font-size="9.1" fill="#8EA6BF">实尺寸 112 · W_MAIN 8 / HALO 1.8</text>
+<text x="748" y="2015" font-size="8.9" fill="#B8C8D8">辅助：无</text>
+<text x="748" y="2031" font-size="8.9" fill="#B8C8D8">镜像 ↔ slight_left</text>
+<text x="496" y="2063" font-size="9.4" fill="#D5E3F2">P(74,38) · t(0.569,−0.822) · 肩 (49.0,39.0) / (81.9,61.7)</text>
+<text x="496" y="2081" font-size="9.4" fill="#D5E3F2">主形 [(56,94),(56,64),(74,38)] · #2 镜像 · 弯角≈35°</text>
+<text x="496" y="2099" font-size="9.4" fill="#8EA6BF">金值 action：主形 C_ACCENT · 无目标点 / 无 glow · 无底卡</text>
+<rect x="922" y="1768" width="26" height="21" rx="6" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="935" y="1783" font-size="10.5" fill="#FF9A4A" font-weight="700" text-anchor="middle">07</text>
+<text x="956" y="1784" font-size="13.5" fill="#D5E3F2"><tspan font-weight="700" fill="#E6EEF7">right</tspan><tspan fill="#8EA6BF"> · 右转</tspan></text>
+<text x="1304" y="1783" font-size="9.4" fill="#6F869D" text-anchor="end">action 金值</text>
+<line x1="922" y1="1794" x2="1304" y2="1794" stroke="#1C2B3A" stroke-width="1"/>
+<text x="1174" y="1999" font-size="9.1" fill="#8EA6BF">实尺寸 112 · W_MAIN 8 / HALO 1.8</text>
+<text x="1174" y="2015" font-size="8.9" fill="#B8C8D8">辅助：无</text>
+<text x="1174" y="2031" font-size="8.9" fill="#B8C8D8">镜像 ↔ left</text>
+<text x="922" y="2063" font-size="9.4" fill="#D5E3F2">P(76,56) · t(1,0) · 肩 (61,36) / (61,76)</text>
+<text x="922" y="2081" font-size="9.4" fill="#D5E3F2">主形 [(44,94),(44,56),(76,56)] · #3 镜像 · 无辅助</text>
+<text x="922" y="2099" font-size="9.4" fill="#8EA6BF">金值 action：主形 C_ACCENT · 无目标点 / 无 glow · 无底卡</text>
+<rect x="1348" y="1768" width="26" height="21" rx="6" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="1361" y="1783" font-size="10.5" fill="#FF9A4A" font-weight="700" text-anchor="middle">08</text>
+<text x="1382" y="1784" font-size="13.5" fill="#D5E3F2"><tspan font-weight="700" fill="#E6EEF7">sharp_right</tspan><tspan fill="#8EA6BF"> · 急右</tspan></text>
+<text x="1730" y="1783" font-size="9.4" fill="#6F869D" text-anchor="end">action 金值</text>
+<line x1="1348" y1="1794" x2="1730" y2="1794" stroke="#1C2B3A" stroke-width="1"/>
+<text x="1600" y="1999" font-size="9.1" fill="#8EA6BF">实尺寸 112 · W_MAIN 8 / HALO 1.8</text>
+<text x="1600" y="2015" font-size="8.9" fill="#B8C8D8">辅助：无</text>
+<text x="1600" y="2031" font-size="8.9" fill="#B8C8D8">镜像 ↔ sharp_left</text>
+<text x="1348" y="2063" font-size="9.4" fill="#D5E3F2">P(78,84) · t(0.886,0.464) · 肩 (55.4,94.8) / (74.0,59.3)</text>
+<text x="1348" y="2081" font-size="9.4" fill="#D5E3F2">主形 [(36,92),(36,62),(78,84)] · #4 镜像 · 无辅助</text>
+<text x="1348" y="2099" font-size="9.4" fill="#8EA6BF">金值 action：主形 C_ACCENT · 无目标点 / 无 glow · 无底卡</text>
+<rect x="70" y="2142" width="26" height="21" rx="6" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="83" y="2157" font-size="10.5" fill="#FF9A4A" font-weight="700" text-anchor="middle">09</text>
+<text x="104" y="2158" font-size="13.5" fill="#D5E3F2"><tspan font-weight="700" fill="#E6EEF7">uturn_right</tspan><tspan fill="#8EA6BF"> · 掉头右</tspan></text>
+<text x="452" y="2157" font-size="9.4" fill="#6F869D" text-anchor="end">action 金值</text>
+<line x1="70" y1="2168" x2="452" y2="2168" stroke="#1C2B3A" stroke-width="1"/>
+<text x="322" y="2373" font-size="9.1" fill="#8EA6BF">实尺寸 112 · W_MAIN 8 / HALO 1.8</text>
+<text x="322" y="2389" font-size="8.9" fill="#B8C8D8">辅助：无</text>
+<text x="322" y="2405" font-size="8.9" fill="#B8C8D8">镜像 ↔ uturn_left</text>
+<text x="70" y="2437" font-size="9.4" fill="#D5E3F2">P(72,74) · t(0,1) · 肩 (52,59)/(92,59) · 右肩镜像 #5</text>
+<text x="70" y="2455" font-size="9.4" fill="#D5E3F2">主形 [(40,90)→(40,46) + 上半圆 r16 经(56,30) →(72,46)→(72,74)]</text>
+<text x="70" y="2473" font-size="9.4" fill="#8EA6BF">金值 action：主形 C_ACCENT · 无目标点 / 无 glow · 无底卡</text>
+<rect x="496" y="2142" width="26" height="21" rx="6" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="509" y="2157" font-size="10.5" fill="#FF9A4A" font-weight="700" text-anchor="middle">10</text>
+<text x="530" y="2158" font-size="13.5" fill="#D5E3F2"><tspan font-weight="700" fill="#E6EEF7">keep_left</tspan><tspan fill="#8EA6BF"> · 靠左</tspan></text>
+<text x="878" y="2157" font-size="9.4" fill="#6F869D" text-anchor="end">action 金值</text>
+<line x1="496" y1="2168" x2="878" y2="2168" stroke="#1C2B3A" stroke-width="1"/>
+<text x="748" y="2373" font-size="9.1" fill="#8EA6BF">实尺寸 112 · W_MAIN 8 / HALO 1.8</text>
+<text x="748" y="2389" font-size="8.9" fill="#B8C8D8">辅助：C_BLUE_DIM ×1（W_SEC）</text>
+<text x="748" y="2405" font-size="8.9" fill="#B8C8D8">镜像 ↔ keep_right</text>
+<text x="496" y="2437" font-size="9.4" fill="#D5E3F2">P(36,32) · t(−0.471,−0.882) · 肩 (25.4,54.7) / (60.7,35.8)</text>
+<text x="496" y="2455" font-size="9.4" fill="#D5E3F2">主形 [(52,94),(52,62),(36,32)]</text>
+<text x="496" y="2473" font-size="9.4" fill="#8EA6BF">辅助 [(52,62)→(80,44)] C_BLUE_DIM W_SEC 无箭头</text>
+<rect x="922" y="2142" width="26" height="21" rx="6" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="935" y="2157" font-size="10.5" fill="#FF9A4A" font-weight="700" text-anchor="middle">11</text>
+<text x="956" y="2158" font-size="13.5" fill="#D5E3F2"><tspan font-weight="700" fill="#E6EEF7">keep_right</tspan><tspan fill="#8EA6BF"> · 靠右</tspan></text>
+<text x="1304" y="2157" font-size="9.4" fill="#6F869D" text-anchor="end">action 金值</text>
+<line x1="922" y1="2168" x2="1304" y2="2168" stroke="#1C2B3A" stroke-width="1"/>
+<text x="1174" y="2373" font-size="9.1" fill="#8EA6BF">实尺寸 112 · W_MAIN 8 / HALO 1.8</text>
+<text x="1174" y="2389" font-size="8.9" fill="#B8C8D8">辅助：C_BLUE_DIM ×1（W_SEC）</text>
+<text x="1174" y="2405" font-size="8.9" fill="#B8C8D8">镜像 ↔ keep_left</text>
+<text x="922" y="2437" font-size="9.4" fill="#D5E3F2">P(76,32) · t(0.471,−0.882) · 肩 (51.3,35.8) / (86.6,54.7)</text>
+<text x="922" y="2455" font-size="9.4" fill="#D5E3F2">主形 [(60,94),(60,62),(76,32)]</text>
+<text x="922" y="2473" font-size="9.4" fill="#8EA6BF">辅助 [(60,62)→(32,44)] C_BLUE_DIM W_SEC 无箭头</text>
+<rect x="1348" y="2142" width="26" height="21" rx="6" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="1361" y="2157" font-size="10.5" fill="#FF9A4A" font-weight="700" text-anchor="middle">12</text>
+<text x="1382" y="2158" font-size="13.5" fill="#D5E3F2"><tspan font-weight="700" fill="#E6EEF7">roundabout</tspan><tspan fill="#8EA6BF"> · 环岛</tspan></text>
+<text x="1730" y="2157" font-size="9.4" fill="#6F869D" text-anchor="end">action 金值</text>
+<line x1="1348" y1="2168" x2="1730" y2="2168" stroke="#1C2B3A" stroke-width="1"/>
+<text x="1600" y="2373" font-size="9.1" fill="#8EA6BF">实尺寸 112 · W 8 / HALO 1.8 · 数字 30px</text>
+<text x="1600" y="2389" font-size="8.9" fill="#B8C8D8">辅助：C_BLUE_DIM 底环</text>
+<text x="1600" y="2405" font-size="8.9" fill="#B8C8D8">完整 e=1..4 见 ⑥ · 不镜像</text>
+<text x="1348" y="2437" font-size="9.4" fill="#D5E3F2">圆心(56,56) r=26 · 入口 (56,98)→(56,82) · 数字 2</text>
+<text x="1348" y="2455" font-size="9.4" fill="#D5E3F2">已走弧 0→180°（北）· E(56,30)→T(56,20) · 小 V 肩(42,31)/(70,31)</text>
+<text x="1348" y="2473" font-size="9.4" fill="#8EA6BF">本卡 action e=2 金值；preview 主色换白；invalid 见 ⑥。</text>
+<rect x="70" y="2516" width="26" height="21" rx="6" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="83" y="2531" font-size="10.5" fill="#FF9A4A" font-weight="700" text-anchor="middle">13</text>
+<text x="104" y="2532" font-size="13.5" fill="#D5E3F2"><tspan font-weight="700" fill="#E6EEF7">ramp_right</tspan><tspan fill="#8EA6BF"> · 驶出匝道(右)</tspan></text>
+<text x="452" y="2531" font-size="9.4" fill="#6F869D" text-anchor="end">action 金值</text>
+<line x1="70" y1="2542" x2="452" y2="2542" stroke="#1C2B3A" stroke-width="1"/>
+<text x="322" y="2747" font-size="9.1" fill="#8EA6BF">实尺寸 112 · W_MAIN 8 / HALO 1.8</text>
+<text x="322" y="2763" font-size="8.9" fill="#B8C8D8">辅助：C_BLUE_DIM ×1（W_SEC）</text>
+<text x="322" y="2779" font-size="8.9" fill="#B8C8D8">镜像 ↔ ramp_left</text>
+<text x="70" y="2811" font-size="9.4" fill="#D5E3F2">P(82,38) · t(0.825,−0.565) · 肩 (58.3,30.0) / (80.9,63.0)</text>
+<text x="70" y="2829" font-size="9.4" fill="#D5E3F2">主形 [(44,94),(44,64),(82,38)]</text>
+<text x="70" y="2847" font-size="9.4" fill="#8EA6BF">辅助主线残余 [(44,64)→(44,26)] C_BLUE_DIM W_SEC · ramp_left 镜像</text>
+<rect x="496" y="2516" width="26" height="21" rx="6" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="509" y="2531" font-size="10.5" fill="#FF9A4A" font-weight="700" text-anchor="middle">14</text>
+<text x="530" y="2532" font-size="13.5" fill="#D5E3F2"><tspan font-weight="700" fill="#E6EEF7">merge</tspan><tspan fill="#8EA6BF"> · 合流</tspan></text>
+<text x="878" y="2531" font-size="9.4" fill="#6F869D" text-anchor="end">action 金值</text>
+<line x1="496" y1="2542" x2="878" y2="2542" stroke="#1C2B3A" stroke-width="1"/>
+<text x="748" y="2747" font-size="9.1" fill="#8EA6BF">实尺寸 112 · W_MAIN 8 / HALO 1.8</text>
+<text x="748" y="2763" font-size="8.9" fill="#B8C8D8">汇入线：C_WHITE ×2（W_MAIN）</text>
+<text x="748" y="2779" font-size="8.9" fill="#B8C8D8">不镜像 · 汇入线恒白</text>
+<text x="496" y="2811" font-size="9.4" fill="#D5E3F2">P(56,26) · t(0,−1) · 肩 (36,41) / (76,41)</text>
+<text x="496" y="2829" font-size="9.4" fill="#D5E3F2">主干 [(56,64),(56,26)] 橙（随变体变色）· 汇入线白 W_MAIN：</text>
+<text x="496" y="2847" font-size="9.4" fill="#8EA6BF">左[(30,94),(30,72),(56,60)] · 右[(82,94),(82,72),(56,60)] · 无箭头</text>
+<rect x="922" y="2516" width="26" height="21" rx="6" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="935" y="2531" font-size="10.5" fill="#FF9A4A" font-weight="700" text-anchor="middle">15</text>
+<text x="956" y="2532" font-size="13.5" fill="#D5E3F2"><tspan font-weight="700" fill="#E6EEF7">fork</tspan><tspan fill="#8EA6BF"> · 分叉（选右）</tspan></text>
+<text x="1304" y="2531" font-size="9.4" fill="#6F869D" text-anchor="end">action 金值</text>
+<line x1="922" y1="2542" x2="1304" y2="2542" stroke="#1C2B3A" stroke-width="1"/>
+<text x="1174" y="2747" font-size="9.1" fill="#8EA6BF">实尺寸 112 · W_MAIN 8 / HALO 1.8</text>
+<text x="1174" y="2763" font-size="8.9" fill="#B8C8D8">未选支：C_BLUE_DIM ×1（W_SEC）</text>
+<text x="1174" y="2779" font-size="8.9" fill="#B8C8D8">fork_left = 镜像（选左）</text>
+<text x="922" y="2811" font-size="9.4" fill="#D5E3F2">P(78,34) · t(0.566,−0.824) · 肩 (53.0,35.0) / (86.0,57.7)</text>
+<text x="922" y="2829" font-size="9.4" fill="#D5E3F2">主形（选右）[(56,94),(56,66),(78,34)]</text>
+<text x="922" y="2847" font-size="9.4" fill="#8EA6BF">未选左支 [(56,66)→(34,34)] C_BLUE_DIM W_SEC 无箭头 · fork_left 镜像</text>
+<rect x="1348" y="2516" width="26" height="21" rx="6" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="1361" y="2531" font-size="10.5" fill="#FF9A4A" font-weight="700" text-anchor="middle">16</text>
+<text x="1382" y="2532" font-size="13.5" fill="#D5E3F2"><tspan font-weight="700" fill="#E6EEF7">destination</tspan><tspan fill="#8EA6BF"> · 到达目的地</tspan></text>
+<text x="1730" y="2531" font-size="9.4" fill="#6F869D" text-anchor="end">action 金值</text>
+<line x1="1348" y1="2542" x2="1730" y2="2542" stroke="#1C2B3A" stroke-width="1"/>
+<text x="1600" y="2747" font-size="9.1" fill="#8EA6BF">实尺寸 112 · W_MAIN 8 / HALO 1.8</text>
+<text x="1600" y="2763" font-size="8.9" fill="#B8C8D8">辅助：无 · 无 V 头</text>
+<text x="1600" y="2779" font-size="8.9" fill="#B8C8D8">不镜像</text>
+<text x="1348" y="2811" font-size="9.4" fill="#D5E3F2">定位针：圆心(56,40) r=20；145°→395°（每10°）→ 针尖(56,92) → 闭合</text>
+<text x="1348" y="2829" font-size="9.4" fill="#D5E3F2">只用主色描边 W_MAIN=8 · 圆头圆角 · 无 V 头 / 无辅助 / 不画内圆·地面椭圆·高光</text>
+<text x="1348" y="2847" font-size="9.4" fill="#8EA6BF">金值 action：C_ACCENT 描边 · 不镜像 · 闭合路径无 V 头</text>
+<rect x="70" y="2890" width="26" height="21" rx="6" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="83" y="2905" font-size="10.5" fill="#FF9A4A" font-weight="700" text-anchor="middle">17</text>
+<text x="104" y="2906" font-size="13.5" fill="#D5E3F2"><tspan font-weight="700" fill="#E6EEF7">unknown</tspan><tspan fill="#8EA6BF"> · 前方路口</tspan></text>
+<text x="452" y="2905" font-size="9.4" fill="#6F869D" text-anchor="end">action 金值</text>
+<line x1="70" y1="2916" x2="452" y2="2916" stroke="#1C2B3A" stroke-width="1"/>
+<text x="322" y="3121" font-size="9.1" fill="#8EA6BF">112 L1 ? · 大图 L0 占位</text>
+<text x="322" y="3137" font-size="8.9" fill="#B8C8D8">L0 原图优先 · 无辅助/目标点</text>
+<text x="322" y="3153" font-size="8.9" fill="#B8C8D8">不镜像 · 详见 ⑦</text>
+<text x="70" y="3185" font-size="9.4" fill="#D5E3F2">L0：有可用 nav-icon.png 时优先原图，等比 contain 居中 + HALO 暗描边（大图为中性占位）</text>
+<text x="70" y="3203" font-size="9.4" fill="#D5E3F2">L1：单个 ? · 字号 64s · 中心(56,56) · 基线 y=56+0.36×64=79.04（112档）</text>
+<text x="70" y="3221" font-size="9.4" fill="#8EA6BF">C_WHITE + HALO · 无环/无箭头/无橙色；文案=前方路口，无副图标。</text>
+<text x="502" y="2912" font-size="14" fill="#FF9A4A" font-weight="700">读卡图例 · 几何总则 · 镜像速查</text>
+<line x1="502" y1="2926" x2="1724" y2="2926" stroke="#1D2B3A" stroke-width="1"/>
+<text x="502" y="2954" font-size="11.5" fill="#E6EEF7" font-weight="700">读卡图例</text>
+<text x="1092" y="2954" font-size="11.5" fill="#E6EEF7" font-weight="700">默认方向 &amp; 镜像</text>
+<text x="502" y="2982" font-size="9.9" fill="#D5E3F2">• 每卡左=2× 几何（size 224）：W_MAIN=16 / HALO=3.6；右=112 实尺寸：W_MAIN=8 / HALO=1.8。</text>
+<text x="502" y="3006" font-size="9.9" fill="#D5E3F2">• 每卡均为 action 变体金值：主形橙 C_ACCENT，辅助/未选 C_BLUE_DIM@65%，汇入线白 C_WHITE。</text>
+<text x="502" y="3030" font-size="9.9" fill="#D5E3F2">• V 头：先画箭身（终点 P），再画开口 V：S− → P → S+；同色同宽、圆头圆角，在 P 汇合。</text>
+<text x="502" y="3054" font-size="9.9" fill="#D5E3F2">• 内部顺序：① 辅助支线 → ② 主形 → ③ 点缀；每步先暗描边 pass 再主色 pass。</text>
+<text x="502" y="3078" font-size="9.9" fill="#D5E3F2">• 坐标 = 路径中心线（112 基准）；镜像后需按新 t' 重新推导两肩，不能只翻标注。</text>
+<text x="502" y="3102" font-size="9.9" fill="#8EA6BF">• 大图/小图均为真实几何缩放；图中无路面 / 网格 / 护栏 / 挤出 / 渐变 / 发光 / 底卡。</text>
+<text x="502" y="3126" font-size="9.9" fill="#8EA6BF">• unknown 大图为 L0 中性占位；destination 为闭合针形，无 V 头、无辅助。</text>
+<text x="1092" y="2982" font-size="9.9" fill="#D5E3F2">• 镜像公式：x' = 112 − x；t' = (−tx, ty)；n 重新推导；文字不镜像。</text>
+<text x="1092" y="3006" font-size="9.9" fill="#D5E3F2">• 7 组镜像对：slight_left ↔ slight_right · left ↔ right · sharp_left ↔ sharp_right ·</text>
+<text x="1092" y="3030" font-size="9.9" fill="#D5E3F2">   uturn_left ↔ uturn_right · keep_left ↔ keep_right · ramp_right ↔ ramp_left ·</text>
+<text x="1092" y="3054" font-size="9.9" fill="#D5E3F2">   fork（选右，默认）↔ fork_left（选左）。</text>
+<text x="1092" y="3078" font-size="9.9" fill="#FFD479">• 不镜像 5 类：straight · roundabout · merge · destination · unknown。</text>
+<text x="1092" y="3102" font-size="9.9" fill="#D5E3F2">• 文字不镜像：环岛数字 1–4 与 ? 始终正写；禁止用 Canvas scale(-1,1) 画带文字的图标。</text>
+<text x="1092" y="3126" font-size="9.9" fill="#8EA6BF">• 可绘制安全范围约 x∈[14,98] y∈[10,104]；左/默认方向坐标见各卡，右向为镜像。</text>
+<text x="502" y="3156" font-size="9.9" fill="#FFD479">17 类不合并：uturn_left/right、keep_left/right、ramp_left/right、fork/fork_left 与 5 类不镜像均独立配方，不按方向近似合并。</text>
+<text x="502" y="3184" font-size="10" fill="#FFD479">注：环岛 / merge / destination / unknown 不镜像；uturn 左/右为独立镜像对。</text>
+<text x="502" y="3208" font-size="10" fill="#8EA6BF">全部 17 类几何只含中心线 + 圆头 V 头 + 可选辅助线 + 点缀；无高光、无暗侧、无 C_GLOW、无底卡。</text>
+<circle cx="76" cy="3267" r="14" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="76" y="3272" font-size="13" fill="#FF9A4A" font-weight="700" text-anchor="middle">④</text>
+<text x="100" y="3274" font-size="19" fill="#E6EEF7" font-weight="700">状态对照 · approach / action / preview（直行 / 左转 / merge / 环岛）</text>
+<text x="56" y="3296" font-size="11.4" fill="#8EA6BF">四变量：主形颜色（白→橙）· 目标点（有→无）· 占框（96%→100%）· 副图标（有→无）—— 示例 `2 km 后左转`。</text>
+<text x="69" y="3352" font-size="10.3" fill="#E6EEF7" font-weight="700">① 白直行 + 橙目标点</text>
+<text x="280" y="3352" font-size="8.5" fill="#6F869D" text-anchor="end">approach</text>
+<text x="68" y="3552" font-size="10.1" fill="#E6EEF7" font-weight="700">straight · approach（白 + 橙点）</text>
+<text x="68" y="3573" font-size="9.1" fill="#D5E3F2">主形 C_WHITE（straight 0.96 内缩）</text>
+<text x="68" y="3590" font-size="9.1" fill="#B8C8D8">目标点 (56,16) r=4.2 橙 · 有</text>
+<text x="68" y="3607" font-size="9.1" fill="#B8C8D8">占框 96% · 无 glow / 无橙主形</text>
+<text x="311" y="3352" font-size="10.3" fill="#FF9A4A" font-weight="700">② 橙整支 · 左转</text>
+<text x="522" y="3352" font-size="8.5" fill="#6F869D" text-anchor="end">action</text>
+<text x="310" y="3552" font-size="10.1" fill="#E6EEF7" font-weight="700">left · action（整支橙 100%）</text>
+<text x="310" y="3573" font-size="9.1" fill="#D5E3F2">主形 C_ACCENT · 整支橙（含 V 头）</text>
+<text x="310" y="3590" font-size="9.1" fill="#B8C8D8">无目标点 / 无 glow · 占框 100%</text>
+<text x="310" y="3607" font-size="9.1" fill="#B8C8D8">对照 ①：主形白→橙、目标点有→无</text>
+<text x="553" y="3352" font-size="10.3" fill="#E6EEF7" font-weight="700">③ 白整支 · 左转</text>
+<text x="764" y="3352" font-size="8.5" fill="#6F869D" text-anchor="end">preview</text>
+<text x="552" y="3552" font-size="10.1" fill="#E6EEF7" font-weight="700">left · preview（白 · 无橙）</text>
+<text x="552" y="3573" font-size="9.1" fill="#D5E3F2">主形 C_WHITE · 辅助 C_BLUE_DIM</text>
+<text x="552" y="3590" font-size="9.1" fill="#B8C8D8">无目标点（副图标不画）</text>
+<text x="552" y="3607" font-size="9.1" fill="#B8C8D8">副图标不画橙、不画目标点</text>
+<text x="795" y="3352" font-size="10.3" fill="#FF9A4A" font-weight="700">④ 橙主干 · 合流</text>
+<text x="1006" y="3352" font-size="8.5" fill="#6F869D" text-anchor="end">action</text>
+<text x="794" y="3552" font-size="10.1" fill="#E6EEF7" font-weight="700">merge · action（主干橙）</text>
+<text x="794" y="3573" font-size="9.1" fill="#D5E3F2">主干 C_ACCENT · V 头橙</text>
+<text x="794" y="3590" font-size="9.1" fill="#B8C8D8">汇入线 C_WHITE · 无目标点</text>
+<text x="794" y="3607" font-size="9.1" fill="#B8C8D8">merge 汇入线全变体恒白</text>
+<text x="1037" y="3352" font-size="10.3" fill="#E6EEF7" font-weight="700">⑤ 白主干 · 合流</text>
+<text x="1248" y="3352" font-size="8.5" fill="#6F869D" text-anchor="end">preview</text>
+<text x="1036" y="3552" font-size="10.1" fill="#E6EEF7" font-weight="700">merge · preview（主干白）</text>
+<text x="1036" y="3573" font-size="9.1" fill="#D5E3F2">主干 C_WHITE · V 头白</text>
+<text x="1036" y="3590" font-size="9.1" fill="#B8C8D8">汇入线 C_WHITE · 无目标点</text>
+<text x="1036" y="3607" font-size="9.1" fill="#B8C8D8">仅主干随变体变色</text>
+<text x="1279" y="3352" font-size="10.3" fill="#FF9A4A" font-weight="700">⑥ 环岛 e=2 · 橙弧</text>
+<text x="1490" y="3352" font-size="8.5" fill="#6F869D" text-anchor="end">action</text>
+<text x="1278" y="3552" font-size="10.1" fill="#E6EEF7" font-weight="700">roundabout e=2 · action</text>
+<text x="1278" y="3573" font-size="9.1" fill="#D5E3F2">已走弧/出口橙 · 入口白 · 数字白</text>
+<text x="1278" y="3590" font-size="9.1" fill="#B8C8D8">未走弧 C_BLUE_DIM · e=2 北出口</text>
+<text x="1278" y="3607" font-size="9.1" fill="#B8C8D8">环岛 action 主色 C_ACCENT</text>
+<text x="1521" y="3352" font-size="10.3" fill="#E6EEF7" font-weight="700">⑦ 环岛 e=2 · 白弧</text>
+<text x="1732" y="3352" font-size="8.5" fill="#6F869D" text-anchor="end">preview</text>
+<text x="1520" y="3552" font-size="10.1" fill="#E6EEF7" font-weight="700">roundabout e=2 · preview</text>
+<text x="1520" y="3573" font-size="9.1" fill="#D5E3F2">已走弧/出口白 · 入口白 · 数字白</text>
+<text x="1520" y="3590" font-size="9.1" fill="#B8C8D8">未走弧 C_BLUE_DIM · e=2 北出口</text>
+<text x="1520" y="3607" font-size="9.1" fill="#B8C8D8">preview 将橙主色换白，其余不变</text>
+<text x="56" y="3662" font-size="11.3" fill="#FFD479">approach → action 四个区分变量（`2 km 后左转`）：主形颜色 白→橙 · 目标点 有→无 · 占框 96%→100% · 副图标 有→无。</text>
+<text x="56" y="3684" font-size="10.2" fill="#8EA6BF">副图标（preview）不画目标点，即使主图标在 approach；紧凑档 size&lt;48 仅去掉目标点等非必要细节，不删辅助支线；v5 无 C_GLOW。</text>
+<circle cx="76" cy="3727" r="14" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="76" y="3732" font-size="13" fill="#FF9A4A" font-weight="700" text-anchor="middle">⑤</text>
+<text x="100" y="3734" font-size="19" fill="#E6EEF7" font-weight="700">尺寸档 · 实尺寸对照（SVG 用户单位 = 输出 px）</text>
+<text x="56" y="3756" font-size="11.4" fill="#8EA6BF">四类配方 × 8 档实尺寸（128 / 112 / 96 / 84 / 68 / 48 / 44 / 36），全部 action 变体；size&lt;48 去目标点、W_MAIN 保底 3.0、HALO 保底 1.3；辅助支线/环岛数字不删。</text>
+<line x1="185.85" y1="3758" x2="185.85" y2="3858" stroke="#152433" stroke-width="1"/>
+<line x1="315.69" y1="3758" x2="315.69" y2="3858" stroke="#152433" stroke-width="1"/>
+<line x1="445.54" y1="3758" x2="445.54" y2="3858" stroke="#152433" stroke-width="1"/>
+<line x1="575.38" y1="3758" x2="575.38" y2="3858" stroke="#152433" stroke-width="1"/>
+<line x1="705.23" y1="3758" x2="705.23" y2="3858" stroke="#152433" stroke-width="1"/>
+<line x1="835.08" y1="3758" x2="835.08" y2="3858" stroke="#152433" stroke-width="1"/>
+<line x1="964.92" y1="3758" x2="964.92" y2="3858" stroke="#152433" stroke-width="1"/>
+<line x1="1094.77" y1="3758" x2="1094.77" y2="3858" stroke="#152433" stroke-width="1"/>
+<line x1="1224.62" y1="3758" x2="1224.62" y2="3858" stroke="#152433" stroke-width="1"/>
+<line x1="1354.46" y1="3758" x2="1354.46" y2="3858" stroke="#152433" stroke-width="1"/>
+<line x1="1484.31" y1="3758" x2="1484.31" y2="3858" stroke="#152433" stroke-width="1"/>
+<line x1="1614.15" y1="3758" x2="1614.15" y2="3858" stroke="#152433" stroke-width="1"/>
+<text x="120.92" y="3775" font-size="12.4" fill="#E6EEF7" font-weight="700" text-anchor="middle">128</text>
+<text x="120.92" y="3795" font-size="9.9" fill="#D5E3F2" text-anchor="middle">s=1.143</text>
+<text x="120.92" y="3813" font-size="9.5" fill="#D5E3F2" text-anchor="middle">W_MAIN=9.14</text>
+<text x="120.92" y="3831" font-size="9.5" fill="#D5E3F2" text-anchor="middle">HALO=2.06</text>
+<text x="120.92" y="3850" font-size="8.4" fill="#8EA6BF" text-anchor="middle">全 · 完整</text>
+<text x="250.77" y="3775" font-size="12.4" fill="#E6EEF7" font-weight="700" text-anchor="middle">124</text>
+<text x="250.77" y="3795" font-size="9.9" fill="#D5E3F2" text-anchor="middle">s=1.107</text>
+<text x="250.77" y="3813" font-size="9.5" fill="#D5E3F2" text-anchor="middle">W_MAIN=8.86</text>
+<text x="250.77" y="3831" font-size="9.5" fill="#D5E3F2" text-anchor="middle">HALO=1.99</text>
+<text x="250.77" y="3850" font-size="8.4" fill="#8EA6BF" text-anchor="middle">全 · 完整</text>
+<text x="380.62" y="3775" font-size="12.4" fill="#E6EEF7" font-weight="700" text-anchor="middle">112</text>
+<text x="380.62" y="3795" font-size="9.9" fill="#D5E3F2" text-anchor="middle">s=1.000</text>
+<text x="380.62" y="3813" font-size="9.5" fill="#D5E3F2" text-anchor="middle">W_MAIN=8.00</text>
+<text x="380.62" y="3831" font-size="9.5" fill="#D5E3F2" text-anchor="middle">HALO=1.80</text>
+<text x="380.62" y="3850" font-size="8.4" fill="#8EA6BF" text-anchor="middle">全 · 完整</text>
+<text x="510.46" y="3775" font-size="12.4" fill="#E6EEF7" font-weight="700" text-anchor="middle">104</text>
+<text x="510.46" y="3795" font-size="9.9" fill="#D5E3F2" text-anchor="middle">s=0.929</text>
+<text x="510.46" y="3813" font-size="9.5" fill="#D5E3F2" text-anchor="middle">W_MAIN=7.43</text>
+<text x="510.46" y="3831" font-size="9.5" fill="#D5E3F2" text-anchor="middle">HALO=1.67</text>
+<text x="510.46" y="3850" font-size="8.4" fill="#8EA6BF" text-anchor="middle">全 · 完整</text>
+<text x="640.31" y="3775" font-size="12.4" fill="#E6EEF7" font-weight="700" text-anchor="middle">96</text>
+<text x="640.31" y="3795" font-size="9.9" fill="#D5E3F2" text-anchor="middle">s=0.857</text>
+<text x="640.31" y="3813" font-size="9.5" fill="#D5E3F2" text-anchor="middle">W_MAIN=6.86</text>
+<text x="640.31" y="3831" font-size="9.5" fill="#D5E3F2" text-anchor="middle">HALO=1.54</text>
+<text x="640.31" y="3850" font-size="8.4" fill="#8EA6BF" text-anchor="middle">全 · F-C 主图标</text>
+<text x="770.15" y="3775" font-size="12.4" fill="#E6EEF7" font-weight="700" text-anchor="middle">92</text>
+<text x="770.15" y="3795" font-size="9.9" fill="#D5E3F2" text-anchor="middle">s=0.821</text>
+<text x="770.15" y="3813" font-size="9.5" fill="#D5E3F2" text-anchor="middle">W_MAIN=6.57</text>
+<text x="770.15" y="3831" font-size="9.5" fill="#D5E3F2" text-anchor="middle">HALO=1.48</text>
+<text x="770.15" y="3850" font-size="8.4" fill="#8EA6BF" text-anchor="middle">全 · 完整</text>
+<text x="900" y="3775" font-size="12.4" fill="#E6EEF7" font-weight="700" text-anchor="middle">88</text>
+<text x="900" y="3795" font-size="9.9" fill="#D5E3F2" text-anchor="middle">s=0.786</text>
+<text x="900" y="3813" font-size="9.5" fill="#D5E3F2" text-anchor="middle">W_MAIN=6.29</text>
+<text x="900" y="3831" font-size="9.5" fill="#D5E3F2" text-anchor="middle">HALO=1.41</text>
+<text x="900" y="3850" font-size="8.4" fill="#8EA6BF" text-anchor="middle">全 · 完整</text>
+<text x="1029.85" y="3775" font-size="12.4" fill="#E6EEF7" font-weight="700" text-anchor="middle">84</text>
+<text x="1029.85" y="3795" font-size="9.9" fill="#D5E3F2" text-anchor="middle">s=0.750</text>
+<text x="1029.85" y="3813" font-size="9.5" fill="#D5E3F2" text-anchor="middle">W_MAIN=6.00</text>
+<text x="1029.85" y="3831" font-size="9.5" fill="#D5E3F2" text-anchor="middle">HALO=1.35</text>
+<text x="1029.85" y="3850" font-size="8.4" fill="#8EA6BF" text-anchor="middle">全 · L1h / S-B 主图标</text>
+<text x="1159.69" y="3775" font-size="12.4" fill="#E6EEF7" font-weight="700" text-anchor="middle">68</text>
+<text x="1159.69" y="3795" font-size="9.9" fill="#D5E3F2" text-anchor="middle">s=0.607</text>
+<text x="1159.69" y="3813" font-size="9.5" fill="#D5E3F2" text-anchor="middle">W_MAIN=4.86</text>
+<text x="1159.69" y="3831" font-size="9.5" fill="#D5E3F2" text-anchor="middle">HALO=1.30*</text>
+<text x="1159.69" y="3850" font-size="8.4" fill="#8EA6BF" text-anchor="middle">全 · S-A 主图标</text>
+<text x="1289.54" y="3775" font-size="12.4" fill="#E6EEF7" font-weight="700" text-anchor="middle">52</text>
+<text x="1289.54" y="3795" font-size="9.9" fill="#D5E3F2" text-anchor="middle">s=0.464</text>
+<text x="1289.54" y="3813" font-size="9.5" fill="#D5E3F2" text-anchor="middle">W_MAIN=3.71</text>
+<text x="1289.54" y="3831" font-size="9.5" fill="#D5E3F2" text-anchor="middle">HALO=1.30*</text>
+<text x="1289.54" y="3850" font-size="8.4" fill="#8EA6BF" text-anchor="middle">全 · F-A 副图标</text>
+<text x="1419.38" y="3775" font-size="12.4" fill="#E6EEF7" font-weight="700" text-anchor="middle">48</text>
+<text x="1419.38" y="3795" font-size="9.9" fill="#D5E3F2" text-anchor="middle">s=0.429</text>
+<text x="1419.38" y="3813" font-size="9.5" fill="#D5E3F2" text-anchor="middle">W_MAIN=3.43</text>
+<text x="1419.38" y="3831" font-size="9.5" fill="#D5E3F2" text-anchor="middle">HALO=1.30*</text>
+<text x="1419.38" y="3850" font-size="8.4" fill="#8EA6BF" text-anchor="middle">全·边界 副图标</text>
+<text x="1549.23" y="3775" font-size="12.4" fill="#FF9A4A" font-weight="700" text-anchor="middle">44</text>
+<text x="1549.23" y="3795" font-size="9.9" fill="#D5E3F2" text-anchor="middle">s=0.393</text>
+<text x="1549.23" y="3813" font-size="9.5" fill="#D5E3F2" text-anchor="middle">W_MAIN=3.14</text>
+<text x="1549.23" y="3831" font-size="9.5" fill="#D5E3F2" text-anchor="middle">HALO=1.30*</text>
+<text x="1549.23" y="3850" font-size="8.4" fill="#FF9A4A" text-anchor="middle">紧凑 · 去目标点</text>
+<text x="1679.08" y="3775" font-size="12.4" fill="#FF9A4A" font-weight="700" text-anchor="middle">36</text>
+<text x="1679.08" y="3795" font-size="9.9" fill="#D5E3F2" text-anchor="middle">s=0.321</text>
+<text x="1679.08" y="3813" font-size="9.5" fill="#D5E3F2" text-anchor="middle">W_MAIN=3.00*</text>
+<text x="1679.08" y="3831" font-size="9.5" fill="#D5E3F2" text-anchor="middle">HALO=1.30*</text>
+<text x="1679.08" y="3850" font-size="8.4" fill="#FF9A4A" text-anchor="middle">紧凑 · 去目标点</text>
+<text x="56" y="3882" font-size="1" fill="#070C12"></text>
+<text x="1744" y="3862" font-size="8.9" fill="#8EA6BF" text-anchor="end">* 保底：68/52/48/44/36 HALO=1.3；36 W_MAIN=3.0（s&lt;0.375 触发）</text>
+<text x="74" y="3914" font-size="15" fill="#E6EEF7" font-weight="700">straight · 直行</text>
+<text x="108" y="3940" font-size="9.4" fill="#FF9A4A" font-weight="700" text-anchor="middle">action</text>
+<text x="74" y="3968" font-size="9.5" fill="#8EA6BF">W_MAIN=max(3.0, 8s)</text>
+<text x="74" y="3985" font-size="9.5" fill="#8EA6BF">HALO=max(1.3, 1.8s)</text>
+<text x="74" y="4002" font-size="9.5" fill="#8EA6BF">实尺寸 = 输出 px</text>
+<text x="74" y="4019" font-size="9.5" fill="#6F869D">原点左上 · 中心线</text>
+<text x="74" y="4044" font-size="8.8" fill="#6F869D">无渐变 / glow / 底卡</text>
+<text x="270" y="3900" font-size="9" fill="#6F869D">实尺寸对照（px，同一中心基线）</text>
+<text x="390" y="4040" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">128 · 全</text>
+<text x="390" y="4053" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 9.14 · H 2.06</text>
+<text x="576" y="4040" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">112 · 全</text>
+<text x="576" y="4053" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 8.00 · H 1.80</text>
+<text x="746" y="4040" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">96 · F-C主</text>
+<text x="746" y="4053" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 6.86 · H 1.54</text>
+<text x="902" y="4040" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">84 · S-B主</text>
+<text x="902" y="4053" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 6.00 · H 1.35</text>
+<text x="1044" y="4040" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">68 · S-A主</text>
+<text x="1044" y="4053" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 4.86 · H 1.30*</text>
+<text x="1168" y="4040" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">48 · 副边界</text>
+<text x="1168" y="4053" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 3.43 · H 1.30*</text>
+<text x="1280" y="4040" font-size="9.6" fill="#FF9A4A" font-weight="700" text-anchor="middle">44 · 紧凑</text>
+<text x="1280" y="4053" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 3.14 · H 1.30*</text>
+<text x="1386" y="4040" font-size="9.6" fill="#FF9A4A" font-weight="700" text-anchor="middle">36 · 紧凑</text>
+<text x="1386" y="4053" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 3.00* · H 1.30*</text>
+<text x="1434" y="3911" font-size="10.3" fill="#FF9A4A" font-weight="700">档位说明</text>
+<text x="1434" y="3932" font-size="9.4" fill="#D5E3F2">单主形 · 无辅助线 · 各档完整。</text>
+<text x="1434" y="3952" font-size="9.4" fill="#8EA6BF">本配方无目标点；size&lt;48 仅线宽与描边取下限。</text>
+<text x="1434" y="3972" font-size="9.4" fill="#8EA6BF">注意：辅助支线在 v5 不因紧凑档删除（见 keep_left）。</text>
+<text x="1434" y="3992" font-size="9.4" fill="#8EA6BF">全部 round 线帽/圆角，无特效。</text>
+<line x1="1434" y1="4022" x2="1726" y2="4022" stroke="#1C2B3A" stroke-width="1"/>
+<text x="1434" y="4041" font-size="8.8" fill="#FFD479">紧凑档（size&lt;48）：① 不画目标点；② 线宽/描边走下限。</text>
+<text x="74" y="4100" font-size="15" fill="#E6EEF7" font-weight="700">left · 左转</text>
+<text x="108" y="4126" font-size="9.4" fill="#FF9A4A" font-weight="700" text-anchor="middle">action</text>
+<text x="74" y="4154" font-size="9.5" fill="#8EA6BF">W_MAIN=max(3.0, 8s)</text>
+<text x="74" y="4171" font-size="9.5" fill="#8EA6BF">HALO=max(1.3, 1.8s)</text>
+<text x="74" y="4188" font-size="9.5" fill="#8EA6BF">实尺寸 = 输出 px</text>
+<text x="74" y="4205" font-size="9.5" fill="#6F869D">原点左上 · 中心线</text>
+<text x="74" y="4230" font-size="8.8" fill="#6F869D">无渐变 / glow / 底卡</text>
+<text x="270" y="4086" font-size="9" fill="#6F869D">实尺寸对照（px，同一中心基线）</text>
+<text x="390" y="4226" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">128 · 全</text>
+<text x="390" y="4239" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 9.14 · H 2.06</text>
+<text x="576" y="4226" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">112 · 全</text>
+<text x="576" y="4239" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 8.00 · H 1.80</text>
+<text x="746" y="4226" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">96 · F-C主</text>
+<text x="746" y="4239" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 6.86 · H 1.54</text>
+<text x="902" y="4226" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">84 · S-B主</text>
+<text x="902" y="4239" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 6.00 · H 1.35</text>
+<text x="1044" y="4226" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">68 · S-A主</text>
+<text x="1044" y="4239" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 4.86 · H 1.30*</text>
+<text x="1168" y="4226" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">48 · 副边界</text>
+<text x="1168" y="4239" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 3.43 · H 1.30*</text>
+<text x="1280" y="4226" font-size="9.6" fill="#FF9A4A" font-weight="700" text-anchor="middle">44 · 紧凑</text>
+<text x="1280" y="4239" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 3.14 · H 1.30*</text>
+<text x="1386" y="4226" font-size="9.6" fill="#FF9A4A" font-weight="700" text-anchor="middle">36 · 紧凑</text>
+<text x="1386" y="4239" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 3.00* · H 1.30*</text>
+<text x="1434" y="4097" font-size="10.3" fill="#FF9A4A" font-weight="700">档位说明</text>
+<text x="1434" y="4118" font-size="9.4" fill="#D5E3F2">单主形 · 无辅助线。</text>
+<text x="1434" y="4138" font-size="9.4" fill="#8EA6BF">96 = F-C 主图标 · 84 = S-B 主图标</text>
+<text x="1434" y="4158" font-size="9.4" fill="#8EA6BF">68 = S-A 主图标 · 48 = 副图标边界</text>
+<text x="1434" y="4178" font-size="9.4" fill="#8EA6BF">&lt;48 紧凑档：W_MAIN 保底 3.0 · HALO 保底 1.3</text>
+<line x1="1434" y1="4208" x2="1726" y2="4208" stroke="#1C2B3A" stroke-width="1"/>
+<text x="1434" y="4227" font-size="8.8" fill="#FFD479">紧凑档（size&lt;48）：① 不画目标点；② 线宽/描边走下限。</text>
+<text x="74" y="4286" font-size="15" fill="#E6EEF7" font-weight="700">keep_left · 靠左</text>
+<text x="108" y="4312" font-size="9.4" fill="#FF9A4A" font-weight="700" text-anchor="middle">action</text>
+<text x="74" y="4340" font-size="9.5" fill="#8EA6BF">W_MAIN=max(3.0, 8s)</text>
+<text x="74" y="4357" font-size="9.5" fill="#8EA6BF">HALO=max(1.3, 1.8s)</text>
+<text x="74" y="4374" font-size="9.5" fill="#8EA6BF">实尺寸 = 输出 px</text>
+<text x="74" y="4391" font-size="9.5" fill="#6F869D">原点左上 · 中心线</text>
+<text x="74" y="4416" font-size="8.8" fill="#6F869D">无渐变 / glow / 底卡</text>
+<text x="270" y="4272" font-size="9" fill="#6F869D">实尺寸对照（px，同一中心基线）</text>
+<text x="390" y="4412" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">128 · 全</text>
+<text x="390" y="4425" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 9.14 · H 2.06</text>
+<text x="576" y="4412" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">112 · 全</text>
+<text x="576" y="4425" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 8.00 · H 1.80</text>
+<text x="746" y="4412" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">96 · F-C主</text>
+<text x="746" y="4425" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 6.86 · H 1.54</text>
+<text x="902" y="4412" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">84 · S-B主</text>
+<text x="902" y="4425" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 6.00 · H 1.35</text>
+<text x="1044" y="4412" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">68 · S-A主</text>
+<text x="1044" y="4425" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 4.86 · H 1.30*</text>
+<text x="1168" y="4412" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">48 · 副边界</text>
+<text x="1168" y="4425" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 3.43 · H 1.30*</text>
+<text x="1280" y="4412" font-size="9.6" fill="#FF9A4A" font-weight="700" text-anchor="middle">44 · 紧凑</text>
+<text x="1280" y="4425" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 3.14 · H 1.30*</text>
+<text x="1386" y="4412" font-size="9.6" fill="#FF9A4A" font-weight="700" text-anchor="middle">36 · 紧凑</text>
+<text x="1386" y="4425" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 3.00* · H 1.30*</text>
+<text x="1434" y="4283" font-size="10.3" fill="#FF9A4A" font-weight="700">档位说明</text>
+<text x="1434" y="4304" font-size="9.4" fill="#D5E3F2">主形橙 + 未选右支 C_BLUE_DIM（W_SEC）。</text>
+<text x="1434" y="4324" font-size="9.4" fill="#8EA6BF">辅助支线在 44/36 档仍保留，仅线宽取下限 2.6。</text>
+<text x="1434" y="4344" font-size="9.4" fill="#8EA6BF">不删语义支线 / 不合并支线。</text>
+<text x="1434" y="4364" font-size="9.4" fill="#8EA6BF">全部 round 线帽/圆角，无底卡。</text>
+<line x1="1434" y1="4394" x2="1726" y2="4394" stroke="#1C2B3A" stroke-width="1"/>
+<text x="1434" y="4413" font-size="8.8" fill="#FFD479">紧凑档（size&lt;48）：① 不画目标点；② 线宽/描边走下限。</text>
+<text x="74" y="4472" font-size="15" fill="#E6EEF7" font-weight="700">roundabout e=2 · 环岛</text>
+<text x="108" y="4498" font-size="9.4" fill="#FF9A4A" font-weight="700" text-anchor="middle">action</text>
+<text x="74" y="4526" font-size="9.5" fill="#8EA6BF">W_MAIN=max(3.0, 8s)</text>
+<text x="74" y="4543" font-size="9.5" fill="#8EA6BF">HALO=max(1.3, 1.8s)</text>
+<text x="74" y="4560" font-size="9.5" fill="#8EA6BF">实尺寸 = 输出 px</text>
+<text x="74" y="4577" font-size="9.5" fill="#6F869D">原点左上 · 中心线</text>
+<text x="74" y="4602" font-size="8.8" fill="#6F869D">无渐变 / glow / 底卡</text>
+<text x="270" y="4458" font-size="9" fill="#6F869D">实尺寸对照（px，同一中心基线）</text>
+<text x="390" y="4598" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">128 · 全</text>
+<text x="390" y="4611" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 9.14 · H 2.06</text>
+<text x="576" y="4598" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">112 · 全</text>
+<text x="576" y="4611" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 8.00 · H 1.80</text>
+<text x="746" y="4598" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">96 · F-C主</text>
+<text x="746" y="4611" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 6.86 · H 1.54</text>
+<text x="902" y="4598" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">84 · S-B主</text>
+<text x="902" y="4611" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 6.00 · H 1.35</text>
+<text x="1044" y="4598" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">68 · S-A主</text>
+<text x="1044" y="4611" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 4.86 · H 1.30*</text>
+<text x="1168" y="4598" font-size="9.6" fill="#E6EEF7" font-weight="700" text-anchor="middle">48 · 副边界</text>
+<text x="1168" y="4611" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 3.43 · H 1.30*</text>
+<text x="1280" y="4598" font-size="9.6" fill="#FF9A4A" font-weight="700" text-anchor="middle">44 · 紧凑</text>
+<text x="1280" y="4611" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 3.14 · H 1.30*</text>
+<text x="1386" y="4598" font-size="9.6" fill="#FF9A4A" font-weight="700" text-anchor="middle">36 · 紧凑</text>
+<text x="1386" y="4611" font-size="8.4" fill="#8EA6BF" text-anchor="middle">W 3.00* · H 1.30*</text>
+<text x="1434" y="4469" font-size="10.3" fill="#FF9A4A" font-weight="700">档位说明</text>
+<text x="1434" y="4490" font-size="9.4" fill="#D5E3F2">主色已走弧/出口橙 · 入口与数字白 · 未走弧蓝灰。</text>
+<text x="1434" y="4510" font-size="9.4" fill="#8EA6BF">数字字号 max(12, 30·s)：68 档 18.2px，44/36 档 12px。</text>
+<text x="1434" y="4530" font-size="9.4" fill="#8EA6BF">紧凑档仍保留环岛数字与整环，不去弧、不去出口。</text>
+<text x="1434" y="4550" font-size="9.4" fill="#8EA6BF">e=2 示例：北出口 1/2 圈；完整 e=1..4 见 ⑥。</text>
+<line x1="1434" y1="4580" x2="1726" y2="4580" stroke="#1C2B3A" stroke-width="1"/>
+<text x="1434" y="4599" font-size="8.8" fill="#FFD479">紧凑档（size&lt;48）：① 不画目标点；② 线宽/描边走下限。</text>
+<circle cx="76" cy="4663" r="14" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="76" y="4668" font-size="13" fill="#FF9A4A" font-weight="700" text-anchor="middle">⑥</text>
+<text x="100" y="4670" font-size="19" fill="#E6EEF7" font-weight="700">环岛（roundabout）· 出口映射 e=1..4 与 invalid 兜底</text>
+<text x="56" y="4692" font-size="11.4" fill="#8EA6BF">action 变体：未走弧 C_BLUE_DIM 完整圆 r=26 · 入口 (56,98)→(56,82) 白 · 已走弧/出口短线/小 V 头 C_ACCENT · 数字白粗体 max(12,30s) @(56,56)。参数 x=56+26·sinφ, y=56+26·cosφ。</text>
+<rect x="70" y="4724" width="42" height="22" rx="6" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="91" y="4739" font-size="10.3" fill="#FF9A4A" font-weight="700" text-anchor="middle">e=1</text>
+<text x="122" y="4739" font-size="12.2" fill="#E6EEF7" font-weight="700">东出口（右）</text>
+<text x="368" y="4739" font-size="8.6" fill="#6F869D" text-anchor="end">action</text>
+<text x="72" y="5018" font-size="9.7" fill="#D5E3F2">已走弧：1/4 圈（6 点 → 东 90°）</text>
+<text x="72" y="5037" font-size="9.7" fill="#8EA6BF">E=(82,56) → T=(92,56) · t=(1,0)</text>
+<text x="72" y="5056" font-size="9.7" fill="#8EA6BF">出口短线径向外伸 10px · 小 V 头 11/14</text>
+<text x="72" y="5075" font-size="9.7" fill="#8EA6BF">小 V 两肩：(81,42) / (81,70) · 数字 1</text>
+<rect x="410.4" y="4724" width="42" height="22" rx="6" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="431.4" y="4739" font-size="10.3" fill="#FF9A4A" font-weight="700" text-anchor="middle">e=2</text>
+<text x="462.4" y="4739" font-size="12.2" fill="#E6EEF7" font-weight="700">北出口（上）</text>
+<text x="708.4" y="4739" font-size="8.6" fill="#6F869D" text-anchor="end">action</text>
+<text x="412.4" y="5018" font-size="9.7" fill="#D5E3F2">已走弧：1/2 圈（6 点 → 北 180°）</text>
+<text x="412.4" y="5037" font-size="9.7" fill="#8EA6BF">E=(56,30) → T=(56,20) · t=(0,−1)</text>
+<text x="412.4" y="5056" font-size="9.7" fill="#8EA6BF">出口短线径向 10px · 小 V 头 11/14</text>
+<text x="412.4" y="5075" font-size="9.7" fill="#8EA6BF">小 V 两肩：(42,31) / (70,31) · 数字 2</text>
+<rect x="750.8" y="4724" width="42" height="22" rx="6" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="771.8" y="4739" font-size="10.3" fill="#FF9A4A" font-weight="700" text-anchor="middle">e=3</text>
+<text x="802.8" y="4739" font-size="12.2" fill="#E6EEF7" font-weight="700">西出口（左）</text>
+<text x="1048.8" y="4739" font-size="8.6" fill="#6F869D" text-anchor="end">action</text>
+<text x="752.8" y="5018" font-size="9.7" fill="#D5E3F2">已走弧：3/4 圈（6 点 → 西 270°）</text>
+<text x="752.8" y="5037" font-size="9.7" fill="#8EA6BF">E=(30,56) → T=(20,56) · t=(−1,0)</text>
+<text x="752.8" y="5056" font-size="9.7" fill="#8EA6BF">出口短线径向 10px · 小 V 头 11/14</text>
+<text x="752.8" y="5075" font-size="9.7" fill="#8EA6BF">小 V 两肩：(31,42) / (31,70) · 数字 3</text>
+<rect x="1091.2" y="4724" width="42" height="22" rx="6" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="1112.2" y="4739" font-size="10.3" fill="#FF9A4A" font-weight="700" text-anchor="middle">e=4</text>
+<text x="1143.2" y="4739" font-size="12.2" fill="#E6EEF7" font-weight="700">整圈闭环</text>
+<text x="1389.2" y="4739" font-size="8.6" fill="#6F869D" text-anchor="end">action</text>
+<text x="1093.2" y="5018" font-size="9.7" fill="#D5E3F2">已走弧：整圈（6 点→东→北→西→南 6 点）</text>
+<text x="1093.2" y="5037" font-size="9.7" fill="#8EA6BF">不画出口短线 · 不画出口箭头</text>
+<text x="1093.2" y="5056" font-size="9.7" fill="#8EA6BF">无小 V 头 · 本卡只画闭环主色整圆</text>
+<text x="1093.2" y="5075" font-size="9.7" fill="#8EA6BF">数字 4 · 文案同普通环岛出口</text>
+<rect x="1431.6" y="4724" width="58" height="22" rx="6" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="1460.6" y="4739" font-size="10.3" fill="#FF8E8E" font-weight="700" text-anchor="middle">invalid</text>
+<text x="1499.6" y="4739" font-size="12.2" fill="#E6EEF7" font-weight="700">异常兜底</text>
+<text x="1729.6" y="4739" font-size="8.6" fill="#6F869D" text-anchor="end">无变体色</text>
+<text x="1433.6" y="5018" font-size="9.7" fill="#D5E3F2">不画已走弧 · 不画出口 · 不画小 V</text>
+<text x="1433.6" y="5037" font-size="9.7" fill="#8EA6BF">不写数字（也不写 ?）</text>
+<text x="1433.6" y="5056" font-size="9.7" fill="#8EA6BF">只画 C_BLUE_DIM 整环 + C_WHITE 入口线</text>
+<text x="1433.6" y="5075" font-size="9.7" fill="#8EA6BF">文案 = 环岛</text>
+<text x="56" y="5148" font-size="10.1" fill="#8EA6BF">出口表：e=1 东 90°（1/4 圈）· e=2 北 180°（1/2 圈）· e=3 西 270°（3/4 圈）· e=4 整圈闭环不画出口箭头。出口短线沿半径外伸 10px 到 T，t 为径向外向；两肩 = T − 11·t ± 14·n。</text>
+<text x="56" y="5170" font-size="10.1" fill="#8EA6BF">invalid（0 / 缺失 / &gt;4 / 非整数）：只画蓝灰整环 + 白色入口线，不画已走弧、出口、数字，也不写 ?；文案取「环岛」。环岛数字与文字始终正写，不使用镜像变换。</text>
+<circle cx="76" cy="5209" r="14" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="76" y="5214" font-size="13" fill="#FF9A4A" font-weight="700" text-anchor="middle">⑦</text>
+<text x="100" y="5216" font-size="19" fill="#E6EEF7" font-weight="700">unknown（前方路口）· L0 原图优先 / L1 白 ? 兜底</text>
+<text x="56" y="5238" font-size="11.4" fill="#8EA6BF">L0 有可用 nav-icon.png 时优先原图（等比 contain 居中 + HALO 暗描边）；否则 L1 单个 ?（字号 64·s，中心 (56,56)，基线 y=56·s+0.36·font_px）。unknown 无副图标、无目标点、无橙色；文案=前方路口。</text>
+<rect x="72" y="5252" width="42" height="22" rx="6" fill="#10231B" stroke="#6EE7A8" stroke-width="1"/>
+<text x="93" y="5267" font-size="10.5" fill="#6EE7A8" font-weight="700" text-anchor="middle">L0</text>
+<text x="124" y="5268" font-size="12.2" fill="#E6EEF7" font-weight="700">有可用 nav-icon.png → 原图优先</text>
+<text x="342" y="5434" font-size="10.4" fill="#6EE7A8" font-weight="700">L0 规则（原图）</text>
+<text x="342" y="5454" font-size="9.5" fill="#D5E3F2">nav-icon.png 等比 contain 居中</text>
+<text x="342" y="5472" font-size="9.5" fill="#D5E3F2">外轮廓 + HALO 暗描边（112 时 2px）</text>
+<text x="342" y="5490" font-size="9.5" fill="#D5E3F2">原图优先：不重绘、不改色、不裁切</text>
+<text x="342" y="5508" font-size="9.5" fill="#D5E3F2">无可用原图时才回退 L1 ?</text>
+<text x="342" y="5526" font-size="9.5" fill="#8EA6BF">unknown 无副图标 / 无目标点 / 无橙色</text>
+<text x="342" y="5544" font-size="9.5" fill="#8EA6BF">文案 = 前方路口</text>
+<text x="80" y="5544" font-size="9.6" fill="#8EA6BF">大图：L0 中性占位（2×）· 占位图框 + 2px 暗描边（112 档）</text>
+<text x="80" y="5562" font-size="9.6" fill="#6F869D">真实实现加载 nav-icon.png；本板不引用外部图片。</text>
+<rect x="648" y="5252" width="42" height="22" rx="6" fill="#132334" stroke="#FF9A4A" stroke-width="1"/>
+<text x="669" y="5267" font-size="10.5" fill="#FF9A4A" font-weight="700" text-anchor="middle">L1</text>
+<text x="700" y="5268" font-size="12.2" fill="#E6EEF7" font-weight="700">无可用原图 → L1 单个 ? 兜底</text>
+<text x="918" y="5434" font-size="10.4" fill="#FF9A4A" font-weight="700">L1 规则（? 字形）</text>
+<text x="918" y="5454" font-size="9.5" fill="#D5E3F2">字号 64·s px（112 档 = 64px）</text>
+<text x="918" y="5472" font-size="9.5" fill="#D5E3F2">中心 (56,56) · 基线 y=56·s+0.36·font_px</text>
+<text x="918" y="5490" font-size="9.5" fill="#D5E3F2">112 档基线 = 56+0.36×64 = 79.04</text>
+<text x="918" y="5508" font-size="9.5" fill="#D5E3F2">C_WHITE 粗体 + HALO 暗描边</text>
+<text x="918" y="5526" font-size="9.5" fill="#8EA6BF">无环 / 无箭头 / 无橙色 / 无目标点</text>
+<text x="918" y="5544" font-size="9.5" fill="#8EA6BF">无副图标 · 文案 = 前方路口 · 不镜像</text>
+<text x="656" y="5544" font-size="9.6" fill="#8EA6BF">大图：L1 ?（2× 几何，字号 128px）</text>
+<text x="656" y="5562" font-size="9.6" fill="#6F869D">小图：112 实尺寸（字号 64px，HALO 1.8px）</text>
+<text x="1226" y="5268" font-size="13" fill="#FF9A4A" font-weight="700">unknown 规则 · 优先级与边界</text>
+<line x1="1226" y1="5280" x2="1726" y2="5280" stroke="#1D2B3A" stroke-width="1"/>
+<text x="1226" y="5306" font-size="9.6" fill="#D5E3F2">优先级：L0 有可用 nav-icon.png → 原图等比 contain 居中 + HALO；否则 L1 白 ?。</text>
+<text x="1226" y="5328" font-size="9.6" fill="#8EA6BF">原图判定失败（缺失 / 损坏 / 空）才回退；不要用 ? 覆盖可用原图。</text>
+<text x="1226" y="5350" font-size="9.6" fill="#D5E3F2">unknown 无副图标、无目标点、无橙色；不适用环岛；不镜像。</text>
+<text x="1226" y="5372" font-size="9.6" fill="#D5E3F2">kind=unknown 时：文案 = 前方路口；不编造转向箭头、不使用橙色。</text>
+<text x="1226" y="5394" font-size="9.6" fill="#8EA6BF">L0 原图示意为中性占位图框 + 2px 暗描边；真实实现加载原图，本板不引用外部图片。</text>
+<text x="1226" y="5416" font-size="9.6" fill="#D5E3F2">L1 ?：字号 64·s px，中心 (56,56)，基线 y=56·s + 0.36·font_px；先暗描边再白字。</text>
+<text x="1226" y="5438" font-size="9.6" fill="#8EA6BF">紧凑档 size&lt;48：只去目标点等非必要细节；L1 字形不删、不缩语义。</text>
+<text x="1226" y="5460" font-size="9.6" fill="#8EA6BF">颜色：? 恒为 C_WHITE，不随 action/preview 变色；L0 保留原图色。</text>
+<text x="1226" y="5504" font-size="9.6" fill="#FFD479">L0 / L1 都不参与镜像，也不使用环岛 / 目标点 / V 头几何。</text>
+<text x="1226" y="5526" font-size="9.4" fill="#6F869D">占位图框只是评审示意，不是实车输出；实车 L0 内容来自原图。</text>
+<text x="1226" y="5548" font-size="9.4" fill="#6F869D">L1 ? 基线公式与环岛数字同一套路：中心 (56,56) + 0.36·font。</text>
+<text x="1226" y="5570" font-size="9.4" fill="#6F869D">unknown 不做 V 头推导，故不涉及 S± / t / HEAD_D。</text>
+<circle cx="76" cy="5639" r="14" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="76" y="5644" font-size="13" fill="#FF9A4A" font-weight="700" text-anchor="middle">⑧</text>
+<text x="100" y="5646" font-size="19" fill="#E6EEF7" font-weight="700">镜像规则 · 7 组镜像对 / 5 类不镜像 / 文字不镜像</text>
+<text x="56" y="5668" font-size="11.4" fill="#8EA6BF">镜像只作用于几何中心线：x'=112−x，行进方向 t'=(−tx,ty)，法向 n 重新推导后按 S±=P−15·t'±20·n' 得新两肩。</text>
+<text x="76" y="5716" font-size="13" fill="#FF9A4A" font-weight="700">公式与镜像对（只镜像几何，不镜像文字）</text>
+<text x="76" y="5746" font-size="13.6" fill="#E6EEF7" font-weight="700">x' = 112 − x   ·   t' = (−tx, ty)   ·   n' 重新推导   ·   S±' = P' − 15·t' ± 20·n'</text>
+<text x="76" y="5776" font-size="10.2" fill="#D5E3F2">做法：先按 x'=112−x 镜像中心线各点；再以镜像后的 t' 重新推导两肩（勿直接对已画好的 V 头做标注翻转）。</text>
+<text x="76" y="5801" font-size="10.2" fill="#D5E3F2">7 组镜像对：slight_left ↔ slight_right · left ↔ right · sharp_left ↔ sharp_right · uturn_left ↔ uturn_right</text>
+<text x="76" y="5826" font-size="10.2" fill="#D5E3F2">                    keep_left ↔ keep_right · ramp_right ↔ ramp_left · fork（选右）↔ fork_left（选左）</text>
+<text x="76" y="5851" font-size="10.2" fill="#FFD479">不镜像 5 类：straight · roundabout · merge · destination · unknown</text>
+<text x="76" y="5876" font-size="10.2" fill="#D5E3F2">文字不镜像：环岛数字 1–4 与 ? 始终正写；不要用 Canvas scale(-1,1) 绘制带文字的图标，否则文字会反写。</text>
+<text x="76" y="5901" font-size="10.2" fill="#8EA6BF">实现建议：镜像在坐标生成阶段完成（x'=112−x、t'=(−tx,ty)），不在渲染阶段整体翻转到画布位图。</text>
+<text x="76" y="5926" font-size="10.2" fill="#6F869D">镜像对 7 组共 14 个方向变体；配合 5 类不镜像覆盖全部 17 类几何。</text>
+<text x="940" y="5716" font-size="11.5" fill="#E6EEF7" font-weight="700">镜像示例（action · 112 实尺寸）</text>
+<text x="999" y="5864" font-size="8.6" fill="#6F869D" text-anchor="middle">左 / 默认</text>
+<text x="1125" y="5864" font-size="8.6" fill="#6F869D" text-anchor="middle">镜像</text>
+<text x="1062" y="5900" font-size="9.8" fill="#D5E3F2" font-weight="700" text-anchor="middle">slight_left ↔ slight_right</text>
+<text x="1062" y="5916" font-size="8.8" fill="#8EA6BF" text-anchor="middle">x'=112−x · t'=(−tx,ty)</text>
+<text x="1259" y="5864" font-size="8.6" fill="#6F869D" text-anchor="middle">左 / 默认</text>
+<text x="1385" y="5864" font-size="8.6" fill="#6F869D" text-anchor="middle">镜像</text>
+<text x="1322" y="5900" font-size="9.8" fill="#D5E3F2" font-weight="700" text-anchor="middle">keep_left ↔ keep_right</text>
+<text x="1322" y="5916" font-size="8.8" fill="#8EA6BF" text-anchor="middle">未选支同步镜像到另一侧</text>
+<text x="1519" y="5864" font-size="8.6" fill="#6F869D" text-anchor="middle">左 / 默认</text>
+<text x="1645" y="5864" font-size="8.6" fill="#6F869D" text-anchor="middle">镜像</text>
+<text x="1582" y="5900" font-size="9.8" fill="#D5E3F2" font-weight="700" text-anchor="middle">fork（选右）↔ fork_left（选左）</text>
+<text x="1582" y="5916" font-size="8.8" fill="#8EA6BF" text-anchor="middle">未选支 C_BLUE_DIM 对调左右</text>
+<text x="940" y="5956" font-size="9.2" fill="#6F869D">示例展示 3 组；其余按同一公式生成。</text>
+<circle cx="76" cy="6013" r="14" fill="#132334" stroke="#3A526A" stroke-width="1"/>
+<text x="76" y="6018" font-size="13" fill="#FF9A4A" font-weight="700" text-anchor="middle">⑨</text>
+<text x="100" y="6020" font-size="19" fill="#E6EEF7" font-weight="700">评审边界 · 深底声明 · 单点常量调整</text>
+<text x="76" y="6060" font-size="11.8" fill="#FFD479" font-weight="700">HUD 未绘像素 alpha=0（透明让原厂内容透出）；深底仅为评审显示，实车为透明叠加。</text>
+<text x="76" y="6084" font-size="10.3" fill="#D5E3F2">若需调整，只改这些基准常量（全部集中在图标几何模块）：W_MAIN 基准 8→9（整体变粗） · HALO 基准 1.8 · HEAD_D 15 / HEAD_HALF 20 · DETAIL_MIN_PX 48 · 环岛 r=26 / 数字字号 max(12,30s)。</text>
+<text x="76" y="6108" font-size="9.9" fill="#8EA6BF">W_MAIN=max(3.0, 基准·s)（基准 8→9 时 112 档 9.00、96 档 7.71，44/36 保底 3.0 不变）· HALO=max(1.3, 基准·s)（改它同时影响目标点/数字/? 的暗描边）。</text>
+<text x="76" y="6130" font-size="9.9" fill="#8EA6BF">HEAD_D 15→16（V 头更长）· HEAD_HALF 20→22（V 头更宽，两肩间距 40→44）· DETAIL_MIN_PX=48（&lt;48 去目标点等非必要细节，不删语义支线）。</text>
+<text x="76" y="6152" font-size="9.9" fill="#8EA6BF">环岛 r=26（底环/弧半径；改 r 需同步入口端点 (56,56+r+16) 与出口 E/T/肩坐标）· 环岛数字 max(12,30s)；环岛小 V：HEAD_D_RB=11 / HEAD_HALF_RB=14。</text>
+<text x="76" y="6174" font-size="9.9" fill="#8EA6BF">W_SEC=max(2.6, 基准 6.0·s)（辅助支线）· 目标点 (56,16) r=4.2 仅 approach 且 size≥48；紧凑档均按上限/下限公式自动收敛。</text>
+<text x="56" y="6238" font-size="10.3" fill="#6F869D">两块板均为新增设计稿：docs/hud-design-v5-icons-simple.svg（主评审板）与 docs/hud-design-v5-icons-context.svg（上下文合成板）；不修改任何现有文件，不实现 hud_icons_simple.js。</text>
+<text x="56" y="6258" font-size="10.3" fill="#6F869D">图标绘制部分替代 v4 透视 AR 图标（hud-design-v4-icons-ar.svg 保留为历史稿）；不覆盖 v2.2 / v3 / v4；v4 的布局、车道、ETA 与状态机继续有效。</text>
+</g>
+</svg>

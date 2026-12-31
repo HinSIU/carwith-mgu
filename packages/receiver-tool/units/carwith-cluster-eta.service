@@ -1,0 +1,17 @@
+[Unit]
+Description=CarWith cluster bottom ETA overlay (target panel)
+After=carwith-cluster.service carwith-navd.service carwith-vision.service local-fs.target
+Wants=carwith-cluster.service carwith-navd.service
+
+[Service]
+Type=simple
+RuntimeDirectory=carwith
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/node /var/opt/carwith-receiver/current/payload/cluster/cluster_eta.js --eta /run/carwith/eta.json --nav /run/carwith/nav.json --display-settings /run/carwith/display.json --socket /dev/shm/cluster-render/render.sock --runtime-dir /run/carwith --target panel
+Restart=always
+RestartSec=5
+SyslogIdentifier=carwith-cluster-eta
+
+[Install]
+WantedBy=multi-user.target

@@ -23,7 +23,9 @@ const COMPONENT_NAMES = [
     'forgetStatus', 'forgetNote', 'forgetList', 'forgetEmpty',
     'debugStatus', 'debugSub', 'debugNote', 'debugToggle', 'debugPort', 'debugAddress', 'debugQr',
     'debugApiHeader', 'debugApiStatus', 'debugApiDebug', 'debugApiLogs', 'debugHint',
-    'displayStatus', 'displayNote', 'displayMedia', 'displayPanel', 'displayXviewY', 'displayXviewInput', 'displayHint',
+    'displayStatus', 'displayNote', 'displayMedia', 'displayPanel', 'displayXviewY', 'displayXviewInput',
+    'displayHud', 'displayHudShowLanes', 'displayHudGoalHint', 'displayEtaOnCluster', 'displayEtaShowEstimate',
+    'displayHint',
 ];
 
 function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
@@ -67,7 +69,10 @@ async function main() {
             source: '', manualHold: false, manualSearching: false, lastAction: '', lastError: '', videoFrames: 0, bridge: {},
         },
         debug: { requested: false, listening: false, port: 8787, ip: '', url: '', error: '' },
-        display: { media: true, panel: true, xviewY: 22, adjusting: false, adjustLimit: '' },
+        display: {
+            media: true, panel: true, xviewY: 22, hud: false, hudShowLanes: true, hudGoalHint: true,
+            etaOnCluster: false, etaShowEstimate: false, adjusting: false, adjustLimit: '',
+        },
     };
     const requests = [];
     let occupiedPort = 8787;
@@ -158,8 +163,13 @@ async function main() {
                 response.message = '调试接口已关闭';
             }
         } else if (cmd === 'display-set') {
-            if (!state.display) state.display = { media: true, panel: true, xviewY: 22, adjusting: false, adjustLimit: '' };
-            if (['media', 'panel'].indexOf(req.key) < 0) {
+            if (!state.display) {
+                state.display = {
+                    media: true, panel: true, xviewY: 22, hud: false, hudShowLanes: true, hudGoalHint: true,
+                    etaOnCluster: false, etaShowEstimate: false, adjusting: false, adjustLimit: '',
+                };
+            }
+            if (['media', 'panel', 'hud', 'hudShowLanes', 'hudGoalHint', 'etaOnCluster', 'etaShowEstimate'].indexOf(req.key) < 0) {
                 response = { ok: false, error: '未知显示项目' };
             } else {
                 state.display[req.key] = !!req.on;
@@ -396,7 +406,7 @@ async function main() {
         assert.strictEqual(col('homePrimary', 'Text2ndCol'), '手机热点内发现并连接');
         assert.strictEqual(col('homeWifi', 'Text2ndCol'), 'PhoneAP · 已连接 ›');
         assert.strictEqual(col('homeDebug', 'Text2ndCol'), '接口已关闭 ›');
-        assert.strictEqual(col('homeDisplay', 'Text2ndCol'), '媒体开 · 扩展区开 ›');
+        assert.strictEqual(col('homeDisplay', 'Text2ndCol'), '媒体开 · 扩展区开 · HUD关 ›');
 
         // Manual connect -> searching / cancel label
         components.homePrimary.trigger(0);
@@ -468,7 +478,19 @@ async function main() {
         assert.strictEqual(col('displayPanel', 'Text2ndCol'), '开');
         assert.strictEqual(col('displayXviewY', 'Text2ndCol'), '22 · 旋钮调整');
         assert.strictEqual(col('displayXviewInput', 'Text2ndCol'), '22 · 输入');
-        assert.strictEqual(components.displayEtaY, undefined, 'ETA row removed from the display page');
+        assert.strictEqual(col('displayHud', 'Text2ndCol'), '关');
+        assert.strictEqual(col('displayHudShowLanes', 'Text2ndCol'), '开');
+        assert.strictEqual(col('displayHudGoalHint', 'Text2ndCol'), '开');
+        assert.strictEqual(col('displayEtaOnCluster', 'Text2ndCol'), '关');
+        assert.strictEqual(col('displayEtaShowEstimate', 'Text2ndCol'), '关');
+        assert.strictEqual(col('displayHud', 'Text1stCol'), 'HUD 导航');
+        assert.strictEqual(col('displayHudShowLanes', 'Text1stCol'), 'HUD 车道');
+        assert.strictEqual(col('displayHudGoalHint', 'Text1stCol'), '目标预告');
+        assert.strictEqual(col('displayEtaOnCluster', 'Text1stCol'), '底部 ETA');
+        assert.strictEqual(col('displayEtaShowEstimate', 'Text1stCol'), 'ETA 估算');
+        assert.ok(text('displayHint').indexOf('hudProfile') >= 0 && text('displayHint').indexOf('etaClusterY') >= 0,
+            'displayHint notes hudProfile/etaClusterY are config-file items');
+        assert.strictEqual(components.displayEtaY, undefined, 'legacy ETA y row is not on the display page');
         await sleep(450);
         components.displayMedia.trigger(0);
         await waitFor(() => counts['display-set'] === 1, 3000, 'display media toggle request');
@@ -485,6 +507,35 @@ async function main() {
             3000, 'display panel off');
         assert.strictEqual(state.display.media, false);
         assert.strictEqual(state.display.panel, false);
+
+        // New HUD / ETA boolean switches send display-set with their own keys.
+        const newToggles = [
+            ['displayHud', 'hud', true, '开'],
+            ['displayHudShowLanes', 'hudShowLanes', false, '关'],
+            ['displayHudGoalHint', 'hudGoalHint', false, '关'],
+            ['displayEtaOnCluster', 'etaOnCluster', true, '开'],
+            ['displayEtaShowEstimate', 'etaShowEstimate', true, '开'],
+        ];
+        for (let ti = 0; ti < newToggles.length; ti++) {
+            const item = newToggles[ti];
+            await sleep(450);
+            const before = counts['display-set'] || 0;
+            components[item[0]].trigger(0);
+            await waitFor(() => counts['display-set'] === before + 1, 3000, item[0] + ' request');
+            assert.deepStrictEqual(requests.filter((r) => r.cmd === 'display-set').pop(),
+                { cmd: 'display-set', key: item[1], on: item[2] });
+            await waitFor(() => col(item[0], 'Text2ndCol') === item[3], 3000, item[0] + ' label');
+            assert.strictEqual(state.display[item[1]], item[2]);
+        }
+        await sleep(450);
+        const beforeEstimateOff = counts['display-set'] || 0;
+        components.displayEtaShowEstimate.trigger(0);
+        await waitFor(() => counts['display-set'] === beforeEstimateOff + 1, 3000, 'etaShowEstimate off request');
+        assert.deepStrictEqual(requests.filter((r) => r.cmd === 'display-set').pop(),
+            { cmd: 'display-set', key: 'etaShowEstimate', on: false });
+        await waitFor(() => col('displayEtaShowEstimate', 'Text2ndCol') === '关', 3000, 'etaShowEstimate off label');
+        assert.strictEqual(state.display.etaShowEstimate, false);
+        assert.strictEqual(state.display.hud, true);
 
         // xView vertical position: the row toggles the iDrive knob adjust mode.
         await sleep(450);
@@ -528,7 +579,7 @@ async function main() {
         // Back to main then open debug page
         rhmi._show('main');
         await waitFor(() => states.main.visible, 2000, 'back to main');
-        await waitFor(() => col('homeDisplay', 'Text2ndCol') === '媒体关 · 扩展区关 ›', 3000, 'home display label');
+        await waitFor(() => col('homeDisplay', 'Text2ndCol') === '媒体关 · 扩展区关 · HUD开 ›', 3000, 'home display label');
         await sleep(450);
         components.homeDebug.trigger(0);
         await waitFor(() => states.debug.visible, 2000, 'debug page');

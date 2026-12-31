@@ -1,0 +1,101 @@
+# HUD 导航图标 / 底部 ETA 实现说明（v0.11.0-dev）
+
+本说明对应 `docs/hud-design-plan-v3.md`、`docs/hud-design-v5-icons-simple.svg`、`docs/hud-design-v5-icons-context.svg` 与 `docs/hud-design-plan.md`（v2.2）的实现落地。**仅实现导航态**：非导航状态一律隐藏（HUD 无 L-lane/hold 保留期），视觉服务非导航不抓帧，只在状态变化时写一次 inactive 结果；图纸与截图不作为仓库资产入库。
+
+## 1. 新增模块
+
+| 路径 | 作用 |
+|---|---|
+| `packages/receiver-tool/payload/cluster/hud_util.js` | 自带 `clamp/rgba/textTop`、RGBA `HudCanvas`、PNG 编码（zlib）、原子写 JSON；不修改 `cluster_media.js` |
+| `packages/receiver-tool/payload/cluster/hud_icons_simple.js` | v5 简洁图标：19 个 kind 名称（17 张金值卡 + `fork_left` / `ramp_left` 镜像）、`drawManeuverIcon`/`drawUnknown`/`drawRoundabout`、4 令牌、紧凑档、镜像在坐标阶段完成 |
+| `packages/receiver-tool/payload/cluster/hud_maneuver_map.json` | kind 词表/中文标签/split 默认；`codes` 默认空（不预置 3/11 映射） |
+| `packages/receiver-tool/payload/cluster/hud_layout.js` | 世界 800×480 层与 full L1/L2/L3、half L1h/L2h/L3h 坐标；距离格式（999↔1000 滞回）与 1/64 进度 |
+| `packages/receiver-tool/payload/cluster/hud_stage.js` | 纯函数阶段机（T=18/MIN=300/MAX=800/fallback=500/滞回 50/dwell 150/transition 0/speedFresh 3000；可选 `/var/opt/carwith/hud-tuning.json`；`/var/opt/carwith/hud-maneuver-map.json` 白名单校验覆盖） |
+| `packages/receiver-tool/payload/cluster/hud_yield.js` | `status.txt` 宽松解析、`/dev/shm/mgu-hud` claim 读取、让出优先级（M1-H 固化格式） |
+| `packages/receiver-tool/payload/cluster/hud_render.js` | 纯渲染（F-C/S-B 布局、banner、车道格、visualKey、部分脏矩形、PNG dump） |
+| `packages/receiver-tool/payload/cluster/hud_nav.js` | `carwith-hud` 服务：120 ms 轮询、2 次导航确认、`ClusterRender('carwith_hud')`、claim（2 s touch）、`/run/carwith/hud.json` v2（无任何 ETA 字段） |
+| `packages/receiver-tool/payload/vision/*` | Python 3.12 标准库视觉服务：共享抓帧（1 次/2 s）、S1/S3 车道、ETA OCR（26 字符模板） |
+| `packages/receiver-tool/payload/vision/eta_templates.json` | 随包模板（16×24 8-bit base64，version 1，hash 固定），由 `tools/eta_templates_build.py` 从现有字体图集离线生成 |
+| `packages/receiver-tool/payload/cluster/cluster_eta.js` | `carwith-cluster-eta` 服务：`target panel`、z=22、`(470,etaClusterY,400,40)`，A→B→C 宽度回退，估算样式，`/run/carwith/cluster-eta.json` |
+| `packages/receiver-tool/units/carwith-{hud,vision,cluster-eta}.service` | 三个新 systemd unit（vision 使用 `/var/opt/mgu-python/current/bin/python3`，Nice=10） |
+
+未修改的禁止文件：`cluster_media.js`、`cluster_render_client.js`、`payload/navd/*`、`vehicle_bridge.js`、`jpeg_decoder.js`、`install.js`、`tools/build-release.py`、`tools/run-checks.py`。
+
+## 2. 开关与配置
+
+- `display.hud=false`、`display.hudProfile="auto"`、`display.hudShowLanes=true`、`display.hudGoalHint=true`、`display.etaOnCluster=false`、`display.etaShowEstimate=false`、`display.etaClusterY=668`（600..690）；`etaY` 继续由 legacy 归一化丢弃，绝不复用。
+- UI 仅新增 5 个布尔开关（HUD 导航 / HUD 车道 / 目标预告 / 底部 ETA / ETA 估算）；`hudProfile`、`etaClusterY` 只通过配置文件或本地标定 JSON 修改。
+- 可选本地文件：`/var/opt/carwith/hud-tuning.json`（阶段阈值与 `requireStatus=false`）、`/var/opt/carwith/hud-maneuver-map.json`（`codes` 覆盖，非法整体忽略）、`/var/opt/carwith/vision-config.json`（ROI 百分比覆盖）、`/var/opt/carwith/eta-templates.json`（本车字模覆盖）。
+
+## 3. 行为要点
+
+- 唯一触发：`nav.active===true && nav.stale===false && maneuver && actionCode∈{1,2}` 且 `0 <= now - timestamp <= 7000`，连续 2 次轮询确认；`actionCode=3` / stale / 缺 maneuver / 文件损坏均在下一轮询隐藏并释放 claim。
+- HUD 让出优先级：disabled → quarantine/targets/尺寸 → nav 未确认 → other_app_claim / stock_guidance / stock_popup / panel_fallback / status_unavailable（>5 s）→ target 暂态 WAIT（>5 s 隐藏）→ 导航 SHOW（无 lanes 有路名或提示 → L2/L2h；皆空 → L3/L3h）。
+- 车道接受条件严格按 v3：`version=2, active, displayable, !stale, state∈{S1,S3}, navActive, rejectReason="", displayReason="nav_lane", age≤3000ms`；`lanes.json` 的 `mapContext` 恒为 `null`、`profile="nav-only"`、`state∈{"S1","S3",null}`。
+- 视觉服务：`should_capture = navActive && ((hud && hudShowLanes) || etaOnCluster)`，共享同一内存帧、不落帧文件；失败退避 3/10/30/60 s；非导航只在状态变化时写一次 `rejectReason:"nav_inactive"`。
+- ETA 5 重校验（present/format/range/continuity/cross）全 true 才 active；`etaText` 成功为 `{t}分钟 · {d}公里 · {HH:MM}到达`（`<1` 归一 remainingMinutes=1 并保留原文）；失败三数值与 etaText 全 null、`rejectReason` 取首个失败项；`estimate` 恒 false。
+- `cluster-eta` 隐藏时整层 `visible:false`，不画 `--`、不留空块；`renderedKey` 不变零重绘；`ready` 重灌整帧。
+
+## 4. 离线用法与验证
+
+```sh
+# 全部离线检查（Python 测试 + Node 测试 + JSON 校验 + JS 语法）
+python tools/run-checks.py
+
+# 图标/阶段/渲染/服务单测
+node tests/node/hud-icons.test.js
+node tests/node/hud-layout.test.js
+node tests/node/hud-stage.test.js
+node tests/node/hud-yield.test.js
+node tests/node/hud-render.test.js
+node tests/node/hud-service.test.js
+node tests/node/cluster-eta.test.js
+
+# 视觉 / ETA OCR 测试
+python -m unittest discover -s tests/python -p "test_vision_*.py" -v
+python -m unittest discover -s tests/python -p "test_eta_*.py" -v
+
+# ETA 模板校验（26 字符齐全、hash 稳定）
+python tools/eta_templates_build.py --check
+
+# 离线渲染 PNG（不连接 socket）
+node packages/receiver-tool/payload/cluster/hud_nav.js --dump-dir /tmp/hud --fixture tests/fixtures/hud/fc-approach.json
+node packages/receiver-tool/payload/cluster/cluster_eta.js --dump-dir /tmp/eta --fixture tests/fixtures/hud/eta-basic.json
+```
+
+实车字体差异：使用 `tools/eta_templates_calib.py --font-dir <含 font-meta.json/font-atlas.bin.gz 的目录> --out /var/opt/carwith/eta-templates.json` 生成覆盖文件（不抽截图字形），重启 `carwith-vision` 生效。
+
+离线预览图（v0.11.0-dev，由上述 dump 生成后复制到 `docs/`，HUD/ETA 合成到深色底 `#070C12`）：
+- `docs/hud-v0.11.0-fc-approach.png`（800×480，全高 F-C approach）
+- `docs/hud-v0.11.0-fc-action.png`（800×480，全高 F-C action）
+- `docs/hud-v0.11.0-fc-unknown.png`（800×480，L2 + L1 `?`）
+- `docs/hud-v0.11.0-half-approach.png`（800×480，半屏 S-B）
+- `docs/hud-v0.11.0-l2-no-lanes.png`（800×480，L2 无车道）
+- `docs/hud-v0.11.0-l3-minimal.png`（800×480，L3 仅转向）
+- `docs/hud-v0.11.0-cluster-eta.png`（400×40，底部 ETA C1 组合 A）
+- `docs/hud-design-v5-icons-simple.png`（1800×6270）/ `docs/hud-design-v5-icons-context.png`（1800×2340，Edge headless 渲染）
+
+对应 fixture：`tests/fixtures/hud/{fc-approach,fc-action,fc-unknown,half-approach,l2-no-lanes,l3-minimal,eta-basic}.json`。
+
+## 5. 回滚
+
+1. 配置关闭：`display.hud=false`、`display.etaOnCluster=false`（即时生效，进程可留）。
+2. 停用服务：`systemctl stop carwith-hud carwith-vision carwith-cluster-eta`（或 `disable`）。
+3. `carwith-hud` 支持 `--no-hud`；`carwith-cluster-eta` 支持 `--no-eta`；`carwith-vision` 支持 `--no-grab`。
+4. 卸载整包（本版本配置键必须整套组件一起升级/回退，避免旧 netd 拒绝新键）。
+
+## 6. 待实车确认（M1-H / M1-V / M1-C）
+
+- **M1-H**：`target hud` 通道/安全盒/半屏实际可见区与 `hudViewport`；`/run/cluster-render/status.txt` 与 `target hud` 事件文本格式（当前 `hud_yield.js` 用宽松十六进制/关键词正则）；`hud-wrong-size` 的尺寸来源（当前由 `ClusterRender` 侧提供的 `hudSize`/测试注入，实车需确认 hello/status 暴露方式）；原厂车速/限速簇位置；HUD 图标 48/84/96 px 实车可读性；claim 目录权限。
+- **M1-V**：4 个车道 ROI 与 `vision-config.json` 实拍标定；S1/S3 抓帧时序、竖缝阈值、背景分类（深/亮/彩色卡）、高亮相对亮度阈值、LABEL 文字格识别；`winston-grabber` 在 root/运行目录权限下的实际可用性；抓帧命令参数与输出尺寸。
+- **M1-C**：底部 ETA C1 槽位 `(470,668,400,40)`、panel 双客户端（`carwith-cluster` 与 `carwith-cluster-eta` 同 target）共存；26 字符模板与本车字体匹配度（需 `eta_templates_calib.py` 标定）；OCR 反光/夜间/字号缩放；导航结束 ≤125 ms 隐藏实测；`etaClusterY` 实车避让。
+
+## 7. 实现中的约定/降级说明
+
+- 距离数字与单位视为一组右对齐到布局给定 x（如 F-C x=260，`单位` 紧邻数字后 4 px），避免单位溢出层矩形被裁剪。
+- 距离/进度单独变化走任务给定的小脏矩形；`hintSig` 不含动态距离，因此 approach 副文案/半屏 header 中的距离文字会在下一次整帧重绘时刷新（不扩大脏矩形）。
+- 未知图标 L0 的新鲜度判断：`nav.junctionImage` 存在且 `nav-icon.png|jpg` 的 mtime 不早于 `nav.timestamp - 1500ms`、解码尺寸 ≥64×64；否则回退 L1 白 `?`。
+- 视觉抓帧失败时 `eta.json` 的 `rejectReason` 枚举不含 `capture_failed/grabber_missing`，映射为 `stale`（无新鲜帧）；模板缺失/损坏分别为 `templates_missing` / `templates_invalid`。
+- 车道识别在无分隔线的宽 ROI（`laneSplitTopWide`）要求至少 2 个等宽 span，避免把路面喷涂箭头误当车道；彩色卡分类函数已实现但 S1/S3 导航不展示彩色卡车道。
+- 等待 `ready` 或渲染层尺寸不可用等内部原因写入 `hud.json.rejectReason` 的字符串（如 `font_unavailable`、`target_transient_timeout`）为诊断扩展值，不改变外部让出优先级语义。
+- 估算态样式（`etaShowEstimate` + `estimate=true`）给时间/里程/时刻加 `~` 前缀并整组使用 `#8EA6BF`；本期 OCR 恒输出 `estimate=false`，仅单测覆盖。

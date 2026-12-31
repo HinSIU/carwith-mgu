@@ -1,0 +1,17 @@
+[Unit]
+Description=CarWith HUD navigation overlay (nav-only, cluster-render target hud)
+After=carwith-navd.service carwith-cluster.service carwith-netd.service local-fs.target
+Wants=carwith-navd.service carwith-cluster.service
+
+[Service]
+Type=simple
+RuntimeDirectory=carwith
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/node /var/opt/carwith-receiver/current/payload/cluster/hud_nav.js --nav /run/carwith/nav.json --display-settings /run/carwith/display.json --lanes /run/carwith/lanes.json --vehicle /run/carwith/vehicle.json --map /var/opt/carwith-receiver/current/payload/cluster/hud_maneuver_map.json --map-override /var/opt/carwith/hud-maneuver-map.json --tuning /var/opt/carwith/hud-tuning.json --icon /run/carwith/nav-icon.png --icon-jpg /run/carwith/nav-icon.jpg --socket /dev/shm/cluster-render/render.sock --status /run/cluster-render/status.txt --claims /dev/shm/mgu-hud --runtime-dir /run/carwith
+Restart=always
+RestartSec=5
+SyslogIdentifier=carwith-hud
+
+[Install]
+WantedBy=multi-user.target

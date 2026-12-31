@@ -1,0 +1,135 @@
+{
+  "name": "fc-action",
+  "profile": "auto",
+  "now": 1798700000000,
+  "display": {
+    "hud": true,
+    "hudShowLanes": true,
+    "hudGoalHint": true
+  },
+  "mapOverride": {
+    "codes": {
+      "5": "left"
+    }
+  },
+  "nav": {
+    "version": 1,
+    "active": true,
+    "stale": false,
+    "timestamp": 1798699999580,
+    "maneuver": {
+      "actionCode": 2,
+      "modifierCode": 5,
+      "roundaboutExit": 0
+    },
+    "distanceToManeuverMeters": 120,
+    "segmentTotalMeters": 3700,
+    "roadName": "东平大道"
+  },
+  "vehicle": {
+    "speedKmh": 60,
+    "updatedAt": 1798699999900
+  },
+  "lanes": {
+    "version": 2,
+    "profile": "nav-only",
+    "source": "vision-lanes",
+    "timestamp": 1798699999950,
+    "updatedAt": 1798699999950,
+    "ageMs": 50,
+    "stale": false,
+    "active": true,
+    "state": "S1",
+    "layout": "full",
+    "navActive": true,
+    "displayable": true,
+    "displayReason": "nav_lane",
+    "rejectReason": "",
+    "stateConfidence": 0.92,
+    "confidence": 0.9,
+    "confidenceThreshold": 0.65,
+    "stableFrames": 2,
+    "highlightAdopted": true,
+    "recommendedLaneIndex": 2,
+    "app": "amap",
+    "side": "LHD",
+    "roi": {
+      "name": "laneFullCard",
+      "x": 6.0,
+      "y": 15.5,
+      "w": 36.0,
+      "h": 15.0
+    },
+    "lanes": [
+      {
+        "info": "NONE",
+        "follows": [
+          "uturn_left"
+        ],
+        "others": [],
+        "hi": false
+      },
+      {
+        "info": "NONE",
+        "follows": [
+          "left"
+        ],
+        "others": [],
+        "hi": false
+      },
+      {
+        "info": "NONE",
+        "follows": [
+          "straight"
+        ],
+        "others": [],
+        "hi": true
+      },
+      {
+        "info": "NONE",
+        "follows": [
+          "straight"
+        ],
+        "others": [],
+        "hi": false
+      },
+      {
+        "info": "NONE",
+        "follows": [
+          "straight"
+        ],
+        "others": [],
+        "hi": false
+      },
+      {
+        "info": "NONE",
+        "follows": [
+          "right"
+        ],
+        "others": [],
+        "hi": false
+      }
+    ],
+    "quality": {
+      "perimeterMatch": 0.88,
+      "fgRatio": 0.071,
+      "arrowCount": 6,
+      "brightRatio": 0.61,
+      "frameStable": 2,
+      "geometryOk": true,
+      "cellWCV": 0.03,
+      "baselineDev": 0.02,
+      "highlightContrast": 1.9
+    },
+    "mapContext": null,
+    "frame": {
+      "w": 1920,
+      "h": 720,
+      "format": "bgra32",
+      "seq": 42,
+      "captureMs": 180
+    },
+    "laneHeld": false,
+    "reason": ""
+  }
+}

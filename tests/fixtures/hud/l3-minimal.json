@@ -1,0 +1,33 @@
+{
+  "name": "l3-minimal",
+  "profile": "auto",
+  "now": 1798700000000,
+  "display": {
+    "hud": true,
+    "hudShowLanes": true,
+    "hudGoalHint": true
+  },
+  "mapOverride": {
+    "codes": {
+      "5": "left"
+    }
+  },
+  "nav": {
+    "version": 1,
+    "active": true,
+    "stale": false,
+    "timestamp": 1798699999580,
+    "maneuver": {
+      "actionCode": 2,
+      "modifierCode": 5,
+      "roundaboutExit": 0
+    },
+    "distanceToManeuverMeters": 80,
+    "segmentTotalMeters": 3700,
+    "roadName": ""
+  },
+  "vehicle": {
+    "speedKmh": 60,
+    "updatedAt": 1798699999900
+  }
+}

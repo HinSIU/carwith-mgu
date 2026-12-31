@@ -213,6 +213,11 @@ class DiagCollector:
             self.runtime_dir / "vehicle-extra.json",
             self.runtime_dir / "mediasource.json",
             self.runtime_dir / "debug-api.json",
+            self.runtime_dir / "hud.json",
+            self.runtime_dir / "lanes.json",
+            self.runtime_dir / "eta.json",
+            self.runtime_dir / "vision.json",
+            self.runtime_dir / "cluster-eta.json",
             self.runtime_dir / "someip" / "generator.json",
             self.config_dir / "display-state.json",
             Path("/etc/systemd/system/carlife.service.d/99-carwith-display.conf"),
@@ -306,6 +311,7 @@ class DiagCollector:
         readme = (
             "CarWith diagnostics bundle\n"
             "Contents: config/status/nav/protocol/discovery/media/vehicle files, network/firewall/systemd output and logs.\n"
+            "Also includes hud.json/lanes.json/eta.json/vision.json/cluster-eta.json diagnostics; raw screen frames and OCR templates are not collected.\n"
             "May contain road names, media metadata, device addresses or MAC addresses.\n"
             "Treat as private and delete after debugging.\n"
         )

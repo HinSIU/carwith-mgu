@@ -14,6 +14,10 @@ PHONE_CONFIG_RE = re.compile(r"^(?:(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2})?$")
 XVIEW_Y_MIN = 8
 XVIEW_Y_MAX = 120
 XVIEW_Y_DEFAULT = 22
+ETA_CLUSTER_Y_MIN = 600
+ETA_CLUSTER_Y_MAX = 690
+ETA_CLUSTER_Y_DEFAULT = 668
+HUD_PROFILES = ("auto", "full", "half")
 
 DEFAULT_CONFIG = {
     "version": 1,
@@ -33,6 +37,13 @@ DEFAULT_CONFIG = {
         "media": True,
         "panel": True,
         "xviewY": XVIEW_Y_DEFAULT,
+        "hud": False,
+        "hudProfile": "auto",
+        "hudShowLanes": True,
+        "hudGoalHint": True,
+        "etaOnCluster": False,
+        "etaShowEstimate": False,
+        "etaClusterY": ETA_CLUSTER_Y_DEFAULT,
     },
     "debug": {
         "capture": False,
@@ -120,12 +131,20 @@ def validate_config(data):
         raise ConfigError("direct.frequency must be 0 or 1")
     if not isinstance(result["hotspot"]["requireDirect"], bool):
         raise ConfigError("hotspot.requireDirect must be boolean")
-    for key in ("media", "panel"):
+    for key in ("media", "panel", "hud", "hudShowLanes", "hudGoalHint", "etaOnCluster", "etaShowEstimate"):
         if not isinstance(result["display"][key], bool):
             raise ConfigError("display." + key + " must be boolean")
     xview_y = result["display"]["xviewY"]
     if isinstance(xview_y, bool) or not isinstance(xview_y, int) or not (XVIEW_Y_MIN <= xview_y <= XVIEW_Y_MAX):
         raise ConfigError("display.xviewY must be an integer from %d to %d" % (XVIEW_Y_MIN, XVIEW_Y_MAX))
+    hud_profile = result["display"]["hudProfile"]
+    if not isinstance(hud_profile, str) or hud_profile not in HUD_PROFILES:
+        raise ConfigError("display.hudProfile must be auto, full or half")
+    eta_cluster_y = result["display"]["etaClusterY"]
+    if isinstance(eta_cluster_y, bool) or not isinstance(eta_cluster_y, int) or not (
+            ETA_CLUSTER_Y_MIN <= eta_cluster_y <= ETA_CLUSTER_Y_MAX):
+        raise ConfigError("display.etaClusterY must be an integer from %d to %d" % (
+            ETA_CLUSTER_Y_MIN, ETA_CLUSTER_Y_MAX))
     if not isinstance(result["debug"]["capture"], bool):
         raise ConfigError("debug.capture must be boolean")
     if not isinstance(result["debug"]["logRawFrames"], bool):
