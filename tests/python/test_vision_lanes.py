@@ -298,7 +298,8 @@ class RecognizerTemporalTests(unittest.TestCase):
                          "rejectReason", "rejectStage", "detail", "bgClass", "bgLuma", "perimeterMatch",
                          "stateConfidence", "confidence", "confidenceThreshold",
                          "stableFrames", "highlightAdopted", "recommendedLaneIndex", "app", "side",
-                         "roi", "lanes", "quality", "attempts", "mapContext", "frame", "laneHeld", "reason"}
+                         "roi", "lanes", "quality", "attempts", "mapContext", "frame", "laneHeld", "reason",
+                         "seamX"}
         self.assertEqual(set(d2.keys()), expected_keys)
         self.assertEqual(d2["rejectStage"], "")
         self.assertEqual(d2["bgClass"], "dark")
@@ -545,6 +546,233 @@ class RecognizerTemporalTests(unittest.TestCase):
             self.assertEqual(rec2.analyze_opts["perimeterMin"], 0.58)
             self.assertEqual(rec2.analyze_opts["borderInset"], 4)
             self.assertEqual(len(rec2.config_errors), 3)
+
+
+class RimDualBgSeamPaneTests(unittest.TestCase):
+    def setUp(self):
+        self.rec = vision_lanes.LaneRecognizer(LANE_ROIS)
+        self.opts = self.rec.analyze_opts
+
+    def test_rim_strip_continues_on_realistic_subroi_card(self):
+        frame = F.build_lane_subroi_rim_frame()
+        px = F.roi_px("laneFullCard")
+        cand = vision_lanes.analyze_roi(frame, px, self.opts)
+        self.assertTrue(cand.get("ok"), cand.get("detail"))
+        self.assertEqual([l["follows"][0] for l in cand["lanes"]], ["left", "straight", "straight", "right"])
+        q = cand["quality"]
+        self.assertGreater(q["rimRows"], 0.30 * q["fgRows"], "fixture must exceed the rim reject fraction")
+        self.assertEqual(q["rimRemoved"], 1)
+        self.assertFalse(q["rimExtreme"])
+        self.assertLess(q["fgRows"], 80)
+        self.assertGreaterEqual(q["fgRows"] - q["rimRows"], max(8, 0.15 * q["fgRows"]))
+        # rimMode=reject rejects the same frame with the original 'rim rows x/y' text
+        reject_opts = dict(self.opts)
+        reject_opts["rimMode"] = "reject"
+        rej = vision_lanes.analyze_roi(frame, px, reject_opts)
+        self.assertFalse(rej.get("ok"))
+        self.assertEqual(rej.get("reject"), "rim_dominated")
+        self.assertEqual(rej.get("stage"), "rim")
+        self.assertIn("rim rows %d/%d" % (q["rimRows"], q["fgRows"]), rej.get("detail", ""))
+        self.assertIn("after-strip", rej.get("detail", ""))
+        self.assertEqual(rej["quality"]["rimRows"], q["rimRows"])
+        # the same single frame becomes a confirmed candidate on the 2nd process
+        rec = vision_lanes.LaneRecognizer(LANE_ROIS)
+        d1 = rec.process(frame, 1000, True, "full", 0.9)
+        self.assertFalse(d1["active"])
+        self.assertEqual(d1["rejectReason"], "unstable")
+        d2 = rec.process(frame, 3000, True, "full", 0.9)
+        self.assertTrue(d2["active"], d2.get("rejectReason"))
+        self.assertEqual(d2["quality"]["rimRemoved"], 1)
+        self.assertEqual(len(d2["lanes"]), 4)
+
+    def test_rim_extreme_and_all_horizontal_lines_rejected(self):
+        frame = F.build_lane_all_horizontal_lines_frame()
+        px = F.roi_px("laneFullCard")
+        cand = vision_lanes.analyze_roi(frame, px, self.opts)
+        self.assertFalse(cand.get("ok"))
+        self.assertEqual(cand.get("reject"), "rim_dominated")
+        self.assertEqual(cand.get("stage"), "rim")
+        self.assertIn("extreme=True", cand.get("detail", ""))
+        self.assertTrue(cand["quality"]["rimExtreme"])
+        self.assertEqual(cand["quality"]["rimRemoved"], 0)
+        # strip mode with low rim ratio rejects when remaining rows are too few
+        b = F.FrameBuilder(1920, 720, "bgra32", (18, 22, 28))
+        roi = px
+        b.fill_rect(roi["x"], roi["y"], roi["x"] + roi["w"], roi["y"] + roi["h"], (26, 30, 38))
+        # 8 rim rows + a single 4-row blob => remaining rows < max(8, 0.15*fgRows)
+        for off in (10, 14, 18, 22):
+            b.fill_rect(roi["x"] + 10, roi["y"] + off, roi["x"] + roi["w"] - 10, roi["y"] + off + 2, (240, 244, 248))
+        b.fill_rect(roi["x"] + 300, roi["y"] + 60, roi["x"] + 360, roi["y"] + 64, (240, 244, 248))
+        cand2 = vision_lanes.analyze_roi(b.frame(), px, self.opts)
+        self.assertFalse(cand2.get("ok"))
+        self.assertEqual(cand2.get("reject"), "rim_dominated")
+        self.assertIn("after-strip remaining rows", cand2.get("detail", ""))
+        self.assertEqual(cand2["quality"]["rimRemoved"], 1)
+
+    def test_dual_bg_accepts_card_plus_backdrop(self):
+        frame = F.build_lane_dual_bg_frame()
+        px = F.roi_px("laneFullCard")
+        cand = vision_lanes.analyze_roi(frame, px, self.opts)
+        self.assertTrue(cand.get("ok"), cand.get("detail"))
+        self.assertTrue(cand["quality"]["dualBg"])
+        self.assertEqual(cand["quality"]["cellCount"], 3)
+        self.assertTrue(cand["quality"]["geometryOk"])
+        # dualBg=false: the bright backdrop stays foreground -> rejected
+        off_opts = dict(self.opts)
+        off_opts["dualBg"] = False
+        rej = vision_lanes.analyze_roi(frame, px, off_opts)
+        self.assertFalse(rej.get("ok"), "without dualBg the backdrop is foreground")
+        self.assertNotEqual(rej.get("stage"), "ok")
+        # image looks like ya lane card; explicit dualBg true in config also works
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "vision-config.json"
+            cfg.write_text(json.dumps({"lane": {"dualBg": True, "rimMode": "strip",
+                                                 "clipToSeam": True, "rimWidthFrac": 0.32,
+                                                 "rimRowRejectFrac": 0.30, "rimExtremeFrac": 0.85}}), encoding="utf-8")
+            rec = vision_lanes.LaneRecognizer(LANE_ROIS, str(cfg))
+            self.assertEqual(rec.analyze_opts["dualBg"], True)
+            self.assertEqual(rec.analyze_opts["rimMode"], "strip")
+            self.assertFalse(rec.config_errors)
+            cand2 = vision_lanes.analyze_roi(frame, px, rec.analyze_opts)
+            self.assertTrue(cand2.get("ok"))
+
+    def test_clip_to_seam_s3_attempts_and_roi(self):
+        frame = F.build_lane_split_clip_frame(seam_x=1000)
+        rec = vision_lanes.LaneRecognizer(LANE_ROIS)
+        d1 = rec.process(frame, 1000, True, "split", 0.9, seam_x=1000)
+        att = d1["attempts"][0]
+        self.assertEqual(att["roiName"], "laneSplitTopCenter")
+        self.assertTrue(att["clipped"])
+        self.assertEqual(att["seamX"], 1000)
+        self.assertEqual(att["roiPxFinal"]["x"] + att["roiPxFinal"]["w"], 992, "x2 clipped to seam-8")
+        self.assertTrue(att["roiPxFinal"]["w"] > 24)
+        self.assertLessEqual(d1["attempts"][0]["roiPxFinal"]["w"], 992 - att["roiPxFinal"]["x"])
+        self.assertEqual(d1["seamX"], 1000)
+        # second identical frame confirms once
+        d2 = rec.process(frame, 3000, True, "split", 0.9, seam_x=1000)
+        self.assertTrue(d2["active"], d2.get("rejectReason"))
+        self.assertEqual(len(d2["lanes"]), 4)
+        self.assertEqual(d2["quality"]["fgRatio"] > 0, True)
+        # clipToSeam=false: unclipped ROI includes the bright right pane and rejects
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "vision-config.json"
+            cfg.write_text(json.dumps({"lane": {"clipToSeam": False}}), encoding="utf-8")
+            rec2 = vision_lanes.LaneRecognizer(LANE_ROIS, str(cfg))
+            n1 = rec2.process(frame, 1000, True, "split", 0.9, seam_x=1000)
+            att2 = n1["attempts"][0]
+            self.assertFalse(att2["clipped"])
+            expected_w = F.roi_px("laneSplitTopCenter")["w"]
+            self.assertEqual(att2["roiPxFinal"]["w"], expected_w, "unclipped ROI keeps full width")
+            self.assertFalse(n1["active"])
+            self.assertNotEqual(n1["rejectReason"], "")
+            n2 = rec2.process(frame, 3000, True, "split", 0.9, seam_x=1000)
+            self.assertFalse(n2["attempts"][0]["clipped"])
+            self.assertEqual(n2["attempts"][0]["roiPxFinal"]["w"], expected_w)
+            # unclipped analysis picks up the bright right pane as foreground:
+            # fgRatio is larger than the clipped run's fgRatio
+            self.assertTrue(n2["quality"]["geometryOk"])
+            self.assertNotEqual(n2["seamX"], None)
+        # S1 (full) candidates are never clipped
+        full_doc = rec.process(F.build_lane_frame(), 5000, True, "full", 0.9, seam_x=1000)
+        self.assertFalse(full_doc["attempts"][0]["clipped"])
+
+    def test_pct_rect_to_px_pane_and_fallback(self):
+        roi = {"name": "p", "x": 10.0, "y": 10.0, "w": 20.0, "h": 20.0, "pane": "left"}
+        px = vision_rois.pct_rect_to_px(roi, 1920, 720, seam_x=1000)
+        self.assertEqual((px["x"], px["y"], px["w"], px["h"]), (100, 72, 200, 144))
+        self.assertEqual(px["pane"], "left")
+        self.assertTrue(px["paneApplied"])
+        self.assertEqual(px["seamX"], 1000)
+        # right pane is relative to [seam, W]
+        roi_r = dict(roi, pane="right")
+        pxr = vision_rois.pct_rect_to_px(roi_r, 1920, 720, seam_x=1000)
+        self.assertEqual((pxr["x"], pxr["w"]), (1000 + 92, 184))
+        # no seam -> fallback to full-frame percentages with diagnostic flag
+        px0 = vision_rois.pct_rect_to_px(roi, 1920, 720)
+        self.assertEqual((px0["x"], px0["y"], px0["w"], px0["h"]), (192, 72, 384, 144))
+        self.assertEqual(px0["pane"], "left")
+        self.assertFalse(px0["paneApplied"])
+        self.assertNotIn("seamX", px0)
+        # legacy signature (no pane) unchanged
+        legacy = vision_rois.pct_rect_to_px({"name": "x", "x": 6.0, "y": 15.5, "w": 36.0, "h": 15.0}, 1920, 720)
+        self.assertEqual((legacy["x"], legacy["y"], legacy["w"], legacy["h"]), (115, 112, 691, 108))
+        self.assertNotIn("pane", legacy)
+
+    def test_pane_roi_process_with_left_pane(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "vision-config.json"
+            cfg.write_text(json.dumps({"rois": {"laneSplitTopCenter": {
+                "x": 15.0, "y": 2.5, "w": 30.0, "h": 18.0, "pane": "left"}}}), encoding="utf-8")
+            data = vision_rois.load_rois(LANE_ROIS, str(cfg))
+            self.assertFalse(data["configErrors"])
+            seam = 1464
+            b = F.FrameBuilder(1920, 720, "bgra32", (18, 22, 28))
+            roi_pct = {"name": "laneSplitTopCenter", "x": 15.0, "y": 2.5, "w": 30.0, "h": 18.0, "pane": "left"}
+            px = vision_rois.pct_rect_to_px(roi_pct, 1920, 720, seam_x=seam)
+            self.assertEqual(px["x"], int(round(0.15 * seam)))
+            self.assertEqual(px["w"], int(round(0.30 * seam)))
+            b.fill_rect(px["x"], px["y"], px["x"] + px["w"], px["y"] + px["h"], (26, 30, 38))
+            F._draw_lane_cells_inside(b, px["x"], px["y"], px["x"] + px["w"], px["y"] + px["h"],
+                                      ["left", "straight", "straight", "right"],
+                                      ["optional", "highlight", "optional", "optional"])
+            frame = b.frame()
+            rec = vision_lanes.LaneRecognizer(LANE_ROIS, str(cfg))
+            d1 = rec.process(frame, 1000, True, "split", 0.9, seam_x=seam)
+            att = d1["attempts"][0]
+            self.assertEqual(att["pane"], "left")
+            self.assertEqual(att["roiPxFinal"]["x"], px["x"])
+            self.assertEqual(att["roiPxFinal"]["w"], px["w"])
+            d2 = rec.process(frame, 3000, True, "split", 0.9, seam_x=seam)
+            self.assertTrue(d2["active"], d2.get("rejectReason"))
+            self.assertEqual(d2["roi"]["x"], 15.0)
+            # without seam the pane falls back to full-frame percentages and records paneApplied=false
+            rec2 = vision_lanes.LaneRecognizer(LANE_ROIS, str(cfg))
+            n1 = rec2.process(frame, 1000, True, "split", 0.9, seam_x=None)
+            att2 = n1["attempts"][0]
+            self.assertEqual(att2["pane"], "left")
+            self.assertFalse(att2["paneApplied"])
+            full_px = vision_rois.pct_rect_to_px({"name": "x", "x": 15.0, "y": 2.5, "w": 30.0, "h": 18.0}, 1920, 720)
+            self.assertEqual(att2["roiPxFinal"]["x"], full_px["x"])
+            self.assertEqual(att2["roiPxFinal"]["w"], full_px["w"])
+
+    def test_new_lane_and_eta_config_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "vision-config.json"
+            cfg.write_text(json.dumps({
+                "lane": {"rimMode": "bogus", "dualBg": "yes", "clipToSeam": 1,
+                         "rimWidthFrac": 2.0, "rimRowRejectFrac": 0.4, "rimExtremeFrac": 0.9},
+                "eta": {"segmentMode": "projection", "charGapMergePx": 1.5,
+                        "valleyRatio": 0.2, "multiThreshold": True},
+                "calib": {"autoDump": False, "outDir": "/tmp/calib-test", "minIntervalMs": 10,
+                          "maxEntries": 999, "maxTotalBytes": 100, "includeMasks": False},
+            }), encoding="utf-8")
+            parsed = vision_rois.parse_config(str(cfg))
+            lane = parsed["lane"]
+            self.assertNotIn("rimMode", lane)
+            self.assertNotIn("dualBg", lane)
+            self.assertNotIn("clipToSeam", lane)
+            self.assertNotIn("rimWidthFrac", lane)
+            self.assertEqual(lane["rimRowRejectFrac"], 0.4)
+            self.assertEqual(lane["rimExtremeFrac"], 0.9)
+            eta = parsed["eta"]
+            self.assertEqual(eta["segmentMode"], "projection")
+            self.assertEqual(eta["charGapMergePx"], 1.5)
+            self.assertEqual(eta["valleyRatio"], 0.2)
+            self.assertEqual(eta["multiThreshold"], True)
+            calib = parsed["calib"]
+            self.assertEqual(calib["autoDump"], False)
+            self.assertEqual(calib["outDir"], "/tmp/calib-test")
+            self.assertEqual(calib["minIntervalMs"], 1000, "minIntervalMs clamped")
+            self.assertEqual(calib["maxEntries"], 64, "maxEntries clamped")
+            self.assertEqual(calib["maxTotalBytes"], 262144, "maxTotalBytes clamped")
+            self.assertEqual(calib["includeMasks"], False)
+            self.assertEqual(len(parsed["errors"]), 4)
+            for msg in parsed["errors"]:
+                self.assertIn("lane.", msg)
+            eff = vision_rois.effective_config(parsed)
+            self.assertEqual(eff["lane"]["rimMode"], "strip")
+            self.assertEqual(eff["eta"]["segmentMode"], "projection")
+            self.assertEqual(eff["calib"]["autoDump"], False)
 
 
 if __name__ == "__main__":

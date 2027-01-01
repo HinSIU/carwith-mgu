@@ -448,7 +448,7 @@ class EtaOcrTests(unittest.TestCase):
         self.assertGreater(diag["maskPixels"], 0)
         self.assertGreater(diag["componentsKept"], 0)
         self.assertTrue(diag["glyphMatches"])
-        self.assertEqual(set(diag["glyphMatches"][0].keys()), {"char", "best", "second"})
+        self.assertEqual(set(diag["glyphMatches"][0].keys()), {"char", "best", "second", "x0", "x1"})
         self.assertEqual(doc["detail"], "")
         # failure: hidden line 2 -> ocr_missing diagnostics with 1 band
         proc2 = self.make_proc()
@@ -573,6 +573,221 @@ class EtaOcrTests(unittest.TestCase):
         self.assertFalse(doc["active"])
         self.assertEqual(doc["rejectReason"], "ocr_missing")
         self.assertEqual(doc["state"], None)
+
+
+class EtaSegmentationDiagTests(unittest.TestCase):
+    def make_proc(self, cfg=None):
+        if cfg is None:
+            return eta_ocr.EtaProcessor(ETA_ROIS, TEMPLATES)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "vision-config.json"
+            path.write_text(json.dumps(cfg), encoding="utf-8")
+            return eta_ocr.EtaProcessor(ETA_ROIS, TEMPLATES, config_path=str(path))
+
+    def make_custom(self):
+        def make(over):
+            tmp = tempfile.TemporaryDirectory()
+            self.addCleanup(tmp.cleanup)
+            path = Path(tmp.name) / "vision-config.json"
+            path.write_text(json.dumps(over), encoding="utf-8")
+            return eta_ocr.EtaProcessor(ETA_ROIS, TEMPLATES, config_path=str(path))
+
+        return make
+
+    def split_frame(self, groups, spacing=None, bridge=None):
+        b = F.FrameBuilder(1920, 720, "bgra32", (18, 22, 28))
+        roi = F.eta_roi_px("F-split")
+        b.fill_rect(roi["x"], roi["y"], roi["x"] + roi["w"], roi["y"] + roi["h"], (26, 28, 34))
+        y = roi["y"] + 20
+        xs = [roi["x"] + 40, roi["x"] + 430, roi["x"] + 780]
+        spacing = spacing or {}
+        for i, text in enumerate(groups):
+            F.draw_eta_text(b, xs[i], y, text, fg=(240, 244, 248), bg=(20, 22, 26),
+                            spacing=spacing.get(i, 5))
+        if bridge:
+            # connect adjacent glyph components with a thin top bar so the
+            # candidate is one wide component that only valley splitting can cut
+            x0, x1, yy, th = bridge
+            b.fill_rect(x0, yy, x1, yy + th, (240, 244, 248))
+        return b.frame(seq=1, capture_ms=120)
+
+    def test_components_segmentation_and_glued_characters(self):
+        now = local_ms(2026, 12, 31, 12, 50)
+        # baseline split works with the default components segmentation
+        proc = self.make_proc()
+        doc = proc.process(F.build_eta_split_frame(), now, True, "split", 0.9, {}, nav_doc())
+        self.assertTrue(doc["active"], doc.get("rejectReason"))
+        diag = doc["diagnostics"]
+        self.assertEqual(diag["segmentMode"], "components")
+        self.assertEqual(diag["charGapMergePx"], 0.0)
+        self.assertEqual(diag["valleyRatio"], 0.15)
+        self.assertEqual(diag["groups"], ["8.5公里", "13分钟", "下午1:03到达"])
+        self.assertTrue(diag["keptComponents"])
+        for comp in diag["keptComponents"]:
+            for key in ("x0", "x1", "y0", "y1", "size"):
+                self.assertIn(key, comp)
+        self.assertLessEqual(len(diag["keptComponents"]), 32)
+        self.assertGreater(diag["procMs"], 0)
+        # projection mode still works as a fallback (old segmentation)
+        proc_proj = self.make_custom()({"eta": {"segmentMode": "projection"}})
+        doc_proj = proc_proj.process(F.build_eta_split_frame(), now, True, "split", 0.9, {}, nav_doc())
+        self.assertTrue(doc_proj["active"], doc_proj.get("rejectReason"))
+        self.assertEqual(doc_proj["diagnostics"]["segmentMode"], "projection")
+        # glued glyphs (spacing 0, no pixel gap) in the minute group must split and match
+        glued = self.split_frame(("8.5公里", "13分钟", "下午1:03到达"), spacing={1: 0})
+        proc2 = self.make_proc()
+        doc2 = proc2.process(glued, now, True, "split", 0.9, {}, nav_doc())
+        self.assertTrue(doc2["active"], doc2.get("rejectReason") + " " + str(doc2.get("detail")))
+        self.assertEqual(doc2["remainingKm"], 8.5)
+        self.assertEqual(doc2["remainingMinutes"], 13)
+        self.assertEqual(doc2["diagnostics"]["groups"], ["8.5公里", "13分钟", "下午1:03到达"])
+        # 1 px spacing (spacing 1) stays separate by default and also with charGapMergePx=1
+        spaced = self.split_frame(("8.5公里", "13分钟", "下午1:03到达"), spacing={0: 1})
+        doc3 = self.make_proc().process(spaced, now, True, "split", 0.9, {}, nav_doc())
+        self.assertTrue(doc3["active"], doc3.get("rejectReason") + " " + str(doc3.get("detail")))
+        self.assertEqual(doc3["remainingKm"], 8.5)
+        proc_merge = self.make_custom()({"eta": {"charGapMergePx": 1}})
+        doc4 = proc_merge.process(spaced, now, True, "split", 0.9, {}, nav_doc())
+        self.assertEqual(proc_merge.char_gap_merge_px, 1.0)
+        self.assertTrue(doc4["active"], doc4.get("rejectReason") + " " + str(doc4.get("detail")))
+        self.assertEqual(doc4["remainingKm"], 8.5)
+        self.assertEqual(doc4["diagnostics"]["charGapMergePx"], 1.0)
+
+    def test_collect_all_glyph_matches_on_failures(self):
+        now = local_ms(2026, 12, 31, 12, 49)
+        proc = self.make_proc()
+        # low confidence on the first glyph still matches every glyph on both lines
+        proc.matcher.match = lambda glyph: ("?", 0.5, 0.4)
+        doc = proc.process(F.build_eta_full_frame(), now, True, "full", 0.9, {}, nav_doc())
+        self.assertFalse(doc["active"])
+        self.assertEqual(doc["rejectReason"], "low_confidence")
+        diag = doc["diagnostics"]
+        self.assertEqual(len(diag["glyphMatches"]), 17, "all glyphs of both lines collected")
+        for entry in diag["glyphMatches"]:
+            for key in ("char", "best", "second", "x0", "x1"):
+                self.assertIn(key, entry)
+        self.assertEqual(len(diag["lines"]), 2)
+        self.assertEqual(diag["lines"][0]["glyphs"], 9)
+        self.assertEqual(diag["lines"][0]["chars"], "")
+        self.assertLessEqual(len(diag["glyphMatches"]), 32)
+        # format failure also carries complete matches
+        doc2 = self.make_proc().process(F.build_eta_full_frame(line2="下午1:02时达"), now, True, "full", 0.9, {}, nav_doc())
+        self.assertEqual(doc2["rejectReason"], "format")
+        self.assertEqual(len(doc2["diagnostics"]["glyphMatches"]), 17)
+        chars = doc2["diagnostics"]["lines"][1]["chars"]
+        self.assertIn("时", chars)
+        # split failure: all glyphs collected even when grouping fails (2 groups only)
+        frame = F.build_eta_split_frame(groups=("8.5公里", "13分钟", ""))
+        doc3 = self.make_proc().process(frame, now, True, "split", 0.9, {}, nav_doc())
+        self.assertEqual(doc3["rejectReason"], "ocr_missing")
+        self.assertTrue(doc3["diagnostics"]["glyphMatches"])
+        self.assertIn("gaps", doc3["diagnostics"])
+
+    def test_multi_threshold_alt_diagnostic(self):
+        now = local_ms(2026, 12, 31, 12, 49)
+        # default: multiThreshold false -> no altThreshold
+        doc_off = self.make_proc().process(F.build_eta_full_frame(line2="下午1:02时达"), now, True, "full", 0.9, {}, nav_doc())
+        self.assertEqual(doc_off["rejectReason"], "format")
+        self.assertIsNone(doc_off["diagnostics"]["altThreshold"])
+        # enabled: second threshold bg+0.5*(fg-bg) re-run recorded on failure
+        proc = self.make_custom()({"eta": {"multiThreshold": True}})
+        doc = proc.process(F.build_eta_full_frame(line2="下午1:02时达"), now, True, "full", 0.9, {}, nav_doc())
+        self.assertEqual(doc["rejectReason"], "format")
+        alt = doc["diagnostics"]["altThreshold"]
+        self.assertIsInstance(alt, dict)
+        self.assertIn("thr", alt)
+        self.assertIn("lineCount", alt)
+        self.assertIsInstance(alt["glyphMatches"], list)
+        self.assertLessEqual(len(alt["glyphMatches"]), 3)
+        for entry in alt["glyphMatches"]:
+            self.assertIn("char", entry)
+            self.assertIn("best", entry)
+        # success does not add altThreshold
+        doc_ok = proc.process(F.build_eta_full_frame(), now, True, "full", 0.9, {}, nav_doc())
+        self.assertTrue(doc_ok["active"], doc_ok.get("rejectReason"))
+        self.assertIsNone(doc_ok["diagnostics"]["altThreshold"])
+
+    def test_text_areas_layout_and_pane_and_exclude_pane(self):
+        now = local_ms(2026, 12, 31, 12, 49)
+        proc = self.make_custom()({
+            "eta": {
+                "textAreas": [
+                    {"x": 5.0, "y": 10.0, "w": 20.0, "h": 20.0, "layout": "split", "pane": "left"},
+                    {"x": 6.0, "y": 78.0, "w": 36.0, "h": 19.0, "layout": "full"},
+                ],
+                "exclude": [
+                    {"x": 1.0, "y": 1.0, "w": 3.0, "h": 3.0, "pane": "left"},
+                ],
+            }
+        })
+        self.assertEqual(len(proc.text_area_pct), 2)
+        self.assertEqual(proc.text_area_pct[0]["layout"], "split")
+        self.assertEqual(proc.text_area_pct[0]["pane"], "left")
+        self.assertEqual(proc.exclude_pct[0]["pane"], "left")
+        frame = F.build_eta_full_frame()
+        # full layout picks the explicit layout=full entry
+        area_full = proc._pick_text_area("full", frame)
+        exp_full = eta_ocr.vision_rois.pct_rect_to_px(
+            {"name": "t", "x": 6.0, "y": 78.0, "w": 36.0, "h": 19.0}, 1920, 720)
+        self.assertEqual((area_full["x"], area_full["y"], area_full["w"], area_full["h"]),
+                         (exp_full["x"], exp_full["y"], exp_full["w"], exp_full["h"]))
+        # split layout picks the left-pane entry relative to seam_x
+        area_split = proc._pick_text_area("split", frame, seam_x=1000)
+        exp_split = eta_ocr.vision_rois.pct_rect_to_px(
+            {"name": "t", "x": 5.0, "y": 10.0, "w": 20.0, "h": 20.0, "pane": "left"}, 1920, 720, seam_x=1000)
+        self.assertEqual((area_split["x"], area_split["w"]), (exp_split["x"], exp_split["w"]))
+        self.assertEqual((area_split["x"], area_split["w"]), (50, 200))
+        self.assertEqual(area_split["pane"], "left")
+        # split without seam falls back to full-frame percentages (paneApplied false)
+        area_fb = proc._pick_text_area("split", frame, seam_x=None)
+        self.assertEqual((area_fb["x"], area_fb["w"]), (96, 384))
+        self.assertFalse(area_fb["paneApplied"])
+        # exclude pane: boxes are converted relative to seam_x
+        roi_px = eta_ocr.vision_rois.pct_rect_to_px(
+            [r for r in eta_ocr.vision_rois.load_rois(ETA_ROIS)["rois"] if r["name"] == "F-split"][0], 1920, 720)
+        boxes = proc._exclude_boxes(frame, roi_px, seam_x=1000)
+        self.assertEqual(len(boxes), 1)
+        self.assertEqual((boxes[0]["x"], boxes[0]["y"], boxes[0]["w"], boxes[0]["h"]), (10, 7, 30, 22))
+        self.assertEqual(boxes[0]["pane"], "left")
+        self.assertTrue(boxes[0]["paneApplied"])
+        # invalid layout/pane values are rejected in configErrors
+        bad = self.make_custom()({"eta": {"textAreas": [
+            {"x": 1, "y": 1, "w": 10, "h": 10, "layout": "weird"},
+            {"x": 1, "y": 1, "w": 10, "h": 10, "pane": "middle"},
+        ]}})
+        self.assertEqual(bad.text_area_pct, [])
+        self.assertEqual(len(bad.config_errors), 2)
+
+    def test_legacy_text_areas_untagged_rules_preserved(self):
+        proc = self.make_custom()({"eta": {"textAreas": [
+            {"x": 1, "y": 2, "w": 10, "h": 10},
+            {"x": 5, "y": 6, "w": 20, "h": 10},
+        ]}})
+        frame = F.build_eta_full_frame()
+        full_area = proc._pick_text_area("full", frame)
+        self.assertEqual((full_area["x"], full_area["y"]), (int(round(1 / 100.0 * 1920)), int(round(2 / 100.0 * 720))))
+        split_area = proc._pick_text_area("split", frame)
+        self.assertEqual((split_area["x"], split_area["y"]), (int(round(5 / 100.0 * 1920)), int(round(6 / 100.0 * 720))))
+
+    def test_glued_wide_component_valley_split_direct(self):
+        proc = self.make_proc()
+        # synthetic mask: two 8px-wide blocks joined by a 1px top bridge; valley at center
+        w, h = 48, 30
+        mask = [0] * (w * h)
+        for y in range(2, h - 2):
+            for x in range(2, 13):
+                mask[y * w + x] = 1
+            for x in range(22, 33):
+                mask[y * w + x] = 1
+        for x in range(2, 33):
+            mask[2 * w + x] = 1
+        proc._last_components = [{"x0": 2, "x1": 32, "y0": 2, "y1": h - 3, "size": 400}]
+        cand = {"x0": 2, "x1": 32, "y0": 2, "y1": h - 3, "size": 400}
+        pieces = proc._split_wide_candidate(mask, w, cand, h - 4)
+        self.assertEqual(len(pieces), 2, pieces)
+        self.assertLess(pieces[0]["x1"], pieces[1]["x0"])
+        self.assertEqual((pieces[0]["x0"], pieces[1]["x1"]), (2, 32))
+        self.assertLess(pieces[0]["x1"], pieces[1]["x0"])
 
 
 if __name__ == "__main__":

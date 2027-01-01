@@ -273,6 +273,18 @@ class NavdClient:
             "payloadHex": payload_hex,
             "now": timestamp_ms,
         }
+        self._send(request)
+
+    def clear(self, reason="session_ended", timestamp_ms=None):
+        """Tell navd to drop the guidance immediately (session end/disconnect)."""
+        request = {
+            "cmd": "clear",
+            "reason": str(reason or "session_ended"),
+            "now": timestamp_ms if timestamp_ms is not None else now_ms(),
+        }
+        self._send(request)
+
+    def _send(self, request):
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
                 client.settimeout(1.0)
@@ -907,6 +919,14 @@ class TransportDaemon:
             except Exception as exc:
                 log("session {} direct handoff cleanup failed: {}".format(active["session"], exc))
         log("session {} ended exit={} error={}".format(active["session"], code, self.last_error))
+        # Transport session ended/disconnected: clear navd guidance so the HUD
+        # cannot show held guidance from an ended session.
+        try:
+            clear_fn = getattr(self.nav_client, "clear", None)
+            if callable(clear_fn):
+                clear_fn("session_ended", self.clock())
+        except Exception as exc:
+            log("navd clear failed: " + str(exc))
         with self.lock:
             if self.active is active:
                 self.active = None

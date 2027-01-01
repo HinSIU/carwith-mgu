@@ -75,7 +75,7 @@ class EtaContractTests(unittest.TestCase):
         for line in doc["diagnostics"]["lines"]:
             self.assertEqual(set(line.keys()), {"y0", "y1", "glyphs", "chars", "avgScore"})
         for gm in doc["diagnostics"]["glyphMatches"]:
-            self.assertEqual(set(gm.keys()), {"char", "best", "second"})
+            self.assertEqual(set(gm.keys()), {"char", "best", "second", "x0", "x1"})
         return doc
 
     def test_success_schema_and_types(self):

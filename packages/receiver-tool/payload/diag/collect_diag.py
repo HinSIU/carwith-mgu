@@ -16,20 +16,49 @@ import platform
 import subprocess
 import sys
 import tempfile
+import threading
+
+try:  # package import (diag.collect_diag) and direct-script fallback
+    from . import boot_state as boot_state_mod
+    from . import system_diag as system_diag_mod
+except ImportError:  # pragma: no cover - direct script execution
+    import boot_state as boot_state_mod  # type: ignore
+    import system_diag as system_diag_mod  # type: ignore
 
 DEFAULT_OUTPUT = Path("/var/opt/carwith/diagnostics/carwith-diag-latest.tgz")
 DEFAULT_RUNTIME_DIR = Path("/run/carwith")
 DEFAULT_CONFIG_DIR = Path("/var/opt/carwith")
 DEFAULT_TOOL_DIR = Path("/var/opt/carwith-receiver/current")
+DEFAULT_STATE_DIR = DEFAULT_CONFIG_DIR / "diagnostics" / "bootstate"
+DEFAULT_BOOTS_DIR = DEFAULT_CONFIG_DIR / "diagnostics" / "boots"
+BOOTSTATE_DIR = DEFAULT_STATE_DIR
+BOOTS_DIR = DEFAULT_BOOTS_DIR
 
 MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_CAPTURE_TOTAL = 6 * 1024 * 1024
 MAX_COMMAND_OUTPUT = 512 * 1024
 STATUS_TXT_MAX_BYTES = 64 * 1024
 SMALL_JSON_MAX_BYTES = 1024
-JOURNAL_FALLBACK_LINES = "3000"
+JOURNAL_FALLBACK_LINES = "600"
 JOURNAL_SINCE_FALLBACK_LINES = "600"
+PREVIOUS_BOOT_TAIL_MAX_BYTES = 16 * 1024
 P2P_PROBE = [sys.executable, str(Path(__file__).resolve().parents[1] / "direct" / "p2p_probe.py")]
+
+# Light (automatic, every ~5 min) bundles skip captures/images/config dumps
+# and the heavier commands; manual/web bundles keep the full set.
+LIGHT_SKIP_FILES = frozenset((
+    "media-cover.bin", "nav-icon.png", "nav-icon.jpg",
+    "config.json", "media-config.json", "auto-connect.json", "layout.json",
+    "display-state.json", "vision-config.json", "hud-tuning.json",
+    "hud-maneuver-map.json",
+))
+LIGHT_SKIP_COMMANDS = frozenset((
+    "systemctl-status", "wpa-bus", "bluetooth-bus", "p2p-status",
+    "nft-mgu-uplink", "nft-filter-output", "journal-carwith",
+))
+_ETA_SUMMARY_CACHE = {}
+_ETA_SUMMARY_LOCK = threading.Lock()
+_ETA_SUMMARY_CACHE_MAX = 32
 
 CARWITH_UNITS = (
     "carwith-netd", "carwith-navd", "carwith-transport", "carwith-mediasource",
@@ -37,7 +66,8 @@ CARWITH_UNITS = (
     "carwith-vision", "carwith-cluster-eta",
 )
 SHOW_PROPERTIES = ("ActiveState,SubState,UnitFileState,LoadState,NRestarts,"
-                   "ExecMainStartTimestamp,ExecMainStatus,Result,MainPID")
+                   "ExecMainStartTimestamp,ExecMainStatus,Result,MainPID,"
+                   "ExecMainStartTimestampMonotonic,ActiveEnterTimestampMonotonic,Restart")
 
 
 def _journal_service_command(unit):
@@ -70,8 +100,8 @@ DEFAULT_COMMANDS = (
     ("journal-carwith", ["journalctl", "-u", "carwith-netd", "-u", "carwith-navd", "-u", "carwith-transport",
                          "-u", "carwith-mediasource", "-u", "carwith-cluster", "-u", "carwith-vehicle",
                          "-u", "carwith-ui", "-u", "carwith-hud", "-u", "carwith-vision",
-                         "-u", "carwith-cluster-eta", "__SINCE__", "--no-pager", "-o", "short-iso"]),
-    ("journal-mediasource", ["journalctl", "-u", "carwith-mediasource", "-b", "0", "__SINCE__",
+                         "-u", "carwith-cluster-eta", "-n", "400", "__SINCE__", "--no-pager", "-o", "short-iso"]),
+    ("journal-mediasource", ["journalctl", "-u", "carwith-mediasource", "-b", "0", "-n", "400", "__SINCE__",
                              "--no-pager", "-o", "short-iso"]),
     ("journal-mediasource-boot", ["journalctl", "-u", "carwith-mediasource", "-b", "0", "-n", "800",
                                   "--no-pager", "-o", "short-iso"]),
@@ -97,6 +127,34 @@ DEFAULT_COMMANDS = (
     ("journal-current-errors", ["journalctl", "-b", "0", "-p", "err", "-n", "120", "--no-pager", "-o", "short-iso"]),
     ("journal-kernel-warnings", ["journalctl", "-k", "-p", "warning", "-n", "120", "--no-pager", "-o", "short-iso"]),
     ("systemctl-failed", ["systemctl", "--failed", "--no-pager"]),
+    # Reboot evidence (best-effort; missing journalctl/last/pstore just record
+    # the exit status / "command not available" in the command txt).
+    ("journal-previous-boot-errors",
+     ["journalctl", "-b", "-1", "-p", "err", "-n", "80", "--no-pager", "-o", "short-iso"]),
+    ("journal-previous-boot-kernel",
+     ["journalctl", "-b", "-1", "-k", "--no-pager", "-n", "200", "-o", "short-iso"]),
+    ("journal-previous-boot-critical",
+     ["journalctl", "-b", "-1", "-g", system_diag_mod.CRITICAL_GREP, "-n", "120",
+      "--no-pager", "-o", "short-iso"]),
+    ("journal-current-kernel-tail",
+     ["journalctl", "-b", "0", "-k", "--no-pager", "-n", "100", "-o", "short-iso"]),
+    ("journal-current-kernel-critical",
+     ["journalctl", "-b", "0", "-k", "-g", system_diag_mod.CRITICAL_GREP, "-n", "120",
+      "--no-pager", "-o", "short-iso"]),
+    ("journal-storage", ["journalctl", "--disk-usage"]),
+    ("pstore-list", ["ls", "-la", "/sys/fs/pstore"]),
+    ("watchdog-status", ["sh", "-c",
+                         "for d in /sys/class/watchdog/watchdog*; do [ -d \"$d\" ] || continue; "
+                         "echo \"== $d\"; for f in identity state timeout nowayout bootstatus; do "
+                         "echo \"$f: $(cat \"$d/$f\" 2>/dev/null)\"; done; done"]),
+    ("thermal-zones", ["sh", "-c",
+                       "for z in /sys/class/thermal/thermal_zone*; do [ -d \"$z\" ] || continue; "
+                       "echo \"$z $(cat \"$z/type\" 2>/dev/null) $(cat \"$z/temp\" 2>/dev/null)\"; done"]),
+    ("power-supply", ["sh", "-c",
+                      "for d in /sys/class/power_supply/*; do [ -d \"$d\" ] || continue; "
+                      "echo \"== $d\"; for f in type voltage_now capacity status; do "
+                      "echo \"$f: $(cat \"$d/$f\" 2>/dev/null)\"; done; done"]),
+    ("last-boots", ["last", "-x", "-n", "20"]),
 )
 
 
@@ -164,6 +222,9 @@ class DiagCollector:
         commands=None,
         runner=None,
         clock=None,
+        light=False,
+        state_dir=None,
+        boots_dir=None,
     ):
         self.root = Path(root)
         self.runtime_dir = Path(runtime_dir)
@@ -173,6 +234,9 @@ class DiagCollector:
         self.commands = DEFAULT_COMMANDS if commands is None else tuple(commands)
         self.runner = runner or _run_command
         self.clock = clock or _now_iso
+        self.light = bool(light)
+        self.state_dir = Path(state_dir) if state_dir else (self.config_dir / "diagnostics" / "bootstate")
+        self.boots_dir = Path(boots_dir) if boots_dir else (self.config_dir / "diagnostics" / "boots")
         self.files = {}
         self.skipped = []
 
@@ -267,6 +331,9 @@ class DiagCollector:
             self.tool_dir / "component.json",
         ]
         for item in single:
+            if self.light and Path(str(item)).name in LIGHT_SKIP_FILES:
+                self.skipped.append(str(item) + " (light)")
+                continue
             self._add_file(item)
         self._add_file(Path("/run/cluster-render/status.txt"),
                        max_bytes=STATUS_TXT_MAX_BYTES, truncate=True)
@@ -276,7 +343,10 @@ class DiagCollector:
         self._add_eta_templates_summary()
         self._add_glob(Path("/var/opt/mgu-uplink/uids.d"), "*", max_bytes=4096)
         captures = self._resolve(self.config_dir / "captures")
-        if captures.is_dir():
+        if self.light:
+            if captures.is_dir():
+                self.skipped.append(str(self.config_dir / "captures") + " (light)")
+        elif captures.is_dir():
             total = 0
             for path in sorted(captures.rglob("*")):
                 if not path.is_file() or total >= MAX_CAPTURE_TOTAL:
@@ -291,37 +361,65 @@ class DiagCollector:
                 self._add_file(logical, max_bytes=MAX_FILE_BYTES, truncate=True)
                 total += min(size, MAX_FILE_BYTES)
 
+    def _eta_templates_file_summary(self, logical, path):
+        """File-derived part of the eta-templates summary, cached by (mtime_ns, size)."""
+        summary = {"path": str(logical), "present": False, "note": "template data not collected"}
+        try:
+            info = path.lstat()
+        except OSError:
+            summary["skipped"] = "missing"
+            return summary
+        if not (os.path.isfile(str(path)) and not os.path.islink(str(path)) and info.st_size <= 4 * 1024 * 1024):
+            summary["skipped"] = "missing, symlink or too large"
+            return summary
+        try:
+            cache_key = (int(info.st_mtime_ns), int(info.st_size))
+        except (AttributeError, OSError, ValueError):
+            cache_key = None
+        path_key = str(path)
+        if cache_key is not None:
+            with _ETA_SUMMARY_LOCK:
+                cached = _ETA_SUMMARY_CACHE.get(path_key)
+            if cached is not None and cached.get("key") == cache_key:
+                return dict(cached.get("summary") or {})
+        try:
+            raw = path.read_bytes()
+        except OSError:
+            summary["skipped"] = "missing"
+            return summary
+        summary["present"] = True
+        summary["bytes"] = len(raw)
+        summary["sha256"] = hashlib.sha256(raw).hexdigest()
+        try:
+            doc = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            doc = None
+        if isinstance(doc, dict):
+            chars = doc.get("chars")
+            templates = doc.get("templates")
+            summary["version"] = doc.get("version")
+            summary["width"] = doc.get("width")
+            summary["height"] = doc.get("height")
+            summary["charsCount"] = len(chars) if isinstance(chars, list) else 0
+            summary["templatesCount"] = len(templates) if isinstance(templates, dict) else 0
+            summary["docHash"] = doc.get("hash") if isinstance(doc.get("hash"), str) else ""
+        else:
+            summary["parseError"] = "invalid json"
+        if cache_key is not None:
+            with _ETA_SUMMARY_LOCK:
+                if len(_ETA_SUMMARY_CACHE) >= _ETA_SUMMARY_CACHE_MAX:
+                    try:
+                        _ETA_SUMMARY_CACHE.pop(next(iter(_ETA_SUMMARY_CACHE)))
+                    except (StopIteration, KeyError):
+                        pass
+                _ETA_SUMMARY_CACHE[path_key] = {"key": cache_key, "summary": dict(summary)}
+        return summary
+
     def _add_eta_templates_summary(self):
         """Summary of eta-templates.json only (never the template data)."""
         logical = self.config_dir / "eta-templates.json"
         path = self._resolve(logical)
-        summary = {"path": str(logical), "present": False, "note": "template data not collected"}
-        try:
-            info = path.lstat()
-            if os.path.isfile(str(path)) and not os.path.islink(str(path)) and info.st_size <= 4 * 1024 * 1024:
-                raw = path.read_bytes()
-                summary["present"] = True
-                summary["bytes"] = len(raw)
-                summary["sha256"] = hashlib.sha256(raw).hexdigest()
-                try:
-                    doc = json.loads(raw.decode("utf-8"))
-                except ValueError:
-                    doc = None
-                if isinstance(doc, dict):
-                    chars = doc.get("chars")
-                    templates = doc.get("templates")
-                    summary["version"] = doc.get("version")
-                    summary["width"] = doc.get("width")
-                    summary["height"] = doc.get("height")
-                    summary["charsCount"] = len(chars) if isinstance(chars, list) else 0
-                    summary["templatesCount"] = len(templates) if isinstance(templates, dict) else 0
-                    summary["docHash"] = doc.get("hash") if isinstance(doc.get("hash"), str) else ""
-                else:
-                    summary["parseError"] = "invalid json"
-            else:
-                summary["skipped"] = "missing, symlink or too large"
-        except OSError:
-            summary["skipped"] = "missing"
+        summary = self._eta_templates_file_summary(logical, path)
         vision_path = self._resolve(self.runtime_dir / "vision.json")
         try:
             vision = json.loads(vision_path.read_text(encoding="utf-8"))
@@ -350,8 +448,55 @@ class DiagCollector:
     def _with_journal_since(self, args):
         return expand_journal_since(args, self._journal_since())
 
+    def _collect_bootstate(self):
+        """Bootstate heartbeat/archive summary + previous-boot state/tail files."""
+        state_resolved = self._resolve(self.state_dir)
+        boots_resolved = self._resolve(self.boots_dir)
+        current = boot_state_mod.load_current(state_resolved)
+        previous = boot_state_mod.load_previous_boot(state_resolved, boots_dir=boots_resolved)
+        archives = boot_state_mod.boots_index(state_resolved, boots_dir=boots_resolved)
+        previous_summary = {
+            "available": bool(previous.get("available")),
+            "error": previous.get("error") or "",
+            "bootId": previous.get("bootId") or "",
+            "gapSeconds": previous.get("gapSeconds"),
+            "archivedAt": previous.get("archivedAt"),
+            "state": previous.get("state"),
+            "kernelTailBytes": len((previous.get("kernelTail") or "").encode("utf-8", "replace")),
+            "kernelTailTruncated": False,
+        }
+        tail = previous.get("kernelTail")
+        if isinstance(tail, str) and tail.strip():
+            tail_out = system_diag_mod.truncate_text(tail, PREVIOUS_BOOT_TAIL_MAX_BYTES, keep="tail")
+            previous_summary["kernelTailTruncated"] = tail_out != tail
+            self._add_bytes("previous-boot-kernel-tail.txt", tail_out.encode("utf-8", "replace"))
+        self._add_bytes(
+            "previous-boot-state.json",
+            (json.dumps(previous_summary, ensure_ascii=False, indent=2) + "\n").encode("utf-8", "replace"),
+        )
+        bootstate_doc = {
+            "available": current is not None or bool(previous.get("available")),
+            "error": "" if (current is not None or previous.get("available")) else (
+                "no bootstate data: " + str(previous.get("error") or "missing")
+            ),
+            "stateDir": str(self.state_dir),
+            "bootsDir": str(self.boots_dir),
+            "currentPresent": current is not None,
+            "current": current,
+            "previousBootId": previous.get("bootId") or "",
+            "gapSeconds": previous.get("gapSeconds"),
+            "archives": archives,
+        }
+        self._add_bytes(
+            "bootstate.json",
+            (json.dumps(bootstate_doc, ensure_ascii=False, indent=2) + "\n").encode("utf-8", "replace"),
+        )
+
     def _collect_commands(self):
         for name, args in self.commands:
+            if self.light and name in LIGHT_SKIP_COMMANDS:
+                self.skipped.append("commands/" + name + " (light)")
+                continue
             run_args = list(args)
             used_since = "__SINCE__" in run_args
             if used_since:
@@ -399,10 +544,13 @@ class DiagCollector:
             "skipped": sorted(set(self.skipped)),
         }
 
-    def collect(self):
+    def collect(self, light=None):
         self.files = {}
         self.skipped = []
+        if light is not None:
+            self.light = bool(light)
         self._collect_files()
+        self._collect_bootstate()
         self._collect_commands()
         readme = (
             "CarWith diagnostics bundle\n"
@@ -410,7 +558,11 @@ class DiagCollector:
             "Also includes hud.json/lanes.json/eta.json/vision.json/cluster-eta.json diagnostics, "
             "cluster-render status.txt, vision-config.json, hud-tuning.json, hud-maneuver-map.json, "
             "/dev/shm/mgu-hud claim files and an eta-templates.json summary (sha256/chars/loaded only).\n"
+            "Reboot evidence: bootstate.json, previous-boot-state.json (last heartbeat of the previous boot), "
+            "previous-boot-kernel-tail.txt (<=16 KiB), plus commands for previous/current boot critical kernel "
+            "lines, journal storage, pstore, watchdog, thermal zones, power supply and last -x.\n"
             "Raw screen frames, calibration crops (calib/) and full OCR template data are not collected.\n"
+            "pstore entries (/sys/fs/pstore) may contain fragments of kernel memory; treat the whole bundle as private.\n"
             "May contain road names, media metadata, device addresses or MAC addresses.\n"
             "Treat as private and delete after debugging.\n"
         )
@@ -467,7 +619,8 @@ def tarfile_info(name, data):
 
 def collect_bundle(output=None, root="/", runtime_dir=DEFAULT_RUNTIME_DIR,
                    config_dir=DEFAULT_CONFIG_DIR, tool_dir=DEFAULT_TOOL_DIR,
-                   commands=None, runner=None, quiet=False):
+                   commands=None, runner=None, quiet=False, light=False,
+                   state_dir=None, boots_dir=None):
     collector = DiagCollector(
         root=root,
         runtime_dir=runtime_dir,
@@ -476,6 +629,9 @@ def collect_bundle(output=None, root="/", runtime_dir=DEFAULT_RUNTIME_DIR,
         output=output or DEFAULT_OUTPUT,
         commands=commands,
         runner=runner,
+        light=light,
+        state_dir=state_dir,
+        boots_dir=boots_dir,
     )
     result = collector.collect()
     if not quiet:
@@ -490,6 +646,12 @@ def main(argv=None):
     parser.add_argument("--runtime-dir", type=Path, default=DEFAULT_RUNTIME_DIR)
     parser.add_argument("--config-dir", type=Path, default=DEFAULT_CONFIG_DIR)
     parser.add_argument("--tool-dir", type=Path, default=DEFAULT_TOOL_DIR)
+    parser.add_argument("--state-dir", type=Path, default=None,
+                        help="bootstate dir (default: <config-dir>/diagnostics/bootstate)")
+    parser.add_argument("--boots-dir", type=Path, default=None,
+                        help="boots archive dir (default: <config-dir>/diagnostics/boots)")
+    parser.add_argument("--light", action="store_true",
+                        help="light bundle: skip captures/images/configs and heavy commands")
     parser.add_argument("--no-commands", action="store_true")
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args(argv)
@@ -500,6 +662,9 @@ def main(argv=None):
         tool_dir=args.tool_dir,
         output=args.output,
         commands=() if args.no_commands else None,
+        light=args.light,
+        state_dir=args.state_dir,
+        boots_dir=args.boots_dir,
     )
     try:
         path = collector.collect()

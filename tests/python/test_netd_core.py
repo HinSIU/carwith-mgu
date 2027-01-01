@@ -5,6 +5,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -287,6 +288,175 @@ class DaemonCoreTests(unittest.TestCase):
             data = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(data["state"], "IDLE")
             self.assertEqual(data["mode"], "direct")
+
+
+class DiagSchedulerTests(unittest.TestCase):
+    def test_default_diag_and_heartbeat_schedules(self):
+        from netd import netd as netd_mod
+        self.assertEqual(netd_mod.DIAG_INTERVAL_DEFAULT, 300)
+        self.assertEqual(netd_mod.DIAG_DELAY_DEFAULT, 60)
+        self.assertEqual(netd_mod.HEARTBEAT_INTERVAL_DEFAULT, 60)
+        self.assertEqual(netd_mod.diag_schedule(),
+                         {"enabled": True, "firstDelay": 60, "interval": 300})
+        self.assertEqual(netd_mod.diag_schedule(120, 0),
+                         {"enabled": True, "firstDelay": 0, "interval": 120})
+        self.assertEqual(netd_mod.diag_schedule(300, -5),
+                         {"enabled": True, "firstDelay": 0, "interval": 300})
+        self.assertFalse(netd_mod.diag_schedule(0, 60)["enabled"])
+        self.assertFalse(netd_mod.diag_schedule(-1, 60)["enabled"])
+        self.assertEqual(netd_mod.heartbeat_schedule(), {"enabled": True, "interval": 60})
+        self.assertFalse(netd_mod.heartbeat_schedule(0)["enabled"])
+
+    def test_autocollect_loop_delays_first_run_then_uses_interval(self):
+        import threading
+        from netd import netd as netd_mod
+        collects = []
+        waits = []
+        stop = threading.Event()
+
+        def wait(seconds):
+            waits.append(seconds)
+            return len(waits) >= 3
+
+        netd_mod.autocollect_loop(stop, interval=300, delay=60,
+                                  collect=lambda: collects.append(1), wait=wait)
+        self.assertEqual(collects, [1, 1])
+        self.assertEqual(waits, [60, 300, 300])
+        # delay=0 collects immediately, then every interval
+        collects.clear()
+        waits.clear()
+        netd_mod.autocollect_loop(stop, interval=180, delay=0,
+                                  collect=lambda: collects.append(1), wait=wait)
+        self.assertEqual(collects, [1, 1, 1])
+        self.assertEqual(waits, [180, 180, 180])
+        # interval 0 disables collection entirely
+        collects.clear()
+        waits.clear()
+        netd_mod.autocollect_loop(stop, interval=0, delay=60,
+                                  collect=lambda: collects.append(1), wait=wait)
+        self.assertEqual(collects, [])
+        self.assertEqual(waits, [])
+
+    def test_autocollect_uses_light_collect_bundle(self):
+        import threading
+        from netd import netd as netd_mod
+        calls = []
+
+        def fake_collect_bundle(**kwargs):
+            calls.append(kwargs)
+
+        waits = []
+        stop = threading.Event()
+
+        def wait(seconds):
+            waits.append(seconds)
+            return len(waits) >= 2
+
+        with mock.patch("diag.collect_diag.collect_bundle", side_effect=fake_collect_bundle):
+            netd_mod.autocollect_loop(stop, interval=300, delay=60, wait=wait)
+        self.assertEqual(waits, [60, 300])
+        self.assertEqual(calls, [{"quiet": True, "light": True}])
+
+    def test_autocollect_logs_collection_failure(self):
+        import threading
+        from netd import netd as netd_mod
+        logs = []
+        waits = []
+        stop = threading.Event()
+
+        def wait(seconds):
+            waits.append(seconds)
+            return len(waits) >= 2
+
+        def boom():
+            raise RuntimeError("diag boom")
+
+        netd_mod.autocollect_loop(stop, interval=300, delay=0, collect=boom, wait=wait,
+                                  logger=lambda msg: logs.append(msg))
+        self.assertTrue(any("diagnostics collection failed" in line and "diag boom" in line
+                            for line in logs))
+
+    def test_heartbeat_loop_records_and_archives_on_boot_change(self):
+        import threading
+        from netd import netd as netd_mod
+        from diag import boot_state
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "diagnostics" / "bootstate"
+            boots_dir = Path(tmp) / "diagnostics" / "boots"
+            logs = []
+            waits = []
+
+            def wait(seconds):
+                waits.append(seconds)
+                return len(waits) >= 3
+
+            def record():
+                return netd_mod.record_boot_heartbeat(
+                    state_dir, boots_dir=boots_dir, now_ms=1_700_000_600_000,
+                    kernel_tail_provider=lambda: "kernel tail\n",
+                )
+
+            stop = threading.Event()
+            with mock.patch("diag.boot_state.boot_id", side_effect=["boot-a", "boot-a", "boot-b"]), \
+                    mock.patch("diag.boot_state.uptime_seconds", return_value=42.0), \
+                    mock.patch("diag.boot_state.read_loadavg", return_value={"one": 0.1, "five": 0.2, "fifteen": 0.3}), \
+                    mock.patch("diag.boot_state.read_mem", return_value={"memFreeKb": 1, "memAvailableKb": 2, "swapFreeKb": 3, "swapTotalKb": 4}), \
+                    mock.patch("diag.boot_state.read_oom_kill", return_value=0), \
+                    mock.patch("diag.boot_state.read_thermal_max", return_value=45.0):
+                netd_mod.heartbeat_loop(stop, interval=60, record=record, wait=wait,
+                                        logger=lambda msg: logs.append(msg), immediate=True)
+            self.assertEqual(waits, [60, 60, 60])
+            current = json.loads((state_dir / "current.json").read_text(encoding="utf-8"))
+            self.assertEqual(current["bootId"], "boot-b")
+            self.assertEqual(current["uptimeSeconds"], 42.0)
+            self.assertEqual(current["bootTimeEpoch"], 1_700_000_600.0 - 42.0)
+            self.assertTrue((boots_dir / "boot-a" / "state.json").is_file())
+            self.assertTrue((boots_dir / "boot-a" / "kernel-tail.txt").is_file())
+            self.assertTrue(any("boot change detected previous=boot-a" in line for line in logs))
+
+    def test_start_heartbeat_bootstraps_synchronously_and_respects_interval(self):
+        from netd import netd as netd_mod
+        records = []
+
+        def record():
+            records.append("beat")
+            return {"bootChanged": False}
+
+        stop = netd_mod.start_heartbeat(60, record=record, wait=lambda seconds: True,
+                                        logger=None, bootstrap=True)
+        self.assertTrue(hasattr(stop, "set") and hasattr(stop, "is_set"))
+        self.assertEqual(len(records), 1, "bootstrap heartbeat runs before the thread waits")
+        stop.set()
+        # interval 0 disables the heartbeat completely (no bootstrap, no thread)
+        records.clear()
+        netd_mod.start_heartbeat(0, record=record, wait=lambda seconds: True, bootstrap=True)
+        self.assertEqual(records, [])
+        # bootstrap=False skips the synchronous first beat
+        records.clear()
+        stop2 = netd_mod.start_heartbeat(60, record=record, wait=lambda seconds: True,
+                                         bootstrap=False)
+        self.assertEqual(records, [])
+        stop2.set()
+
+    def test_record_boot_heartbeat_wrapper(self):
+        from netd import netd as netd_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "bootstate"
+            with mock.patch("diag.boot_state.boot_id", return_value="boot-x"), \
+                    mock.patch("diag.boot_state.uptime_seconds", return_value=12.0), \
+                    mock.patch("diag.boot_state.read_loadavg", return_value={"one": 0.1, "five": 0.2, "fifteen": 0.3}), \
+                    mock.patch("diag.boot_state.read_mem", return_value={"memFreeKb": 1, "memAvailableKb": 2, "swapFreeKb": 3, "swapTotalKb": 4}), \
+                    mock.patch("diag.boot_state.read_oom_kill", return_value=1), \
+                    mock.patch("diag.boot_state.read_thermal_max", return_value=None):
+                result = netd_mod.record_boot_heartbeat(
+                    state_dir, now_ms=1_000_000, kernel_tail_provider=lambda: "tail\n")
+            self.assertFalse(result["bootChanged"])
+            doc = json.loads((state_dir / "current.json").read_text(encoding="utf-8"))
+            self.assertEqual(doc["bootId"], "boot-x")
+            self.assertEqual(doc["capturedAt"], 1_000_000)
+            self.assertEqual(doc["uptimeSeconds"], 12.0)
+            self.assertEqual(doc["bootTimeEpoch"], 1000.0 - 12.0)
+            self.assertEqual((state_dir / "kernel-tail.txt").read_text(encoding="utf-8"), "tail\n")
 
 
 if __name__ == "__main__":

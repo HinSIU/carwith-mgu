@@ -1,8 +1,10 @@
+import copy
 import ipaddress
 import json
 import socket
 import struct
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -12,8 +14,11 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "packages" / "receiver-tool" / "payload"))
 
 from common.carlife_protocol import FrameDecoder, encode_frame  # noqa: E402
+from netd.config import DEFAULT_CONFIG  # noqa: E402
 from transport.carlife_session import CarLifeSession  # noqa: E402
 from transport.transportd import (  # noqa: E402
+    NavdClient,
+    TransportDaemon,
     find_local_for_peer,
     parse_arp,
     parse_ip_addr_output,
@@ -297,6 +302,107 @@ class SessionWatchdogTests(unittest.TestCase):
         finally:
             session.cancel()
             self.cleanup(listeners, accepted)
+
+
+class _DoneProcess:
+    def __init__(self):
+        self.stdout = iter(())
+
+    def wait(self, timeout=None):
+        return 0
+
+    def poll(self):
+        return 0
+
+
+class _RecordingNav:
+    def __init__(self):
+        self.observed = []
+        self.cleared = []
+
+    def observe(self, service, payload_hex, timestamp_ms):
+        self.observed.append((service, payload_hex, timestamp_ms))
+
+    def clear(self, reason="session_ended", timestamp_ms=None):
+        self.cleared.append((reason, timestamp_ms))
+
+
+class NavSessionClearTests(unittest.TestCase):
+    def test_read_worker_session_end_calls_navd_clear(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            nav = _RecordingNav()
+            daemon = TransportDaemon(
+                copy.deepcopy(DEFAULT_CONFIG), runtime_dir=Path(tmp), config_dir=Path(tmp),
+                clock=lambda: 123456, nav_client=nav,
+                interfaces_reader=lambda: [], arp_reader=lambda: {},
+            )
+            active = {
+                "session": "s1", "source": "discovery", "transport": "raw", "handoff": None,
+                "interface": "wlan0", "local": "127.0.0.1", "peer": "127.0.0.1",
+                "startedAt": 1, "process": _DoneProcess(), "guard": None, "capture": None,
+                "captureBytes": 0, "videoFrames": 0, "videoBytes": 0, "controlFrames": 0,
+                "bridge": {}, "bridgeUpdates": 0, "phoneName": "", "bluetoothAddress": "",
+                "message": "running", "ended": False,
+            }
+            daemon.active = active
+            daemon._read_worker(active)
+            self.assertEqual(nav.cleared, [("session_ended", 123456)])
+            status = json.loads((Path(tmp) / "transport.json").read_text(encoding="utf-8"))
+            self.assertEqual(status["state"], "idle")
+
+    def test_navd_client_clear_sends_command(self):
+        if not hasattr(socket, "AF_UNIX"):
+            self.skipTest("AF_UNIX unavailable")
+        with tempfile.TemporaryDirectory() as tmp:
+            sock_path = Path(tmp) / "nav.sock"
+            received = []
+            ready = threading.Event()
+            server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                server.bind(str(sock_path))
+                server.listen(2)
+                ready.set()
+
+                def serve():
+                    for _ in range(2):
+                        try:
+                            conn, _addr = server.accept()
+                        except OSError:
+                            return
+                        with conn:
+                            data = b""
+                            while b"\n" not in data:
+                                chunk = conn.recv(4096)
+                                if not chunk:
+                                    break
+                                data += chunk
+                            received.append(json.loads(data.decode("utf-8").splitlines()[0]))
+                            conn.sendall(b'{"ok":true}\n')
+
+                thread = threading.Thread(target=serve, daemon=True)
+                thread.start()
+                client = NavdClient(sock_path)
+                client.clear("session_ended", 4242)
+                client.observe(0x10030, "0802", 5000)
+                thread.join(timeout=2.0)
+            finally:
+                try:
+                    server.close()
+                except OSError:
+                    pass
+            self.assertEqual(received[0], {"cmd": "clear", "reason": "session_ended", "now": 4242})
+            self.assertEqual(received[1]["cmd"], "observe")
+            self.assertEqual(received[1]["service"], 0x10030)
+            self.assertEqual(received[1]["payloadHex"], "0802")
+            self.assertEqual(received[1]["now"], 5000)
+
+    def test_navd_client_clear_silent_when_socket_missing(self):
+        if not hasattr(socket, "AF_UNIX"):
+            self.skipTest("AF_UNIX unavailable")
+        with tempfile.TemporaryDirectory() as tmp:
+            client = NavdClient(Path(tmp) / "missing.sock")
+            client.clear("session_ended", 1)  # no exception
+            self.assertTrue(client._warned)
 
 
 if __name__ == "__main__":

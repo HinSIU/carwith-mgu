@@ -44,9 +44,20 @@ except Exception:  # pragma: no cover - isolated script fallback
     DIAG_COMMANDS = ()
     expand_journal_since = lambda args, since: list(args)  # noqa: E731
     journal_since_for_file = lambda transport_path: "-800s"  # noqa: E731
+try:
+    from diag import boot_state as BOOT_STATE  # noqa: E402
+    from diag import system_diag as SYSTEM_DIAG  # noqa: E402
+except Exception:  # pragma: no cover - isolated script fallback
+    BOOT_STATE = None
+    SYSTEM_DIAG = None
 
 DEFAULT_RUNTIME_DIR = "/run/carwith"
 DEFAULT_CONFIG_DIR = "/var/opt/carwith"
+DEFAULT_DIAG_DIR = "/var/opt/carwith/diagnostics"
+DEFAULT_BOOTSTATE_DIR = DEFAULT_DIAG_DIR + "/bootstate"
+DEFAULT_BOOTS_DIR = DEFAULT_DIAG_DIR + "/boots"
+BOOTSTATE_DIR = DEFAULT_BOOTSTATE_DIR
+BOOTS_DIR = DEFAULT_BOOTS_DIR
 DEFAULT_OWNER_RUNTIME_DIR = "/run/owner-carlife-wireless"
 DEFAULT_UPLINK_CTL = "/run/mgu-uplink/ctl.sock"
 DEFAULT_UPLINK_STATUS = "/run/mgu-uplink/status.json"
@@ -63,8 +74,17 @@ SERVICE_NAMES = ["carwith-netd", "carwith-navd", "carwith-transport",
                  "carwith-ui", "carwith-hud", "carwith-vision", "carwith-cluster-eta"]
 LOG_SERVICES = [name + ".service" for name in SERVICE_NAMES]
 DEFAULT_STATUS_TXT = "/run/cluster-render/status.txt"
+DEFAULT_CALIB_DIR = "/var/opt/carwith/calib"
+CALIB_FILE_MAX_BYTES = 2 * 1024 * 1024
+CALIB_MAX_LISTED_FILES = 64
+CALIB_PNG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.png$")
+CALIB_PRIVACY_WARNING = (
+    "隐私警告：本数据包显式包含标定材料（calib/：屏幕裁剪图像、车道/ETA 诊断与标定 JSON），\n"
+    "可能包含屏幕内容、路名、图标等隐私信息；仅用于本地调试，请勿公开传播，调试结束后删除。\n"
+)
 SHOW_PROPERTIES = ("Id,ActiveState,SubState,UnitFileState,LoadState,NRestarts,"
-                   "ExecMainStartTimestamp,ExecMainStatus,Result,MainPID")
+                   "ExecMainStartTimestamp,ExecMainStatus,Result,MainPID,"
+                   "ExecMainStartTimestampMonotonic,ActiveEnterTimestampMonotonic,Restart")
 # Service state files mirrored in /run/carwith for the status.json summary.
 SERVICE_STATUS_FILES = (
     ("carwith-netd", ("status.json",)),
@@ -899,23 +919,55 @@ def parse_systemctl_show(text):
             "execMainStatus": props.get("ExecMainStatus", ""),
             "result": props.get("Result", ""),
             "mainPid": int_or(props.get("MainPID"), 0),
+            "execMainStartTimestampMonotonic": int_or(props.get("ExecMainStartTimestampMonotonic"), 0),
+            "activeEnterTimestampMonotonic": int_or(props.get("ActiveEnterTimestampMonotonic"), 0),
+            "restart": props.get("Restart", ""),
         }
     return units
 
 
-def boot_diagnostics():
-    """Best-effort reboot diagnostics for the debug bundle.
+def _diag_field_unavailable(message):
+    return {"available": False, "error": str(message), "lines": ""}
+
+
+def _diag_command_field(args, timeout=3.0, limit=65536, runner=None):
+    sd = SYSTEM_DIAG
+    if sd is None:
+        return _diag_field_unavailable("diag module unavailable")
+    try:
+        return sd.command_field(args, timeout=timeout, limit=limit, runner=runner)
+    except Exception as exc:
+        return _diag_field_unavailable(str(exc) or exc.__class__.__name__)
+
+
+def boot_diagnostics(state_dir=None, boots_dir=None, runner=None, root="/", now_ms=None):
+    """Best-effort reboot diagnostics for the debug bundle (system.json).
 
     A debug download taken after an unexpected head-unit reboot needs evidence
     about the previous boot (kernel errors, OOM/watchdog, systemd failures).
-    The regular service log only shows the current boot, so collect a compact
-    system summary here.
+    The regular service log only shows the current boot, and on the head unit
+    the journal is volatile/rotated, so this combines:
+
+    * bootstate archive (previous heartbeat state + kernel tail, see
+      ``diag/boot_state.py``),
+    * journalctl previous/current boot queries (structured fields),
+    * pstore, watchdog, thermal, power, vmstat OOM, last -x,
+    * systemd unit state (``units`` with monotonic timestamps/restart props).
+
+    All new fields are best-effort: failures report ``available: False`` with
+    an ``error`` string (and never raise); single commands time out <= 3 s and
+    outputs are truncated to <= 64 KiB per field.
     """
-    info = {"collectedAt": int(time.time() * 1000)}
+    sd = SYSTEM_DIAG
+    bs = BOOT_STATE
+    now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    info = {"collectedAt": now_ms}
+    uptime_value = None
     uptime = _read_bounded("/proc/uptime", 256)
     if uptime:
         try:
-            info["uptimeSeconds"] = round(float(uptime.split()[0]), 3)
+            uptime_value = round(float(uptime.split()[0]), 3)
+            info["uptimeSeconds"] = uptime_value
         except (ValueError, IndexError):
             info["uptimeRaw"] = uptime.strip()
     for key, path in (
@@ -926,17 +978,190 @@ def boot_diagnostics():
         value = _read_bounded(path)
         if value:
             info[key] = value.strip() if key != "meminfo" else value
-    commands = (
+    # Legacy string fields kept for compatibility.
+    for key, command in (
         ("boots", ["journalctl", "--list-boots", "--no-pager"]),
-        ("previousBootWarnings", ["journalctl", "-b", "-1", "-p", "warning", "-n", "120", "--no-pager", "-o", "short-iso"]),
         ("currentBootErrors", ["journalctl", "-b", "0", "-p", "err", "-n", "80", "--no-pager", "-o", "short-iso"]),
-        ("kernelWarnings", ["journalctl", "-k", "-p", "warning", "-n", "80", "--no-pager", "-o", "short-iso"]),
         ("failedUnits", ["systemctl", "--failed", "--no-pager"]),
-    )
-    for key, command in commands:
+    ):
         output = _run_bounded(command)
         if output:
             info[key] = output
+
+    # --- bootstate archive (previous boot heartbeat state) -----------------
+    state_path = Path(state_dir) if state_dir else Path(DEFAULT_BOOTSTATE_DIR)
+    boots_path = Path(boots_dir) if boots_dir else None
+    previous = None
+    bootstate_error = ""
+    if bs is not None:
+        try:
+            previous = bs.load_previous_boot(state_path, boots_dir=boots_path)
+        except Exception as exc:
+            previous = None
+            bootstate_error = str(exc) or exc.__class__.__name__
+    else:
+        bootstate_error = "boot_state module unavailable"
+    current_state = None
+    archives = []
+    if bs is not None:
+        try:
+            current_state = bs.load_current(state_path)
+        except Exception:
+            current_state = None
+        try:
+            archives = bs.boots_index(state_path, boots_dir=boots_path)
+        except Exception:
+            archives = []
+    info["previousBootLastState"] = previous.get("state") if isinstance(previous, dict) else None
+    info["previousBootId"] = (previous.get("bootId") or "") if isinstance(previous, dict) else ""
+    info["previousBootGapSeconds"] = previous.get("gapSeconds") if isinstance(previous, dict) else None
+    info["currentBootState"] = current_state
+    previous_available = bool(isinstance(previous, dict) and previous.get("available"))
+    info["bootstate"] = {
+        "available": previous_available or current_state is not None,
+        "error": bootstate_error or (
+            "" if (previous_available or current_state is not None)
+            else ((previous.get("error") if isinstance(previous, dict) else "") or "no bootstate heartbeats recorded yet")
+        ),
+        "stateDir": str(state_path),
+        "bootsDir": str(boots_path or (state_path.parent / "boots")),
+        "currentPresent": current_state is not None,
+        "previousBootId": info["previousBootId"],
+        "gapSeconds": info["previousBootGapSeconds"],
+        "archives": archives,
+    }
+
+    # --- structured previous/current boot evidence -------------------------
+    if sd is not None:
+        info["previousBootWarnings"] = _diag_command_field(
+            ["journalctl", "-b", "-1", "-p", "warning", "-n", "120", "--no-pager", "-o", "short-iso"],
+            runner=runner,
+        )
+        info["previousBootErrors"] = _diag_command_field(
+            ["journalctl", "-b", "-1", "-p", "err", "-n", "80", "--no-pager", "-o", "short-iso"],
+            runner=runner,
+        )
+        archive_tail = None
+        archive_note = ""
+        if not isinstance(previous, dict) or not previous_available:
+            archive_note = "bootstate archive unavailable: " + (
+                (previous.get("error") if isinstance(previous, dict) else bootstate_error) or "missing"
+            )
+        elif not (previous.get("kernelTail") or "").strip():
+            archive_note = "bootstate archive has no kernel tail"
+        else:
+            archive_tail = previous.get("kernelTail")
+        try:
+            info["previousBootKernelTail"] = sd.collect_previous_boot_kernel(
+                runner=runner, archive_tail=archive_tail, archive_note=archive_note,
+            )
+        except Exception as exc:
+            info["previousBootKernelTail"] = {
+                "available": False, "error": str(exc), "lines": "", "source": "none",
+            }
+        try:
+            info["previousBootCritical"] = sd.collect_previous_boot_critical(runner=runner)
+        except Exception as exc:
+            info["previousBootCritical"] = {
+                "available": False, "error": str(exc), "lines": "", "mode": "none", "matched": 0,
+            }
+        info["journalCurrentTail"] = _diag_command_field(
+            ["journalctl", "-b", "0", "-k", "--no-pager", "-n", "100", "-o", "short-iso"],
+            runner=runner,
+        )
+        try:
+            info["journalCurrentCritical"] = sd.collect_current_critical(runner=runner)
+        except Exception as exc:
+            info["journalCurrentCritical"] = {
+                "available": False, "error": str(exc), "lines": "", "mode": "filter",
+                "sourceLines": 0, "matched": 0,
+            }
+        try:
+            warnings = sd.collect_kernel_warnings(runner=runner)
+        except Exception as exc:
+            warnings = {
+                "available": False, "error": str(exc), "lines": "", "rawLines": 0,
+                "keptLines": 0, "filteredLines": 0, "ipsecBlocked": 0,
+            }
+        info["kernelWarnings"] = warnings.get("lines", "")
+        info["kernelWarningsFiltered"] = warnings
+        info["kernelWarningsNoise"] = {"ipsecBlocked": int(warnings.get("ipsecBlocked") or 0)}
+        try:
+            info["journalStorage"] = sd.collect_journal_storage(runner=runner, root=root)
+        except Exception as exc:
+            info["journalStorage"] = _diag_field_unavailable(str(exc))
+        try:
+            info["pstore"] = sd.collect_pstore(root=root)
+        except Exception as exc:
+            info["pstore"] = {"available": False, "error": str(exc), "entries": []}
+        try:
+            info["watchdog"] = sd.collect_watchdog(root=root)
+        except Exception as exc:
+            info["watchdog"] = {"available": False, "error": str(exc), "devices": []}
+        try:
+            info["thermal"] = sd.collect_thermal(root=root)
+        except Exception as exc:
+            info["thermal"] = {"available": False, "error": str(exc), "zones": []}
+        try:
+            info["power"] = sd.collect_power(root=root)
+        except Exception as exc:
+            info["power"] = {"available": False, "error": str(exc), "supplies": []}
+        try:
+            info["vmstatOom"] = sd.read_vmstat_oom(root=root)
+        except Exception:
+            info["vmstatOom"] = None
+        try:
+            info["procStatBtime"] = sd.read_proc_stat_btime(root=root)
+        except Exception:
+            info["procStatBtime"] = None
+        try:
+            info["last"] = sd.collect_last(runner=runner)
+        except Exception as exc:
+            info["last"] = _diag_field_unavailable(str(exc))
+        info["whoBoot"] = _diag_command_field(["who", "-b"], limit=4096, runner=runner)
+    else:  # pragma: no cover - isolated script fallback
+        for key in ("previousBootWarnings", "previousBootErrors", "journalCurrentTail", "whoBoot"):
+            info[key] = _diag_field_unavailable(bootstate_error or "diag module unavailable")
+        info["previousBootKernelTail"] = {
+            "available": False, "error": bootstate_error or "diag module unavailable",
+            "lines": "", "source": "none",
+        }
+        info["previousBootCritical"] = {
+            "available": False, "error": bootstate_error or "diag module unavailable",
+            "lines": "", "mode": "none", "matched": 0,
+        }
+        info["journalCurrentCritical"] = {
+            "available": False, "error": bootstate_error or "diag module unavailable",
+            "lines": "", "mode": "filter", "sourceLines": 0, "matched": 0,
+        }
+        info["journalStorage"] = _diag_field_unavailable(bootstate_error or "diag module unavailable")
+        info["pstore"] = {"available": False, "error": "diag module unavailable", "entries": []}
+        info["watchdog"] = {"available": False, "error": "diag module unavailable", "devices": []}
+        info["thermal"] = {"available": False, "error": "diag module unavailable", "zones": []}
+        info["power"] = {"available": False, "error": "diag module unavailable", "supplies": []}
+        info["last"] = _diag_field_unavailable("diag module unavailable")
+        info["kernelWarnings"] = ""
+        info["kernelWarningsFiltered"] = {
+            "available": False, "error": "diag module unavailable", "lines": "",
+            "rawLines": 0, "keptLines": 0, "filteredLines": 0, "ipsecBlocked": 0,
+        }
+        info["kernelWarningsNoise"] = {"ipsecBlocked": 0}
+        info["vmstatOom"] = None
+        info["procStatBtime"] = None
+
+    # --- boot identity / time base -----------------------------------------
+    if bs is not None:
+        try:
+            info["bootId"] = bs.boot_id() or ""
+        except Exception:
+            info["bootId"] = (_read_bounded("/proc/sys/kernel/random/boot_id", 128) or "").strip()
+    else:
+        info["bootId"] = (_read_bounded("/proc/sys/kernel/random/boot_id", 128) or "").strip()
+    if uptime_value is not None:
+        info["bootTimeEpoch"] = round(now_ms / 1000.0 - uptime_value, 3)
+    else:
+        info["bootTimeEpoch"] = None
+
     # Per-service state summary beyond `systemctl --failed`.
     show = _run_bounded(["systemctl", "show", "--no-pager", "-p", SHOW_PROPERTIES] + SERVICE_NAMES,
                         timeout=4.0, limit=131072)
@@ -1156,7 +1381,7 @@ class DebugApi:
     """Opt-in read-only HTTP API on the phone-hotspot address only."""
 
     def __init__(self, runtime_dir, config_dir, uplink, status_provider, log_provider=None, firewall=None,
-                 command_runner=None, owner_runtime_dir=None, status_path=None):
+                 command_runner=None, owner_runtime_dir=None, status_path=None, calib_dir=None):
         self.runtime_dir = Path(runtime_dir)
         self.config_dir = Path(config_dir)
         self.uplink = uplink
@@ -1165,6 +1390,7 @@ class DebugApi:
         self.command_runner = command_runner or _run_bundle_command
         self.owner_runtime_dir = Path(owner_runtime_dir or DEFAULT_OWNER_RUNTIME_DIR)
         self.status_path = Path(status_path or DEFAULT_STATUS_TXT)
+        self.calib_dir = Path(calib_dir) if calib_dir else Path(DEFAULT_CALIB_DIR)
         self.page_path = Path(__file__).with_name("debug_page.html")
         self.firewall = firewall if firewall is not None else NftFirewall()
         self.firewall_state = ""
@@ -1287,10 +1513,159 @@ class DebugApi:
         body = (json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
         self._send_bytes(handler, status, body, "application/json; charset=utf-8", head)
 
-    def make_bundle(self):
-        """Build a read-only debug tarball for download from the web page."""
+    # ---- local calibration materials (read-only, privacy sensitive) ----
+    @staticmethod
+    def _calib_safe_name(name):
+        if not isinstance(name, str) or not name or len(name) > 128:
+            return False
+        if name in (".", ".."):
+            return False
+        if "/" in name or "\\" in name or "\x00" in name:
+            return False
+        return True
+
+    @classmethod
+    def _calib_file_allowed(cls, name):
+        if not cls._calib_safe_name(name):
+            return False
+        if name == "calib.json":
+            return True
+        return bool(CALIB_PNG_RE.match(name))
+
+    def _within(self, root_real, target):
+        try:
+            target_real = os.path.realpath(str(target))
+            return os.path.commonpath([root_real, target_real]) == root_real
+        except (OSError, ValueError):
+            return False
+
+    def calib_entries(self):
+        """List local calib dump directories (name/mtimeMs/size/files)."""
+        root = self.calib_dir
+        entries = []
+        try:
+            root_real = os.path.realpath(str(root))
+            children = list(root.iterdir())
+        except OSError:
+            return entries
+        for child in children:
+            if not self._calib_safe_name(child.name):
+                continue
+            try:
+                if child.is_symlink() or not child.is_dir():
+                    continue
+            except OSError:
+                continue
+            if not self._within(root_real, child):
+                continue
+            files = []
+            total = 0
+            try:
+                for item in child.iterdir():
+                    if not self._calib_file_allowed(item.name):
+                        continue
+                    try:
+                        info = item.lstat()
+                    except OSError:
+                        continue
+                    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+                        continue
+                    if info.st_size > CALIB_FILE_MAX_BYTES:
+                        continue
+                    files.append({
+                        "name": item.name,
+                        "size": int(info.st_size),
+                        "kind": "json" if item.name.endswith(".json") else "png",
+                    })
+                    total += int(info.st_size)
+            except OSError:
+                continue
+            files.sort(key=lambda f: f["name"])
+            files = files[:CALIB_MAX_LISTED_FILES]
+            try:
+                mtime = int(child.stat().st_mtime * 1000)
+            except OSError:
+                mtime = 0
+            entries.append({"name": child.name, "mtimeMs": mtime, "size": int(total), "files": files})
+        entries.sort(key=lambda e: (e["mtimeMs"], e["name"]), reverse=True)
+        return entries
+
+    def resolve_calib_file(self, entry_name, file_name):
+        """Return (Path, kind) for an allowed calib file inside the calib dir."""
+        if not self._calib_safe_name(entry_name) or not self._calib_file_allowed(file_name):
+            return None
+        root = self.calib_dir
+        try:
+            root_real = os.path.realpath(str(root))
+        except OSError:
+            return None
+        entry_dir = root / entry_name
+        try:
+            if entry_dir.is_symlink() or not entry_dir.is_dir():
+                return None
+        except OSError:
+            return None
+        if not self._within(root_real, entry_dir):
+            return None
+        target = entry_dir / file_name
+        try:
+            info = target.lstat()
+        except OSError:
+            return None
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+            return None
+        if info.st_size > CALIB_FILE_MAX_BYTES:
+            return None
+        if not self._within(root_real, target):
+            return None
+        return target, ("json" if file_name.endswith(".json") else "png")
+
+    def calib_summary(self):
+        entries = self.calib_entries()
+        warnings = []
+        if entries:
+            warnings.append("标定材料可能包含屏幕内容与路名等隐私信息，请勿公开传播")
+        return {
+            "dir": str(self.calib_dir),
+            "present": self.calib_dir.is_dir(),
+            "entries": entries,
+            "warnings": warnings,
+        }
+
+    def _bundle_calib_files(self, calib):
+        """Resolve the explicit bundle calib selector: '1' -> newest entry, or name."""
+        entries = self.calib_entries()
+        if not entries:
+            return None
+        selector = str(calib)
+        if selector in ("1", "true", "yes", "latest"):
+            entry = entries[0]
+        else:
+            entry = next((e for e in entries if e["name"] == selector), None)
+        if entry is None:
+            return None
+        out = []
+        for item in entry["files"]:
+            resolved = self.resolve_calib_file(entry["name"], item["name"])
+            if not resolved:
+                continue
+            path, _kind = resolved
+            try:
+                data = path.read_bytes()
+            except OSError:
+                continue
+            out.append(("calib/" + item["name"], data))
+        return out
+
+    def make_bundle(self, calib=None):
+        """Build a read-only debug tarball for download from the web page.
+
+        calib: None (default: no calib materials) | "1" (newest calib dump) |
+               "<entry>" (explicit calib dump directory name).
+        """
         now = int(time.time())
         buf = io.BytesIO()
+        calib_files = self._bundle_calib_files(calib) if calib not in (None, "", False) else None
         with tarfile.open(fileobj=buf, mode="w:gz") as tar:
             def add_bytes(name, data):
                 info = tarfile.TarInfo(name)
@@ -1299,19 +1674,32 @@ class DebugApi:
                 info.mode = 0o644
                 tar.addfile(info, io.BytesIO(data))
 
-            add_bytes("README.txt", (
+            readme = ""
+            if calib_files:
+                readme += CALIB_PRIVACY_WARNING + "\n"
+            readme += (
                 "CarWith 调试数据包\n"
                 "包含当前状态、transport/nav/media/vehicle/protocol 快照、媒体封面与导航图标（如有）、\n"
                 "应用日志、最近日志，以及 system.json（开机时长、内核/内存摘要、上电与上次启动的 systemd/内核告警，\n"
                 "以及各 carwith 服务的 systemctl show 状态摘要 units，用于分析重启）。\n"
+                "重启证据（system.json）：bootstate 归档的上一 boot 最后状态 previousBootLastState / "
+                "上一 boot 内核尾部 previousBootKernelTail（归档优先，≤16KiB）/ previousBootCritical / "
+                "previousBootWarnings/Errors（结构化 available/error/lines）/ bootId/bootTimeEpoch/procStatBtime/"
+                "journalStorage / pstore / watchdog / thermal / power / vmstatOom / last / "
+                "journalCurrentTail/journalCurrentCritical / kernelWarningsNoise（IPSec 噪声过滤计数）。\n"
+                "pstore 文本可能包含内核内存片段，调试包整体仍属隐私数据，请勿公开传播。\n"
                 "protocol.json 记录当前会话收到的各控制服务计数、最近一次 JSON 安全 protobuf 字段摘要与短 hex 预览；\n"
                 "另有 commands/ 下按服务独立的 journal/systemctl 输出（mediasource/hud/vision/cluster-eta/ui）、\n"
                 "status.txt（cluster-render 状态，<=64KiB）、vision-config.json、hud-tuning.json、hud-maneuver-map.json、\n"
                 "knob.json、media-config.json、脱敏 config.json 与 trace.log 尾部；\n"
                 "以及 hud.json / lanes.json / eta.json / vision.json / cluster-eta.json 诊断信息。\n"
-                "不含原始抓帧、标定裁剪（calib/）与完整 OCR 模板数据。\n"
+                "默认不含原始抓帧、标定裁剪（calib/）与完整 OCR 模板数据；仅在请求显式带 ?calib=1 时附带 calib/。\n"
                 "可能包含路名、媒体信息、设备地址等隐私数据，调试结束后请删除。\n"
-            ).encode("utf-8"))
+            )
+            add_bytes("README.txt", readme.encode("utf-8"))
+            if calib_files:
+                for name, data in calib_files:
+                    add_bytes(name, data)
             try:
                 snapshot = {"ok": True, "time": int(time.time() * 1000)}
                 snapshot.update(self.status_provider())
@@ -1410,14 +1798,60 @@ class DebugApi:
             self._send_bytes(handler, 200, page, "text/html; charset=utf-8", head)
             return
         if path == "/api/bundle":
+            query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+            calib_param = (query.get("calib") or [""])[0]
+            calib_arg = None
+            if calib_param not in (None, ""):
+                entries = self.calib_entries()
+                selector = "1" if str(calib_param) in ("1", "true", "yes", "latest") else str(calib_param)
+                if selector == "1":
+                    found = entries[0] if entries else None
+                else:
+                    found = next((e for e in entries if e["name"] == selector), None)
+                if found is None:
+                    self._send_json(handler, 404, {"ok": False, "error": "未找到标定材料"}, head)
+                    return
+                calib_arg = calib_param
             try:
-                data, filename = self.make_bundle()
+                data, filename = self.make_bundle(calib=calib_arg)
             except Exception as exc:
                 log("bundle failed: " + str(exc))
                 self._send_json(handler, 500, {"ok": False, "error": "调试数据包生成失败"}, head)
                 return
             self._send_bytes(handler, 200, data, "application/gzip", head,
                              {"Content-Disposition": 'attachment; filename="' + filename + '"'})
+            return
+        if path == "/api/calib":
+            payload = {"ok": True, "time": int(time.time() * 1000)}
+            payload.update(self.calib_summary())
+            self._send_json(handler, 200, payload, head)
+            return
+        if path.startswith("/api/calib/"):
+            raw_parts = path.split("/")
+            if len(raw_parts) != 5:
+                self._send_json(handler, 400, {"ok": False, "error": "无效的标定文件路径"}, head)
+                return
+            entry_name = urllib.parse.unquote(raw_parts[3])
+            file_name = urllib.parse.unquote(raw_parts[4])
+            if not entry_name or not file_name:
+                self._send_json(handler, 400, {"ok": False, "error": "无效的标定文件路径"}, head)
+                return
+            resolved = self.resolve_calib_file(entry_name, file_name)
+            if resolved is None:
+                # distinguish a forbidden whitelist/name from a missing file
+                if not self._calib_safe_name(entry_name) or not self._calib_file_allowed(file_name):
+                    self._send_json(handler, 403, {"ok": False, "error": "不允许的文件名"}, head)
+                else:
+                    self._send_json(handler, 404, {"ok": False, "error": "标定文件不存在"}, head)
+                return
+            file_path, kind = resolved
+            try:
+                data = file_path.read_bytes()
+            except OSError:
+                self._send_json(handler, 404, {"ok": False, "error": "标定文件不存在"}, head)
+                return
+            content_type = "application/json; charset=utf-8" if kind == "json" else "image/png"
+            self._send_bytes(handler, 200, data, content_type, head)
             return
         if path == "/api/status":
             try:
@@ -1442,6 +1876,7 @@ class DebugApi:
                 files[name] = read_json(self.runtime_dir / (name + ".json"))
             payload["files"] = files
             payload["debug"] = self.snapshot()
+            payload["calib"] = self.calib_summary()
             self._send_json(handler, 200, payload, head)
             return
         if path == "/api/protocol":

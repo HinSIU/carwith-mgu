@@ -1018,7 +1018,7 @@ class DebugApiTests(unittest.TestCase):
             runtime.mkdir()
             config.mkdir()
             service = UiService(runtime, config, uplink=FakeUplink("172.20.10.2"), transport=FakeTransport(),
-                                debug=FakeDebug(), version="0.11.2")
+                                debug=FakeDebug(), version="0.11.3")
             with mock.patch("ui.ui_service.log") as log_fn:
                 res = service.handle({"cmd": "display-set", "key": "hud", "on": True})
                 self.assertTrue(res["ok"])
@@ -1163,6 +1163,537 @@ class DebugApiTests(unittest.TestCase):
             self.assertEqual(ctx.exception.code, 503)
         finally:
             api.close()
+
+
+class BootDiagnosticsEvidenceTests(unittest.TestCase):
+    SHOW_TEXT = (
+        "Id=carwith-hud.service\nActiveState=active\nSubState=running\nUnitFileState=enabled\n"
+        "LoadState=loaded\nNRestarts=2\nExecMainStartTimestamp=Fri 2027-01-01 07:00:00 UTC\n"
+        "ExecMainStatus=0\nResult=success\nMainPID=123\n"
+        "ExecMainStartTimestampMonotonic=123456789\nActiveEnterTimestampMonotonic=123456790\n"
+        "Restart=on-failure\n\n"
+    )
+
+    def _make_runner(self, calls=None):
+        calls = calls if calls is not None else []
+
+        def runner(args, timeout=3.0, limit=65536):
+            args = list(args)
+            calls.append(args)
+            if args and args[0] == "journalctl":
+                if "--list-boots" in args:
+                    return {"code": 0, "out": " 0 abc Fri 2023-08-18 07:36:46 UTC\n", "err": ""}
+                if "--disk-usage" in args:
+                    return {"code": 0, "out": "Archived and active journals take up 12.0M in the file system.\n", "err": ""}
+                if ("-k" in args and "-p" in args and args[args.index("-p") + 1] == "warning"
+                        and "-b" not in args):
+                    lines = ["-- Logs begin --"]
+                    lines += ["Blocking unknown connection - no IPSec: IN=%d" % i for i in range(3)]
+                    lines += ["kernel: keystore: Ignoring secure boot status!"]
+                    return {"code": 0, "out": "\n".join(lines) + "\n", "err": ""}
+                boot_value = args[args.index("-b") + 1] if "-b" in args else "0"
+                if boot_value == "-1":
+                    if "-g" in args:
+                        return {"code": 1, "out": "", "err": "journalctl: unknown option -g"}
+                    if "-p" in args and args[args.index("-p") + 1] == "warning":
+                        return {"code": 0, "out": "-- Logs begin at Fri 2023-08-18 07:36:46 UTC --\nprev warning line\n", "err": ""}
+                    if "-p" in args and args[args.index("-p") + 1] == "err":
+                        return {"code": 1, "out": "", "err": "Failed to look up boot -1: No such boot ID in journal"}
+                    if "-k" in args:
+                        return {
+                            "code": 0,
+                            "out": "-- Logs begin at Fri 2023-08-18 07:36:46 UTC --\n"
+                                   "kernel panic - not syncing: test\n"
+                                   "Blocking unknown connection - no IPSec: IN=1\n"
+                                   "Call Trace:\n",
+                            "err": "",
+                        }
+                if boot_value == "0":
+                    if "-p" in args and args[args.index("-p") + 1] == "err":
+                        return {"code": 0, "out": "current err line\n", "err": ""}
+                    if "-k" in args and "-n" in args and args[args.index("-n") + 1] == "400":
+                        return {
+                            "code": 0,
+                            "out": "-- Logs begin --\n"
+                                   "Blocking unknown connection - no IPSec: IN=2\n"
+                                   "Out of memory: Kill process 123 (foo) score 900\n"
+                                   "Call Trace:\n"
+                                   "normal kernel line\n",
+                            "err": "",
+                        }
+                    if "-k" in args:
+                        return {"code": 0, "out": "-- Logs begin --\ncurrent kernel tail line\n", "err": ""}
+            if args[:2] == ["last", "-x"]:
+                return {"code": 0, "out": "reboot   system boot  4.14.198-apl  Fri Jan  1 07:00  still running\n", "err": ""}
+            if args[:2] == ["who", "-b"]:
+                return {"code": 0, "out": "         system boot  2027-01-01 07:00\n", "err": ""}
+            return {"code": None, "out": "", "err": "command not available: " + " ".join(args)}
+
+        return runner, calls
+
+    def _bounded(self, args, timeout=2.0, limit=65536):
+        if args[:2] == ["systemctl", "show"]:
+            return self.SHOW_TEXT
+        return None
+
+    def _build_root(self, base):
+        root = base / "fs"
+        for rel in ("var/log/journal", "sys/fs/pstore", "sys/class/watchdog/watchdog0",
+                    "sys/class/thermal/thermal_zone0", "sys/class/thermal/thermal_zone1",
+                    "sys/class/power_supply/AC", "proc"):
+            (root / rel).mkdir(parents=True, exist_ok=True)
+        (root / "sys/fs/pstore/dmesg-ramoops-0").write_text(
+            "Oops: test panic snippet\n", encoding="utf-8")
+        (root / "sys/fs/pstore/console-ramoops").write_bytes(b"\x00\x01\x02binary")
+        wd = root / "sys/class/watchdog/watchdog0"
+        (wd / "identity").write_text("iTCO_wdt\n", encoding="utf-8")
+        (wd / "state").write_text("active\n", encoding="utf-8")
+        (wd / "timeout").write_text("30\n", encoding="utf-8")
+        (wd / "nowayout").write_text("0\n", encoding="utf-8")
+        (root / "sys/class/thermal/thermal_zone0/type").write_text("x86_pkg_temp\n", encoding="utf-8")
+        (root / "sys/class/thermal/thermal_zone0/temp").write_text("45000\n", encoding="utf-8")
+        (root / "sys/class/thermal/thermal_zone1/type").write_text("acpitz\n", encoding="utf-8")
+        (root / "sys/class/thermal/thermal_zone1/temp").write_text("46000\n", encoding="utf-8")
+        psu = root / "sys/class/power_supply/AC"
+        (psu / "type").write_text("Mains\n", encoding="utf-8")
+        (psu / "voltage_now").write_text("12000000\n", encoding="utf-8")
+        (psu / "status").write_text("Charging\n", encoding="utf-8")
+        (root / "proc/vmstat").write_text("nr_free_pages 100\noom_kill 7\n", encoding="utf-8")
+        (root / "proc/stat").write_text("cpu  1 2 3\nbtime 1700000000\n", encoding="utf-8")
+        return root
+
+    def test_boot_diagnostics_collects_reboot_evidence(self):
+        import hashlib
+        import ui.ui_service as ui_mod
+        from diag import boot_state
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = self._build_root(base)
+            state_dir = base / "diagnostics" / "bootstate"
+            boot_state.record_heartbeat(state_dir, now_ms=1_700_000_000_000, boot_id_value="boot-old",
+                                        kernel_tail_provider=lambda: "OLD BOOT KERNEL TAIL\n", uptime=1000.0)
+            boot_state.record_heartbeat(state_dir, now_ms=1_700_000_600_000, boot_id_value="boot-current",
+                                        kernel_tail_provider=lambda: "current tail\n", uptime=100.0)
+            runner, calls = self._make_runner()
+            original_read = ui_mod._read_bounded
+
+            def read_bounded(path, limit=8192):
+                if path == "/proc/uptime":
+                    return "123.5 200.0\n"
+                return original_read(path, limit)
+
+            with mock.patch.object(ui_mod.BOOT_STATE, "boot_id", return_value="boot-current"):
+                with mock.patch("ui.ui_service._run_bounded", side_effect=self._bounded):
+                    with mock.patch("ui.ui_service._read_bounded", side_effect=read_bounded):
+                        info = ui_mod.boot_diagnostics(state_dir=state_dir, root=str(root), runner=runner,
+                                                       now_ms=1_700_000_600_000)
+            self.assertEqual(info["bootId"], "boot-current")
+            self.assertEqual(info["uptimeSeconds"], 123.5)
+            self.assertEqual(info["bootTimeEpoch"], 1_700_000_600.0 - 123.5)
+            self.assertEqual(info["procStatBtime"], 1700000000)
+            self.assertEqual(info["vmstatOom"], 7)
+            # bootstate archive / previous boot last state
+            self.assertEqual(info["previousBootLastState"]["bootId"], "boot-old")
+            self.assertEqual(info["previousBootId"], "boot-old")
+            self.assertEqual(info["previousBootGapSeconds"], 500.0)
+            self.assertEqual(info["currentBootState"]["bootId"], "boot-current")
+            self.assertTrue(info["bootstate"]["available"])
+            self.assertEqual(info["bootstate"]["archives"][0]["bootId"], "boot-old")
+            # previous kernel tail prefers the bootstate archive
+            tail = info["previousBootKernelTail"]
+            self.assertTrue(tail["available"])
+            self.assertEqual(tail["source"], "bootstate-archive")
+            self.assertIn("OLD BOOT KERNEL TAIL", tail["lines"])
+            self.assertEqual(tail["error"], "")
+            # structured previous boot fields
+            warn = info["previousBootWarnings"]
+            self.assertEqual(set(warn), {"available", "error", "lines"})
+            self.assertTrue(warn["available"])
+            self.assertEqual(warn["error"], "")
+            self.assertEqual(warn["lines"], "prev warning line")
+            self.assertNotIn("Logs begin", warn["lines"])
+            errs = info["previousBootErrors"]
+            self.assertFalse(errs["available"])
+            self.assertIn("No such boot ID", errs["error"])
+            critical = info["previousBootCritical"]
+            self.assertTrue(critical["available"])
+            self.assertEqual(critical["mode"], "fallback")
+            self.assertEqual(critical["matched"], 2)  # kernel panic + Call Trace
+            self.assertIn("kernel panic", critical["lines"])
+            self.assertIn("Call Trace", critical["lines"])
+            self.assertNotIn("Blocking unknown connection", critical["lines"])
+            self.assertIn("unknown option -g", critical["grepError"])
+            # current boot kernel tail / critical local filter
+            self.assertTrue(info["journalCurrentTail"]["available"])
+            self.assertIn("current kernel tail line", info["journalCurrentTail"]["lines"])
+            cur_crit = info["journalCurrentCritical"]
+            self.assertTrue(cur_crit["available"])
+            self.assertEqual(cur_crit["mode"], "filter")
+            self.assertEqual(cur_crit["matched"], 2)
+            self.assertIn("Out of memory", cur_crit["lines"])
+            self.assertIn("Call Trace", cur_crit["lines"])
+            self.assertNotIn("Blocking unknown connection", cur_crit["lines"])
+            # kernel warnings filter IPSec noise and count it
+            self.assertNotIn("Blocking unknown connection", info["kernelWarnings"])
+            self.assertIn("keystore", info["kernelWarnings"])
+            self.assertEqual(info["kernelWarningsNoise"], {"ipsecBlocked": 3})
+            self.assertTrue(info["kernelWarningsFiltered"]["available"])
+            self.assertEqual(info["kernelWarningsFiltered"]["ipsecBlocked"], 3)
+            self.assertEqual(info["kernelWarningsFiltered"]["rawLines"], 4)
+            # journal storage
+            storage = info["journalStorage"]
+            self.assertTrue(storage["available"])
+            self.assertEqual(storage["storage"], "persistent")
+            self.assertTrue(storage["varLogJournal"]["present"])
+            self.assertFalse(storage["runLogJournal"]["present"])
+            self.assertIn("12.0M", storage["diskUsage"]["lines"])
+            # pstore
+            pstore = info["pstore"]
+            self.assertTrue(pstore["available"])
+            by_name = {e["name"]: e for e in pstore["entries"]}
+            self.assertEqual(set(by_name), {"dmesg-ramoops-0", "console-ramoops"})
+            dmesg = by_name["dmesg-ramoops-0"]
+            self.assertEqual(dmesg["kind"], "dmesg-ramoops")
+            self.assertIn("Oops: test panic snippet", dmesg["tail"])
+            raw_pstore = (root / "sys/fs/pstore/dmesg-ramoops-0").read_bytes()
+            self.assertEqual(dmesg["sha256"], hashlib.sha256(raw_pstore).hexdigest())
+            self.assertGreater(dmesg["mtimeMs"], 0)
+            binary = by_name["console-ramoops"]
+            self.assertEqual(binary["kind"], "binary")
+            self.assertEqual(binary["tail"], "")
+            # watchdog
+            watchdog = info["watchdog"]
+            self.assertTrue(watchdog["available"])
+            self.assertEqual(len(watchdog["devices"]), 1)
+            dev = watchdog["devices"][0]
+            self.assertEqual(dev["name"], "watchdog0")
+            self.assertEqual(dev["identity"], "iTCO_wdt")
+            self.assertEqual(dev["state"], "active")
+            self.assertEqual(dev["timeout"], 30)
+            self.assertEqual(dev["nowayout"], 0)
+            self.assertIsNone(dev["bootstatus"])
+            # thermal / power
+            self.assertTrue(info["thermal"]["available"])
+            zones = {z["zone"]: z for z in info["thermal"]["zones"]}
+            self.assertEqual(zones["thermal_zone0"]["type"], "x86_pkg_temp")
+            self.assertEqual(zones["thermal_zone0"]["tempC"], 45.0)
+            self.assertEqual(zones["thermal_zone1"]["tempC"], 46.0)
+            self.assertTrue(info["power"]["available"])
+            supply = info["power"]["supplies"][0]
+            self.assertEqual(supply["name"], "AC")
+            self.assertEqual(supply["type"], "Mains")
+            self.assertEqual(supply["voltageNow"], 12000000)
+            self.assertIsNone(supply["capacity"])
+            self.assertEqual(supply["status"], "Charging")
+            # last / who
+            self.assertTrue(info["last"]["available"])
+            self.assertIn("reboot", info["last"]["lines"])
+            self.assertTrue(info["whoBoot"]["available"])
+            # units new properties
+            unit = info["units"]["carwith-hud"]
+            self.assertEqual(unit["execMainStartTimestampMonotonic"], 123456789)
+            self.assertEqual(unit["activeEnterTimestampMonotonic"], 123456790)
+            self.assertEqual(unit["restart"], "on-failure")
+            self.assertEqual(unit["nRestarts"], 2)
+            # an unavailable previous-boot err journal still yields a field
+            self.assertTrue(any(args[:5] == ["journalctl", "-b", "-1", "-p", "err"] for args in calls))
+
+    def test_previous_kernel_tail_falls_back_to_journal_without_archive(self):
+        import ui.ui_service as ui_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = self._build_root(base)
+            runner, _calls = self._make_runner()
+            with mock.patch("ui.ui_service._run_bounded", side_effect=self._bounded):
+                info = ui_mod.boot_diagnostics(state_dir=base / "nostate", root=str(root),
+                                               runner=runner, now_ms=1_700_000_000_000)
+            tail = info["previousBootKernelTail"]
+            self.assertTrue(tail["available"])
+            self.assertEqual(tail["source"], "journalctl")
+            self.assertIn("kernel panic", tail["lines"])
+            self.assertIsNone(info["previousBootLastState"])
+            self.assertFalse(info["bootstate"]["available"])
+            self.assertTrue(info["bootstate"]["error"])
+
+    def test_missing_sources_report_available_false(self):
+        import ui.ui_service as ui_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            empty_root = base / "empty"
+            empty_root.mkdir()
+
+            def runner(args, timeout=3.0, limit=65536):
+                return {"code": None, "out": "", "err": "command not available: " + " ".join(args)}
+
+            with mock.patch("ui.ui_service._run_bounded", return_value=None):
+                info = ui_mod.boot_diagnostics(state_dir=base / "nostate", root=str(empty_root),
+                                               runner=runner, now_ms=1_700_000_000_000)
+            self.assertFalse(info["pstore"]["available"])
+            self.assertTrue(info["pstore"]["error"])
+            self.assertEqual(info["pstore"]["entries"], [])
+            self.assertFalse(info["watchdog"]["available"])
+            self.assertTrue(info["watchdog"]["error"])
+            self.assertFalse(info["thermal"]["available"])
+            self.assertTrue(info["thermal"]["error"])
+            self.assertFalse(info["power"]["available"])
+            self.assertTrue(info["power"]["error"])
+            storage = info["journalStorage"]
+            self.assertFalse(storage["available"])
+            self.assertEqual(storage["storage"], "unknown")
+            self.assertTrue(storage["error"])
+            self.assertFalse(storage["diskUsage"]["available"])
+            self.assertFalse(info["previousBootWarnings"]["available"])
+            self.assertIn("command not available", info["previousBootWarnings"]["error"])
+            self.assertEqual(info["previousBootWarnings"]["lines"], "")
+            self.assertFalse(info["previousBootKernelTail"]["available"])
+            self.assertEqual(info["previousBootKernelTail"]["source"], "none")
+            self.assertIn("journalctl", info["previousBootKernelTail"]["error"])
+            self.assertFalse(info["previousBootCritical"]["available"])
+            self.assertEqual(info["previousBootCritical"]["mode"], "none")
+            self.assertFalse(info["journalCurrentCritical"]["available"])
+            self.assertFalse(info["last"]["available"])
+            self.assertEqual(info["kernelWarnings"], "")
+            self.assertEqual(info["kernelWarningsNoise"], {"ipsecBlocked": 0})
+            self.assertFalse(info["kernelWarningsFiltered"]["available"])
+            self.assertIsNone(info["previousBootLastState"])
+            self.assertIsNone(info["currentBootState"])
+            self.assertEqual(info["bootstate"]["archives"], [])
+            self.assertIsNone(info["vmstatOom"])
+            self.assertIsNone(info["procStatBtime"])
+            self.assertEqual(info["units"], {})
+
+
+class DebugApiCalibTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.runtime = Path(self.tmp.name) / "run"
+        self.config = Path(self.tmp.name) / "cfg"
+        self.calib = Path(self.tmp.name) / "calib"
+        self.runtime.mkdir()
+        self.config.mkdir()
+        self.calib.mkdir()
+        self.uplink = FakeUplink("127.0.0.1", "wlan1")
+        self.firewall = FakeFirewall()
+        self.status = lambda: {"version": "0.11.3-dev", "uplink": self.uplink.snapshot(),
+                               "debug": self.api.snapshot()}
+        self.api = DebugApi(self.runtime, self.config, self.uplink, self.status,
+                            log_provider=lambda lines: ["log"],
+                            firewall=self.firewall, calib_dir=str(self.calib))
+        self._make_calib()
+
+    def _make_calib(self):
+        e1 = self.calib / "20270101-010000-full-lane_eta"
+        e1.mkdir()
+        (e1 / "calib.json").write_text(json.dumps({"version": 2, "trigger": "lane_eta"}), encoding="utf-8")
+        (e1 / "lane-laneFullCard.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"A" * 20)
+        (e1 / "eta-F-full.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"B" * 20)
+        (e1 / "notes.txt").write_bytes(b"not allowed")
+        (e1 / "subdir").mkdir()
+        e2 = self.calib / "20270101-020000-full-eta"
+        e2.mkdir()
+        (e2 / "calib.json").write_text(json.dumps({"version": 2, "trigger": "eta"}), encoding="utf-8")
+        (e2 / "eta-F-split.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"C" * 30)
+        os.utime(str(e1), (1700000000, 1700000000))
+        os.utime(str(e2), (1700000100, 1700000100))
+        self.e1 = e1
+        self.e2 = e2
+
+    def tearDown(self):
+        self.api.close()
+        self.tmp.cleanup()
+
+    def _get(self, port, path):
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:%d%s" % (port, path), timeout=4) as response:
+                return response.status, response.read(), dict(response.headers)
+        except urllib.error.HTTPError as exc:
+            body = exc.read()
+            exc.close()
+            return exc.code, body, dict(exc.headers)
+
+    def _get_json(self, port, path):
+        code, body, headers = self._get(port, path)
+        try:
+            return code, json.loads(body.decode("utf-8")), headers
+        except Exception:
+            return code, None, headers
+
+    def test_calib_list_download_and_debug_summary(self):
+        self.api.port = 0
+        self.assertTrue(self.api.enable(True)["ok"])
+        port = self.api.snapshot()["port"]
+        code, doc, headers = self._get_json(port, "/api/calib")
+        self.assertEqual(code, 200)
+        self.assertTrue(doc["ok"])
+        self.assertEqual(doc["dir"], str(self.calib))
+        self.assertTrue(doc["present"])
+        names = [e["name"] for e in doc["entries"]]
+        self.assertEqual(names, [self.e2.name, self.e1.name], "newest entry first")
+        e1 = [e for e in doc["entries"] if e["name"] == self.e1.name][0]
+        self.assertEqual(e1["mtimeMs"], 1700000000000)
+        files = {f["name"]: f for f in e1["files"]}
+        self.assertEqual(set(files), {"calib.json", "eta-F-full.png", "lane-laneFullCard.png"})
+        self.assertEqual(files["calib.json"]["kind"], "json")
+        self.assertEqual(files["lane-laneFullCard.png"]["kind"], "png")
+        self.assertEqual(files["calib.json"]["size"], (self.e1 / "calib.json").stat().st_size)
+        self.assertGreater(e1["size"], 0)
+        # download allowed JSON/PNG with no-store and correct content types
+        code, body, headers = self._get(port, "/api/calib/" + self.e1.name + "/calib.json")
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(body.decode("utf-8"))["trigger"], "lane_eta")
+        self.assertIn("no-store", headers.get("Cache-Control", ""))
+        self.assertIn("application/json", headers.get("Content-Type", ""))
+        code, body, headers = self._get(port, "/api/calib/" + self.e1.name + "/lane-laneFullCard.png")
+        self.assertEqual(code, 200)
+        self.assertEqual(body, (self.e1 / "lane-laneFullCard.png").read_bytes())
+        self.assertIn("image/png", headers.get("Content-Type", ""))
+        self.assertIn("no-store", headers.get("Cache-Control", ""))
+        # /api/debug includes a calib summary (dir + file names/sizes)
+        code, dbg, _ = self._get_json(port, "/api/debug")
+        self.assertEqual(code, 200)
+        self.assertIn("calib", dbg)
+        self.assertEqual(dbg["calib"]["dir"], str(self.calib))
+        self.assertTrue(dbg["calib"]["present"])
+        entry = dbg["calib"]["entries"][0]
+        self.assertEqual(entry["name"], self.e2.name)
+        self.assertTrue(all("name" in f and "size" in f for f in entry["files"]))
+        # debug page has the calib section with download links
+        code, body, _ = self._get(port, "/")
+        html = body.decode("utf-8")
+        self.assertIn("标定材料", html)
+        self.assertIn("隐私", html)
+        self.assertIn("/api/calib", html)
+        self.assertIn("/api/bundle?calib=1", html)
+        # missing calib dir -> empty list + present false
+        empty_api = DebugApi(self.runtime, self.config, self.uplink, self.status,
+                             log_provider=lambda lines: [], firewall=self.firewall,
+                             calib_dir=str(Path(self.tmp.name) / "no-calib"))
+        self.empty_port = None
+        try:
+            empty_api.port = 0
+            if empty_api.enable(True)["ok"]:
+                code, doc2, _ = self._get_json(empty_api.snapshot()["port"], "/api/calib")
+                self.assertEqual(code, 200)
+                self.assertEqual(doc2["entries"], [])
+                self.assertFalse(doc2["present"])
+        finally:
+            empty_api.close()
+
+    def test_calib_path_traversal_and_whitelist(self):
+        self.api.port = 0
+        self.assertTrue(self.api.enable(True)["ok"])
+        port = self.api.snapshot()["port"]
+        # non-whitelisted file, extension trick, extra path segments
+        for path in (
+            "/api/calib/%s/notes.txt" % self.e1.name,
+            "/api/calib/%s/subdir" % self.e1.name,
+            "/api/calib/%s/calib.json/extra" % self.e1.name,
+            "/api/calib/%s" % self.e1.name,
+        ):
+            code, _body, _ = self._get(port, path)
+            self.assertIn(code, (400, 403, 404), path)
+        code, _body, _ = self._get(port, "/api/calib/%s/notes.txt" % self.e1.name)
+        self.assertEqual(code, 403)
+        # traversal in entry / file names (percent-encoded so the client does not normalize)
+        traversal = [
+            "/api/calib/..%2F..%2Fconfig/calib.json",
+            "/api/calib/%2e%2e/calib.json",
+            "/api/calib/" + self.e1.name + "/..%2F..%2Fcfg%2Fconfig.json",
+            "/api/calib/" + self.e1.name + "/..%2Fcalib.json",
+            "/api/calib/" + self.e1.name + "/%2e%2e%2Fcalib.json",
+            "/api/calib/" + self.e1.name + "/%2Fetc%2Fpasswd.png",
+        ]
+        for path in traversal:
+            code, body, _ = self._get(port, path)
+            self.assertIn(code, (400, 403, 404), path + " -> " + str(code))
+            self.assertNotIn(b"root:", body)
+        # a secret file outside the calib dir can never be reached
+        secret = Path(self.tmp.name) / "secret.png"
+        secret.write_bytes(b"SECRET")
+        self.assertIsNone(self.api.resolve_calib_file("..", "secret.png"))
+        self.assertIsNone(self.api.resolve_calib_file(self.e1.name, "..\\secret.png"))
+        self.assertIsNone(self.api.resolve_calib_file(self.e1.name, "../secret.png"))
+        # missing allowed file -> 404
+        code, _, _ = self._get(port, "/api/calib/%s/missing.png" % self.e1.name)
+        self.assertEqual(code, 404)
+        code, _, _ = self._get(port, "/api/calib/nope/calib.json")
+        self.assertEqual(code, 404)
+        # symlink inside calib dir must be rejected (skip if symlink creation is unavailable)
+        link = self.e1 / "evil.png"
+        try:
+            os.symlink(str(secret), str(link))
+        except (OSError, NotImplementedError, AttributeError):
+            link = None
+        if link is not None and link.is_symlink():
+            self.assertIsNone(self.api.resolve_calib_file(self.e1.name, "evil.png"))
+            code, body, _ = self._get(port, "/api/calib/%s/evil.png" % self.e1.name)
+            self.assertEqual(code, 404)
+            self.assertNotIn(b"SECRET", body)
+            link.unlink()
+        # >2MB file is rejected from listing and download
+        big = self.e1 / "big.png"
+        big.write_bytes(b"\x89PNG" + b"x" * (2 * 1024 * 1024 + 10))
+        self.assertIsNone(self.api.resolve_calib_file(self.e1.name, "big.png"))
+        code, _, _ = self._get(port, "/api/calib/%s/big.png" % self.e1.name)
+        self.assertEqual(code, 404)
+        code, doc, _ = self._get_json(port, "/api/calib")
+        e1_files = [f["name"] for e in doc["entries"] if e["name"] == self.e1.name for f in e["files"]]
+        self.assertNotIn("big.png", e1_files)
+        # only GET/HEAD allowed (read-only API)
+        req = urllib.request.Request("http://127.0.0.1:%d/api/calib" % port, data=b"{}", method="POST")
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(req, timeout=3)
+        self.assertEqual(ctx.exception.code, 405)
+        ctx.exception.close()
+
+    def test_bundle_default_excludes_calib_and_explicit_opt_in(self):
+        import io
+        import tarfile
+        # default bundle (direct call and HTTP without query) has no calib/
+        data, filename = self.api.make_bundle()
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+            names = tar.getnames()
+            readme = tar.extractfile("README.txt").read().decode("utf-8")
+        self.assertFalse(any(n.startswith("calib/") for n in names))
+        self.assertNotIn("隐私警告", readme)
+        self.assertIn("默认不含", readme)
+        self.api.port = 0
+        self.assertTrue(self.api.enable(True)["ok"])
+        port = self.api.snapshot()["port"]
+        code, body, headers = self._get(port, "/api/bundle")
+        self.assertEqual(code, 200)
+        with tarfile.open(fileobj=io.BytesIO(body), mode="r:gz") as tar:
+            self.assertFalse(any(n.startswith("calib/") for n in tar.getnames()))
+        # explicit ?calib=1 includes the newest calib dir under calib/ with README warning at top
+        code, body, headers = self._get(port, "/api/bundle?calib=1")
+        self.assertEqual(code, 200)
+        with tarfile.open(fileobj=io.BytesIO(body), mode="r:gz") as tar:
+            names = tar.getnames()
+            calib_names = sorted(n for n in names if n.startswith("calib/"))
+            self.assertEqual(calib_names, ["calib/calib.json", "calib/eta-F-split.png"])
+            self.assertIn("calib/eta-F-split.png", names)
+            self.assertNotIn("calib/lane-laneFullCard.png", names, "only newest dump is bundled")
+            self.assertEqual(tar.extractfile("calib/calib.json").read(),
+                             (self.e2 / "calib.json").read_bytes())
+            readme = tar.extractfile("README.txt").read().decode("utf-8")
+        self.assertTrue(readme.startswith("隐私警告"), "privacy warning at the top of README")
+        self.assertIn("calib/", readme.split("\n")[0] + readme.split("\n")[1])
+        # explicit entry selector ?calib=<name> packages that entry
+        code, body, _ = self._get(port, "/api/bundle?calib=" + self.e1.name)
+        self.assertEqual(code, 200)
+        with tarfile.open(fileobj=io.BytesIO(body), mode="r:gz") as tar:
+            calib_names = sorted(n for n in tar.getnames() if n.startswith("calib/"))
+        self.assertEqual(calib_names, ["calib/calib.json", "calib/eta-F-full.png", "calib/lane-laneFullCard.png"])
+        # unknown calib selector -> 404 JSON, no bundle
+        code, doc, _ = self._get_json(port, "/api/bundle?calib=does-not-exist")
+        self.assertEqual(code, 404)
+        self.assertFalse(doc["ok"])
+        # direct make_bundle(calib=...) also works
+        data2, _ = self.api.make_bundle(calib="1")
+        with tarfile.open(fileobj=io.BytesIO(data2), mode="r:gz") as tar:
+            self.assertIn("calib/calib.json", tar.getnames())
+        # notes.txt / big files are never bundled even with calib=1
+        self.assertFalse(any(n.endswith("notes.txt") for n in names))
 
 
 if __name__ == "__main__":

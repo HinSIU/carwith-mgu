@@ -225,6 +225,81 @@ assert.strictEqual(y.parseStatus('').parseMode, 'unrecognized');
 assert.strictEqual(y.parseStatus(null).available, false);
 assert.strictEqual(y.parseStatus(undefined).available, false);
 
+/* ---------- statusFormat: strict slot diagnostics vs v2 structured status ---------- */
+const STATUS_075232 = [
+    'target hud: slot 0x323 scene 0x1000400 800x480: idle; scene published',
+    'slot 0x321 status 1: 0x0 class 0 map 0',
+    'slot 0x322 status 1: 0x0 class 0 map 0',
+    'slot 0x323 status 1: 0x1000400 class 0 map 0',
+    'slot 0x330 status 2: 0x1000210 class 0 map 1',
+].join('\n') + '\n';
+const STATUS_063309 = [
+    'slot 0x321 status 1: 0x1000600 class 0 map 0',
+    'slot 0x322 status 1: 0x0 class 0 map 0',
+    'slot 0x323 status 2: 0x1000400 class 0 map 1',
+    'slot 0x330 status 0: 0x1000210 class 0 map 0',
+].join('\n') + '\n';
+{
+    assert.strictEqual(y.normalizeStatusFormat('v2'), 'v2');
+    assert.strictEqual(y.normalizeStatusFormat('bogus'), 'strict');
+    assert.strictEqual(y.normalizeStatusFormat(undefined), 'strict');
+    const strict = y.parseStatus(STATUS_075232, { statusParse: 'strict', statusFormat: 'strict' });
+    assert.strictEqual(strict.available, true);
+    assert.strictEqual(strict.parseMode, 'strict');
+    assert.strictEqual(strict.guidance, false, 'strict keeps real status lines non-triggering');
+    assert.strictEqual(strict.popup, false);
+    assert.strictEqual(strict.slotScenes.length, 4);
+    assert.strictEqual(strict.slotScenes[3].slot, '0x330');
+    assert.strictEqual(strict.slotScenes[3].status, 2);
+    assert.strictEqual(strict.slotScenes[3].class, 0);
+    assert.strictEqual(strict.slotScenes[3].map, 1);
+    assert.strictEqual(strict.slotScenes[3].scene, '0x1000210');
+    assert.ok(strict.slotScenes[3].raw.length <= 160);
+    assert.strictEqual(strict.guidanceCandidates.length, 1);
+    assert.strictEqual(strict.guidanceCandidates[0].slot, '0x330');
+    assert.strictEqual(strict.guidanceCandidates[0].scene, '0x01000210');
+    // 063309 with 0x330 status 0/map 0 is not even a candidate
+    const strict063 = y.parseStatus(STATUS_063309, { statusParse: 'strict', statusFormat: 'strict' });
+    assert.strictEqual(strict063.guidance, false);
+    assert.strictEqual(strict063.guidanceCandidates.length, 0);
+    // v2: 075232 slot 0x330 status 2 -> active + scene 0x01000210 + map 1 -> guidance
+    const v2 = y.parseStatus(STATUS_075232, { statusParse: 'strict', statusFormat: 'v2' });
+    assert.strictEqual(v2.statusFormat, 'v2');
+    assert.strictEqual(v2.guidance, true);
+    assert.strictEqual(v2.matches.guidance.length, 1);
+    assert.strictEqual(v2.matches.guidance[0].slot, '0x330');
+    assert.strictEqual(v2.matches.guidance[0].status, 2);
+    assert.strictEqual(v2.matches.guidance[0].state, 'shown');
+    assert.strictEqual(v2.matches.guidance[0].map, 1);
+    assert.strictEqual(v2.matches.guidance[0].content, '0x01000210');
+    assert.strictEqual(v2.guidanceCandidates.length, 0, 'triggered line is not repeated as candidate');
+    // v2: 063309 slot 0x330 status 0 (off) / map 0 -> no guidance; 0x323 scene 0x1000400 not guidance
+    const v2b = y.parseStatus(STATUS_063309, { statusParse: 'strict', statusFormat: 'v2' });
+    assert.strictEqual(v2b.guidance, false);
+    assert.strictEqual(v2b.popup, false);
+    assert.strictEqual(v2b.panelFallback, false);
+    assert.ok(v2b.slotScenes.some(function (s) { return s.slot === '0x323' && s.status === 2 && s.scene === '0x1000400'; }));
+    assert.ok(v2b.slotScenes.some(function (s) { return s.slot === '0x330' && s.status === 0 && s.map === 0; }));
+    // v2: status 2 + map 0 -> not guidance; status 1 (idle) -> not guidance
+    assert.strictEqual(y.parseStatus('slot 0x330 status 2: 0x1000210 class 0 map 0\n', { statusFormat: 'v2' }).guidance, false);
+    assert.strictEqual(y.parseStatus('slot 0x330 status 1: 0x1000210 class 0 map 1\n', { statusFormat: 'v2' }).guidance, false);
+    assert.strictEqual(y.parseStatus('slot 0x330 status 2: 0x1000210 class 0 map 2\n', { statusFormat: 'v2' }).guidance, true);
+    // v2 popup: active popup slot (0x321/0x322) with map 1..3
+    const vp = y.parseStatus('slot 0x321 status 2: 0x0 class 0 map 1\n', { statusFormat: 'v2' });
+    assert.strictEqual(vp.popup, true);
+    assert.strictEqual(vp.guidance, false);
+    assert.strictEqual(y.parseStatus('slot 0x321 status 1: 0x0 class 0 map 1\n', { statusFormat: 'v2' }).popup, false);
+    // v2 keeps panel fallback original rule
+    const vfb = y.parseStatus('target panel fallback scene 0x01000400\n', { statusFormat: 'v2' });
+    assert.strictEqual(vfb.panelFallback, true);
+    // legacy ignores statusFormat and still scans bare tokens
+    const legacy = y.parseStatus('slot 0x330 status 0: 0x1000210 class 0 map 0\n', { statusParse: 'legacy', statusFormat: 'v2' });
+    assert.strictEqual(legacy.parseMode, 'legacy');
+    assert.strictEqual(legacy.guidance, true, 'legacy bare-token scan unchanged');
+    // yieldReason maps v2 guidance to stock_guidance
+    assert.strictEqual(y.yieldReason({ status: v2, statusAvailable: true, requireStatus: true }), 'stock_guidance');
+}
+
 /* ---------- readClaims ---------- */
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hud-claims-'));
 try {

@@ -37,8 +37,22 @@ DEFAULT_CONFIG = "/var/opt/carwith/vision-config.json"
 DEFAULT_TEMPLATES_OVERRIDE = "/var/opt/carwith/eta-templates.json"
 DEFAULT_GRABBER = "/usr/bin/winston-grabber"
 NAV_MAX_AGE_MS = 7000
+NAV_HARD_MAX_AGE_MS = 120000
 CAPTURE_INTERVAL_MS = 2000
 POLL_S = 0.25
+DEFAULT_CALIB_CONFIG = {
+    "autoDump": True,
+    "outDir": "/var/opt/carwith/calib",
+    "minIntervalMs": 300000,
+    "maxEntries": 6,
+    "maxTotalBytes": 12582912,
+    "includeFullThumb": True,
+    "includeFullHd": False,
+    "includeMasks": True,
+}
+CALIB_MIN_INTERVAL_RANGE = (1000, 86400000)
+CALIB_MAX_ENTRIES_RANGE = (1, 64)
+CALIB_MAX_BYTES_RANGE = (262144, 268435456)
 
 
 def log(message):
@@ -93,11 +107,44 @@ def parse_display(raw):
     }
 
 
+def _finite_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and v not in (float("inf"), float("-inf"))
+
+
+def nav_held_info(nav, now):
+    """Held-nav acceptance shared with hud_nav.js / cluster_eta.js."""
+    out = {"held": False, "holdMode": "", "holdUntil": 0, "holdRemainingMs": 0}
+    if not isinstance(nav, dict) or nav.get("active") is not True or nav.get("held") is not True:
+        return out
+    man = nav.get("maneuver")
+    if not isinstance(man, dict) or man.get("actionCode") not in (1, 2):
+        return out
+    ts = nav.get("timestamp")
+    if isinstance(ts, bool) or not isinstance(ts, (int, float)):
+        return out
+    age = now - int(ts)
+    hold_until = nav.get("holdUntil")
+    if not _finite_num(hold_until):
+        return out
+    hold_until = int(hold_until)
+    if hold_until <= now or age < 0 or age > NAV_HARD_MAX_AGE_MS:
+        return out
+    out["held"] = True
+    out["holdMode"] = nav.get("holdMode") if isinstance(nav.get("holdMode"), str) else ""
+    out["holdUntil"] = hold_until
+    out["holdRemainingMs"] = max(0, hold_until - now)
+    return out
+
+
 def nav_active_now(nav, now):
-    """Same navigation-only trigger used by carwith-hud (2 poll confirm is HUD-side)."""
+    """Same navigation-only trigger used by carwith-hud (2 poll confirm is HUD-side).
+
+    Held guidance (source silent <= hold limit, e.g. 60 s stopped / 20 s moving)
+    is still active navigation; held never resurfaces after holdUntil/hard max.
+    """
     if not isinstance(nav, dict):
         return False
-    if nav.get("active") is not True or nav.get("stale") is True:
+    if nav.get("active") is not True:
         return False
     man = nav.get("maneuver")
     if not isinstance(man, dict):
@@ -107,6 +154,12 @@ def nav_active_now(nav, now):
         return False
     ts = nav.get("timestamp")
     if isinstance(ts, bool) or not isinstance(ts, (int, float)):
+        return False
+    now = int(now)
+    # explicit held window (holdUntil > now, age <= hard max)
+    if nav_held_info(nav, now)["held"]:
+        return True
+    if nav.get("stale") is True:
         return False
     age = now - int(ts)
     return 0 <= age <= NAV_MAX_AGE_MS
@@ -228,18 +281,33 @@ class VisionService:
             "lane": {"lastDetail": "", "roiPx": None},
             "configErrors": [],
             "layoutSeam": None,
-            "calib": {"lastRunAt": 0, "files": []},
+            "calib": {"lastRunAt": 0, "lastDir": "", "trigger": "", "files": []},
+            "navHeld": False,
+            "holdMode": "",
+            "holdRemainingMs": 0,
+            "lastProcMs": 0,
+            "avgProcMs": 0,
+            "captureIntervalMs": int(capture_interval_ms),
+            "badStreak": 0,
+            "autoCalib": {
+                "enabled": True,
+                "outDir": DEFAULT_CALIB_CONFIG["outDir"],
+                "lastRunAt": 0,
+                "lastDir": "",
+                "trigger": "",
+                "dumps": 0,
+            },
         }
         self.calib_dir = Path(calib_dir) if calib_dir else None
         self.calib_done = False
-        errors = []
-        for source in (getattr(self.recognizer, "config_errors", None),
-                       getattr(self.eta, "config_errors", None)):
-            if isinstance(source, list):
-                for item in source:
-                    if item not in errors:
-                        errors.append(item)
-        self.state["configErrors"] = errors
+        self.calib_cfg = dict(DEFAULT_CALIB_CONFIG)
+        self.last_auto_dump_ms = 0
+        self.bad_streak = 0
+        self._last_nav_active = None
+        self._proc_samples = []
+        self._config_sig = None
+        self._config_loaded = False
+        self._apply_config(vision_rois.parse_config(config_path), initial=True)
         self._refresh_eta_meta()
         self.last_nav_active = None
         self.last_capture_ms = None
@@ -253,6 +321,88 @@ class VisionService:
         self.eta_ever_active = False
         self.last_frame_info = {"w": 0, "h": 0, "format": "", "seq": 0, "captureMs": 0}
         self.runtime_dir.mkdir(parents=True, exist_ok=True)
+
+    # ---- config hot reload (mtime) ----
+    def _reload_config_if_changed(self):
+        if not self.config_path:
+            return False
+        try:
+            st = os.stat(str(self.config_path))
+            sig = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            sig = None
+        if self._config_loaded and sig == self._config_sig:
+            return False
+        self._config_sig = sig
+        self._config_loaded = True
+        parsed = vision_rois.parse_config(self.config_path)
+        self._apply_config(parsed)
+        return True
+
+    def _apply_config(self, parsed, initial=False):
+        parsed = parsed if isinstance(parsed, dict) else {}
+        errors = []
+        for item in parsed.get("errors") or []:
+            if item not in errors:
+                errors.append(item)
+        rois = parsed.get("rois") or {}
+        lane_rois = getattr(self.recognizer, "rois", None)
+        eta_rois = getattr(self.eta, "rois", None) if self.eta is not None else None
+        matched = set()
+        if isinstance(lane_rois, list):
+            for roi in lane_rois:
+                name = roi.get("name")
+                if name in rois:
+                    rect = rois[name]
+                    for key in ("x", "y", "w", "h"):
+                        roi[key] = float(rect[key])
+                    roi["overridden"] = True
+                    matched.add(name)
+        if isinstance(eta_rois, list):
+            for roi in eta_rois:
+                name = roi.get("name")
+                if name in rois:
+                    rect = rois[name]
+                    for key in ("x", "y", "w", "h"):
+                        roi[key] = float(rect[key])
+                    roi["overridden"] = True
+                    matched.add(name)
+        for name in rois:
+            if name not in matched:
+                msg = "unknown roi override ignored: %s" % name
+                if msg not in errors:
+                    errors.append(msg)
+        lane_cfg = parsed.get("lane") or {}
+        if isinstance(lane_cfg, dict) and lane_cfg:
+            opts = getattr(self.recognizer, "analyze_opts", None)
+            if isinstance(opts, dict):
+                opts.update(lane_cfg)
+            apply_lane = getattr(self.recognizer, "apply_lane_config", None)
+            if callable(apply_lane):
+                try:
+                    apply_lane(lane_cfg)
+                except Exception:
+                    pass
+        eta_cfg = parsed.get("eta") or {}
+        if self.eta is not None and isinstance(eta_cfg, dict):
+            apply_eta = getattr(self.eta, "apply_config", None)
+            if callable(apply_eta):
+                try:
+                    apply_eta(eta_cfg)
+                except Exception as exc:
+                    errors.append("eta config apply failed: %s" % (exc,))
+        calib_cfg = parsed.get("calib")
+        if isinstance(calib_cfg, dict) and calib_cfg:
+            # keep previous effective values for keys absent/invalid in this reload
+            merged = dict(self.calib_cfg)
+            merged.update(calib_cfg)
+            self.calib_cfg = merged
+        auto = self.state.setdefault("autoCalib", {})
+        auto["enabled"] = bool(self.calib_cfg.get("autoDump", True))
+        auto["outDir"] = str(self.calib_cfg.get("outDir") or DEFAULT_CALIB_CONFIG["outDir"])
+        self.state["configErrors"] = errors
+        if not initial:
+            self._refresh_eta_meta()
 
     # ---- writers ----
     def _write_doc(self, path, doc, key):
@@ -306,7 +456,7 @@ class VisionService:
         cur["templatesSource"] = str(snap.get("templatesSource", cur.get("templatesSource", "")) or "")
         self.state["eta"] = cur
 
-    def _update_lane_state(self, doc):
+    def _update_lane_state(self, doc, proc_ms=None):
         if not isinstance(doc, dict):
             return
         attempts = doc.get("attempts") if isinstance(doc.get("attempts"), list) else []
@@ -315,10 +465,13 @@ class VisionService:
             if isinstance(item, dict) and isinstance(item.get("roiPx"), dict):
                 roi_px = dict(item["roiPx"])
                 break
-        self.state["lane"] = {
+        lane_state = {
             "lastDetail": str(doc.get("detail", "") or "")[:240],
             "roiPx": roi_px,
         }
+        if proc_ms is not None:
+            lane_state["lastProcMs"] = proc_ms
+        self.state["lane"] = lane_state
 
     def _update_eta_state(self, doc):
         snap = self._eta_snapshot()
@@ -349,30 +502,139 @@ class VisionService:
             except Exception:
                 self.state["layoutSeam"] = None
 
-    def _maybe_dump_calibration(self, frame, now):
-        if not self.calib_dir or self.calib_done:
-            return
-        self.calib_done = True
-        if vision_calib is None:
-            log("calibration dump unavailable (vision_calib missing)")
-            self.state["calib"] = {"lastRunAt": int(now), "files": []}
-            return
+    # ---- doc timestamp helpers ----
+    @staticmethod
+    def _stamp_doc(doc, captured_at, processed_at, proc_ms):
+        if not isinstance(doc, dict):
+            return doc
+        age = max(0, int(processed_at) - int(captured_at))
+        doc["timestamp"] = int(captured_at)
+        doc["capturedAt"] = int(captured_at)
+        doc["processedAt"] = int(processed_at)
+        doc["updatedAt"] = int(processed_at)
+        doc["procMs"] = round(float(proc_ms), 2)
+        doc["ageMs"] = age
+        if doc.get("source") == "vision-lanes":
+            doc["stale"] = bool(age > vision_lanes.LANE_STALE_MS)
+        else:
+            limit = getattr(eta_ocr, "STALE_MS", 15000) if eta_ocr is not None else 15000
+            doc["stale"] = bool(age > limit)
+        frame = doc.get("frame")
+        if isinstance(frame, dict):
+            frame["capturedAt"] = int(captured_at)
+            frame["processedAt"] = int(processed_at)
+            frame["procMs"] = round(float(proc_ms), 2)
+        return doc
+
+    @staticmethod
+    def _stamp_failure_doc(doc, now, processed_at):
+        if not isinstance(doc, dict):
+            return doc
+        doc["timestamp"] = int(now)
+        doc["capturedAt"] = int(now)
+        doc["processedAt"] = int(processed_at)
+        doc["updatedAt"] = int(processed_at)
+        doc["ageMs"] = 0
+        doc["stale"] = False
+        frame = doc.get("frame")
+        if isinstance(frame, dict):
+            frame["capturedAt"] = int(now)
+            frame["processedAt"] = int(processed_at)
+        return doc
+
+    def _nav_summary(self, nav, now):
+        if not isinstance(nav, dict):
+            return {"active": False, "held": False, "holdMode": "", "actionCode": None,
+                    "modifierCode": None, "distanceMeters": None, "segmentTotalMeters": None}
+        man = nav.get("maneuver") if isinstance(nav.get("maneuver"), dict) else {}
+        held = nav_held_info(nav, now)
+        return {
+            "active": bool(nav_active_now(nav, now)),
+            "held": bool(held["held"]),
+            "holdMode": held["holdMode"],
+            "actionCode": man.get("actionCode"),
+            "modifierCode": man.get("modifierCode"),
+            "distanceMeters": nav.get("distanceToManeuverMeters"),
+            "segmentTotalMeters": nav.get("segmentTotalMeters"),
+        }
+
+    def _calib_opts(self, frame, now, layout, seam_x, extra):
         opts = {
             "config_path": self.config_path,
             "lane_rois_path": self.lane_rois_path,
             "eta_rois_path": self.eta_rois_path,
             "templates_path": self.templates_path,
             "templates_override": self.templates_override,
+            "generated_at_ms": int(now),
+            "layout": layout,
+            "seam": None if seam_x is None else {"x": int(seam_x), "frameW": int(frame.w)},
+            "include_full_thumb": bool(self.calib_cfg.get("includeFullThumb", True)),
+            "include_full_hd": bool(self.calib_cfg.get("includeFullHd", False)),
+            "include_masks": bool(self.calib_cfg.get("includeMasks", True)),
         }
+        if isinstance(extra, dict):
+            opts.update(extra)
+        return opts
+
+    def _maybe_dump_calibration(self, frame, now, layout=None, seam_x=None, proc_ms=0, processed_at=None):
+        if not self.calib_dir or self.calib_done:
+            return
+        self.calib_done = True
+        if vision_calib is None:
+            log("calibration dump unavailable (vision_calib missing)")
+            self.state["calib"] = {"lastRunAt": int(now), "lastDir": "", "trigger": "manual",
+                                   "files": []}
+            return
+        opts = self._calib_opts(frame, now, layout or getattr(self.detector, "layout", "unknown"),
+                                seam_x, {"trigger": "manual", "proc_ms": proc_ms,
+                                         "processed_at_ms": processed_at or int(now)})
         try:
             doc = vision_calib.dump_calibration(frame, str(self.calib_dir), opts)
             files = doc.get("files") if isinstance(doc, dict) else {}
             names = sorted(files.keys()) if isinstance(files, dict) else []
-            self.state["calib"] = {"lastRunAt": int(now), "files": names}
+            self.state["calib"] = {"lastRunAt": int(now), "lastDir": str(self.calib_dir),
+                                   "trigger": "manual", "files": names}
             log("calibration dumped: %d files -> %s" % (len(names), self.calib_dir))
         except Exception as exc:
             log("calibration dump failed: " + str(exc))
-            self.state["calib"] = {"lastRunAt": int(now), "files": []}
+            self.state["calib"] = {"lastRunAt": int(now), "lastDir": "", "trigger": "manual", "files": []}
+
+    def _auto_dump_calibration(self, frame, now, layout, seam_x, reason, nav, proc_ms, processed_at):
+        if vision_calib is None:
+            return
+        cfg = self.calib_cfg
+        out_root = Path(str(cfg.get("outDir") or DEFAULT_CALIB_CONFIG["outDir"]))
+        ts = time.strftime("%Y%m%d-%H%M%S", time.gmtime(int(now) / 1000.0))
+        layout_name = layout if layout in ("full", "split") else "unknown"
+        dir_name = "%s-%s-%s" % (ts, layout_name, reason)
+        out_dir = out_root / dir_name
+        extra = {
+            "trigger": reason,
+            "processed_at_ms": processed_at,
+            "proc_ms": proc_ms,
+            "nav": self._nav_summary(nav, now),
+        }
+        opts = self._calib_opts(frame, now, layout_name, seam_x, extra)
+        try:
+            doc = vision_calib.dump_calibration(frame, str(out_dir), opts)
+            files = doc.get("files") if isinstance(doc, dict) else {}
+            names = sorted(files.keys()) if isinstance(files, dict) else []
+            self.last_auto_dump_ms = int(now)
+            self.bad_streak = 0
+            self.state["badStreak"] = 0
+            self.state["calib"] = {"lastRunAt": int(now), "lastDir": str(out_dir),
+                                   "trigger": reason, "files": names}
+            self.state["autoCalib"]["lastRunAt"] = int(now)
+            self.state["autoCalib"]["lastDir"] = str(out_dir)
+            self.state["autoCalib"]["trigger"] = reason
+            self.state["autoCalib"]["dumps"] = int(self.state["autoCalib"].get("dumps", 0)) + 1
+            # retention: keep newest maxEntries dirs and total <= maxTotalBytes
+            if hasattr(vision_calib, "rotate_calib_dirs"):
+                vision_calib.rotate_calib_dirs(
+                    out_root, int(cfg.get("maxEntries", 6)), int(cfg.get("maxTotalBytes", 12582912)))
+            log("auto calib dumped: %d files -> %s" % (len(names), out_dir))
+        except Exception as exc:
+            log("auto calib dump failed: " + str(exc))
 
     def _inactive_outputs(self, now, layout):
         # lanes inactive doc
@@ -389,19 +651,29 @@ class VisionService:
 
     def tick(self, now=None):
         now = int(now if now is not None else self.clock())
+        tick_start = now
+        self._reload_config_if_changed()
         nav = read_json(self.nav_path)
         disp = parse_display(read_json(self.display_path))
         active = nav_active_now(nav, now)
+        held = nav_held_info(nav, now) if active else {"held": False, "holdMode": "", "holdUntil": 0, "holdRemainingMs": 0}
         lanes_enabled = active and disp["hud"] and disp["hudShowLanes"]
         eta_enabled = active and disp["etaOnCluster"]
         should_capture = bool(active and (lanes_enabled or eta_enabled))
 
         self.state["updatedAt"] = now
         self.state["navActive"] = bool(active)
+        self.state["navHeld"] = bool(held["held"])
+        self.state["holdMode"] = held["holdMode"]
+        self.state["holdRemainingMs"] = held["holdRemainingMs"]
         self.state["shouldCapture"] = should_capture
+        self.state["captureIntervalMs"] = int(self.capture_interval_ms)
+        self.state["badStreak"] = int(self.bad_streak)
 
         # State change into non-navigation: write one inactive result, no capture.
         if not active:
+            self.bad_streak = 0
+            self.state["badStreak"] = 0
             if self.last_nav_active is not False:
                 self._inactive_outputs(now, self.detector.layout)
                 self.last_nav_active = False
@@ -455,8 +727,10 @@ class VisionService:
             self._set_error(exc.code, str(exc))
             layout = self.detector.layout
             sc = self.detector.state_confidence()
+            processed_at = int(self.clock())
             if lanes_enabled:
                 doc = lanes_capture_fail_doc(now, exc.code, layout, sc, self.last_frame_info)
+                self._stamp_failure_doc(doc, now, processed_at)
                 self._write_lanes(doc, now)
                 self._update_lane_state(doc)
             if eta_enabled:
@@ -464,48 +738,108 @@ class VisionService:
                     eta_doc = self.eta.failure_doc(now, exc.code, layout, self.last_frame_info)
                 else:
                     eta_doc = self._fallback_eta_doc(now, "stale", layout, self.last_frame_info)
+                self._stamp_failure_doc(eta_doc, now, processed_at)
                 self._write_eta(eta_doc, now)
                 self._update_eta_state(eta_doc)
             self._write_vision(now)
             return
 
         self.frame_source.note_success()
-        self.last_capture_ms = now
+        captured_at = int(self.clock())
+        self.last_capture_ms = captured_at
         self.state["captures"] += 1
         self.state["failStreak"] = 0
         self.state["backoffMs"] = 0
-        self.state["lastCaptureAt"] = now
+        self.state["lastCaptureAt"] = captured_at
         self.state["captureMs"] = frame.capture_ms
         self.state["grabberAlive"] = True
         self.state["lastError"] = ""
         self.last_frame_info = {
             "w": frame.w, "h": frame.h, "format": frame.fmt,
             "seq": frame.seq, "captureMs": frame.capture_ms,
+            "capturedAt": captured_at,
         }
 
-        layout = self.detector.update(frame, now)
+        layout = self.detector.update(frame, captured_at)
         state_conf = self.detector.state_confidence()
         self.state["layout"] = layout
         self.state["stateConfidence"] = round(state_conf, 3)
         self._refresh_detector_meta()
+        seam_x = None
+        seam = getattr(self.detector, "last_seam", None)
+        if isinstance(seam, (tuple, list)) and seam:
+            seam_x = seam[0]
 
+        lane_doc = None
+        eta_doc = None
+        lane_proc_ms = None
         if lanes_enabled:
-            doc = self.recognizer.process(frame, now, nav_active=True, layout=layout,
-                                          state_confidence=state_conf)
-            self._write_lanes(doc, now)
-            self._update_lane_state(doc)
-            self.state["laneRuns"] += 1
+            lane_t0 = time.perf_counter()
+            try:
+                lane_doc = self.recognizer.process(frame, captured_at, nav_active=True, layout=layout,
+                                                   state_confidence=state_conf, seam_x=seam_x)
+            except TypeError:
+                lane_doc = self.recognizer.process(frame, captured_at, nav_active=True, layout=layout,
+                                                   state_confidence=state_conf)
+            lane_proc_ms = round((time.perf_counter() - lane_t0) * 1000.0, 2)
         if eta_enabled:
             if self.eta is not None:
-                eta_doc = self.eta.process(frame, now, nav_active=True, layout=layout,
-                                           state_confidence=state_conf, display=disp, nav=nav)
+                try:
+                    eta_doc = self.eta.process(frame, captured_at, nav_active=True, layout=layout,
+                                               state_confidence=state_conf, display=disp, nav=nav,
+                                               seam_x=seam_x)
+                except TypeError:
+                    eta_doc = self.eta.process(frame, captured_at, nav_active=True, layout=layout,
+                                               state_confidence=state_conf, display=disp, nav=nav)
             else:
-                eta_doc = self._fallback_eta_doc(now, "templates_missing", layout, self.last_frame_info)
-            self._write_eta(eta_doc, now)
+                eta_doc = self._fallback_eta_doc(captured_at, "templates_missing", layout, self.last_frame_info)
+
+        processed_at = int(self.clock())
+        proc_ms = max(0, processed_at - tick_start)
+        if lane_doc is not None:
+            self._stamp_doc(lane_doc, captured_at, processed_at, proc_ms)
+            self._write_lanes(lane_doc, captured_at)
+            self._update_lane_state(lane_doc, lane_proc_ms)
+            self.state["laneRuns"] += 1
+        if eta_doc is not None:
+            self._stamp_doc(eta_doc, captured_at, processed_at, proc_ms)
+            self._write_eta(eta_doc, captured_at)
             self._update_eta_state(eta_doc)
             self.state["etaRuns"] += 1
+        if proc_ms or self.state.get("lastProcMs") == 0:
+            self.state["lastProcMs"] = int(proc_ms)
+            self._proc_samples.append(float(proc_ms))
+            if len(self._proc_samples) > 20:
+                self._proc_samples = self._proc_samples[-20:]
+            self.state["avgProcMs"] = round(sum(self._proc_samples) / len(self._proc_samples), 1)
+
+        # Auto calibration dump trigger: nav active (incl. held) and lane/eta
+        # failed (non-nav_inactive reject) for 2 consecutive captures without both succeeding.
+        failed = []
+        if lane_doc is not None:
+            lane_ok = lane_doc.get("displayable") is True
+            lr = lane_doc.get("rejectReason") or ""
+            if not lane_ok and lr not in ("", "nav_inactive", "disabled"):
+                failed.append("lane")
+        if eta_doc is not None:
+            eta_ok = eta_doc.get("active") is True
+            er = eta_doc.get("rejectReason") or ""
+            if not eta_ok and er not in ("", "nav_inactive", "disabled"):
+                failed.append("eta")
+        if failed:
+            self.bad_streak += 1
+        else:
+            self.bad_streak = 0
+        self.state["badStreak"] = int(self.bad_streak)
+        auto_cfg = self.calib_cfg
+        auto_enabled = bool(auto_cfg.get("autoDump", True)) and self.calib_dir is None
+        min_interval = int(auto_cfg.get("minIntervalMs", DEFAULT_CALIB_CONFIG["minIntervalMs"]))
+        if auto_enabled and self.bad_streak >= 2 and (
+                self.last_auto_dump_ms == 0 or now - self.last_auto_dump_ms >= min_interval):
+            reason = "lane_eta" if len(failed) >= 2 else (failed[0] if failed else "lane_eta")
+            self._auto_dump_calibration(frame, now, layout, seam_x, reason, nav, proc_ms, processed_at)
         if self.calib_dir and not self.calib_done:
-            self._maybe_dump_calibration(frame, now)
+            self._maybe_dump_calibration(frame, now, layout, seam_x, proc_ms, processed_at)
         self._refresh_eta_meta()
         self._write_vision(now)
         return

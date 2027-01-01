@@ -92,3 +92,26 @@
 3. **modifier 映射**：`modifierCode=11` 等语义未猜，`hud-maneuver-map.json` 默认 `codes` 仍为空，需实车对照确认后经 `hud-maneuver-map.json` 覆盖。
 4. **`0x10030` 断更观察**：47 s/46 s 断更记录保持现状，不调整 `navd` stale/nav_active；需在新预发布版实车上继续观察 `nav.json` age/timestamp 与 `hud.json.nav.ageMs/stale`。
 5. 修复后需重新构建预发布版（版本号保持不变，发布由用户决定）部署实车复测；`docs/v0.11.0-vehicle-verify.md` 新增标定/回传步骤。
+## 4. 2027-01-01 两个实车调试包（075232 / 063309）追加修复（dev，未发版）
+
+调试包：`carwith-debug-20270101-075232`、`carwith-debug-20270101-063309`。根因与修复：
+
+### 问题 1：车道卡片只占 ROI 子区 / 地图亮色横线 / 跨 seam
+- `075232/063309` 的 `lanes.json` 均为 `rejectReason=nav_inactive`（导航源静默失活导致视觉停止抓帧，见问题 3）；复现还显示真实卡片只占 ROI 子区、卡片外地图有亮色长横线，split 布局 ROI 跨 seam。
+- 修复：`vision_lanes.py` 默认 `rimMode="strip"`（剔除长横线行后继续，极端/剩余不足才 `rim_dominated`）、`dualBg` 双背景 flood fill、`clipToSeam` 按 seam-8px 裁剪 S3 ROI 并记录 `clipped/roiPxFinal`、`pane` 相对 ROI；`vision.json`/`lanes.json` 增 seam/pane/rim/dualBg 诊断。
+
+### 问题 2：ETA OCR `low_confidence`（063309：`{'char': '7', 'best': 0.502}`，glyphMatches 仅 1 条）
+- 根因：投影分割把粘连/图标/拖拽条混为字形或切错；低置信失败时 `_ocr_line` 立即返回，导致诊断只记录 1 个字形；`timestamp` 语义混淆（抓帧时间与处理时间相同）。
+- 修复：`eta_ocr.py` 默认 `segmentMode="components"`（连通域 + 谷切分粘连）+ 全部 glyphMatches 收集 + 分组字符集限制与早停/缓存加速 + `multiThreshold` 备选阈值诊断 + `textAreas/exclude` 支持 layout/pane；时间戳改 `capturedAt/processedAt/procMs`，HUD 车道年龄改 `frame.capturedAt` 基准、`lanesMaxAgeMs` 默认 8000 且忽略源端 `stale`；`vision-config.json` 热重载 + `configErrors`；自动标定 dump（默认开、本地轮转 6 目录/12 MB）与 `/api/calib`、`/api/bundle?calib=1`（默认不含）。
+
+### 问题 3：HUD `stale_failsafe` 过早隐藏（075232 `ageMs=42480`、`rejectReason=stale_failsafe`）
+- 根因：`0x10030` 源静默 42 s（行驶/停车时手机停止推送），navd 6 s 即清空状态，HUD 判 stale_failsafe。
+- 修复：navd 三态（fresh / held / cleared）：`holdStoppedMs=60000`、`holdMovingMs=20000`、`stopSpeedKmh=5`、硬上限 120 s；held 保留全部字段且不改变视觉，仅写诊断；`actionCode=3`/`module2=0`/transport 会话结束/`now>holdUntil`/hardMax 立即清除；`--vehicle` 速度新鲜窗口 3000 ms；HUD/ETA/vision 统一语义接受 held，过期回 stale_failsafe；transport worker 结束调用 navd clear。
+
+### 问题 4：未知 modifier 直接 `未知/前方路口` 不拆分、长距离抖动重初始化、status 仅文本、图标无标定数据
+- 063309 `modifierCode=3` 与 075232 `modifierCode=7` 未映射被直接 `unknown_no_split`；`roadName` 在 `竹园路↔无名道路`、`segmentTotalMeters` 在 `0↔63` 抖动导致 `maneuverKey` 变化重初始化；`status.txt` 真实结构为 `slot 0x330 status 2: 0x1000210 class 0 map 1`（旧 strict 不触发但无候选记录）；`nav-icon.png` 未按 modifier 归档。
+- 修复：`hud_stage.js` 默认 `splitUnknown=true`、unknown approach 文案“前往”（可配 `unknownApproachText`≤4 字）、threshold 不变、`speedCacheMs` 默认=speedFresh 3000、key 稳定化（去原始路名 + total 0 平滑 + 路名 2 样本确认）；`hud_render.js` approach 恒画 straight+目标点、unknown 副图标用 L0（无 navIcon 省略）；`hud_yield.js` 增 `slotScenes/guidanceCandidates` 与 `statusFormat:"v2"`（075232 0x330 status2/map1 触发、063309 status0/map0 不触发）；navd 按 `(modifier, sha1)` 归档 `/var/opt/carwith/nav-icons`（≤64 文件/4 MB LRU + index.json，不含路名，不预置映射）。
+
+### 验证与遗留
+- 详见 `docs/v0.11.3-changes.md`：Python 219 tests、Node 15、合成性能单 tick 中位 ~219 ms（预算 1200 ms）。
+- 遗留：真实帧标定（rim/dualBg/pane/ETA 参数）与 `hud-maneuver-map.json` 映射仍需实车 calib；`0x10030` 保持窗口需实车复测。

@@ -566,6 +566,52 @@ function main() {
         assert.deepStrictEqual(el, { visible: true, reason: '' });
         assert.strictEqual(clusterEta.eligibility(validEta(now), { etaOnCluster: false }, validNav(now), now, {}).reason, 'disabled');
         assert.strictEqual(clusterEta.eligibility(validEta(now), { etaOnCluster: true }, validNav(now, { stale: true }), now, {}).reason, 'nav_inactive');
+        // held nav (source silent <= hold limit): active even though stale/age > 7000
+        const heldNav = validNav(now, {
+            stale: true, held: true, holdMode: 'stopped', holdUntil: now + 20000,
+            timestamp: now - 30000, sourceAgeMs: 30000,
+        });
+        assert.strictEqual(clusterEta.navActiveNow(heldNav, now), true, 'held nav accepted within holdUntil');
+        assert.deepStrictEqual(clusterEta.eligibility(validEta(now), { etaOnCluster: true }, heldNav, now, {}),
+            { visible: true, reason: '' });
+        assert.strictEqual(clusterEta.navActiveNow(Object.assign({}, heldNav, { holdUntil: now - 1 }), now), false,
+            'holdUntil expired -> nav_inactive');
+        assert.strictEqual(clusterEta.navActiveNow(Object.assign({}, heldNav, { timestamp: now - 200000 }), now), false,
+            'held age > hard max 120s -> nav_inactive');
+        assert.strictEqual(clusterEta.navActiveNow(Object.assign({}, heldNav, { held: undefined }), now), false,
+            'stale without held flag -> nav_inactive');
+        // controller-level held diagnostics
+        const ctxH = setup();
+        try {
+            const nH = ctxH.clock.now;
+            writeJson(ctxH.files.nav, validNav(nH, {
+                stale: true, held: true, holdMode: 'stopped', holdUntil: nH + 20000,
+                timestamp: nH - 30000, sourceAgeMs: 30000,
+            }));
+            writeJson(ctxH.files.eta, validEta(nH));
+            ctxH.controller.step(nH);
+            ctxH.cr.emit('ready');
+            ctxH.controller.step(nH + 120);
+            let dH = ctxH.diag();
+            assert.strictEqual(dH.visible, true, 'held nav keeps ETA visible');
+            assert.strictEqual(dH.reason, '');
+            assert.strictEqual(dH.eta.navHeld, true);
+            assert.strictEqual(dH.eta.navHoldMode, 'stopped');
+            assert.ok(dH.eta.navHoldRemainingMs > 0);
+            // expired hold -> nav_inactive + navHeld false
+            writeJson(ctxH.files.nav, validNav(nH + 120, {
+                stale: true, held: true, holdMode: 'stopped', holdUntil: nH + 100,
+                timestamp: nH - 30000, sourceAgeMs: 30000,
+            }));
+            ctxH.controller.step(nH + 240);
+            dH = ctxH.diag();
+            assert.strictEqual(dH.visible, false);
+            assert.strictEqual(dH.reason, 'nav_inactive');
+            assert.strictEqual(dH.eta.navHeld, false);
+            ctxH.controller.close();
+        } finally {
+            try { fs.rmSync(ctxH.tmp, { recursive: true, force: true }); } catch (e) {}
+        }
         // no fixture/basis of '--': all hidden reason strings never produce placeholder text in diagnostics
         ctx.controller.close();
         assert.ok(!/--/.test(JSON.stringify(diag())));

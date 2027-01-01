@@ -530,9 +530,11 @@ async function main() {
         refreshNav({ distanceToManeuverMeters: 1200 });
         controller.step(now);
         assert.strictEqual(hud().layout, 'L2h');
-        // half with no roadName & no hint -> L3h: goalHint is null only in action; latch action
+        // half with no roadName & no hint -> L3h: goalHint is null only in action; latch action.
+        // A blank roadName does not overwrite an already accepted road name in the same
+        // maneuver, so start a fresh maneuver (new segmentTotal) with roadName ''.
         advance(120);
-        refreshNav({ roadName: '', distanceToManeuverMeters: 200 });
+        refreshNav({ roadName: '', segmentTotalMeters: 3701, distanceToManeuverMeters: 200 });
         controller.step(now);
         h = hud();
         assert.strictEqual(h.maneuverPlan.stage, 'action');
@@ -543,7 +545,7 @@ async function main() {
         // switch back to full L3 (no banner layer built)
         writeDisplay();
         advance(120);
-        refreshNav({ roadName: '', distanceToManeuverMeters: 200 });
+        refreshNav({ roadName: '', segmentTotalMeters: 3701, distanceToManeuverMeters: 200 });
         controller.step(now);
         h = hud();
         assert.strictEqual(h.layout, 'L3');
@@ -620,7 +622,7 @@ async function main() {
         controller.close();
         assert.strictEqual(ctx.claim().held, false);
 
-        // Q. freshness: lanes older than 3000ms -> L2; timestamp conditions
+        // Q. freshness: lanes older than lanesMaxAgeMs (8000 default) -> L2; timestamp conditions
         const ctx2 = setup();
         try {
             const c2 = ctx2.controller;
@@ -635,8 +637,8 @@ async function main() {
             assert.strictEqual(h2.mode, 'nav');
             assert.strictEqual(h2.layout, 'L2', 'S2 lanes rejected while navigating');
             assert.strictEqual(h2.nav.lanesReason, 'state');
-            // stale lanes >3000ms
-            writeJson(ctx2.files.lanes, validLanes(n2 + 120 - 3500));
+            // stale lanes > 8000 ms (lanesMaxAgeMs default)
+            writeJson(ctx2.files.lanes, validLanes(n2 + 120 - 8500));
             writeJson(ctx2.files.nav, navOk(n2 + 120 - 200));
             c2.step(n2 + 240);
             assert.strictEqual(ctx2.hud().layout, 'L2');
@@ -677,7 +679,8 @@ async function main() {
             assert.strictEqual(h2.maneuverPlan.goalHint, null);
             assert.strictEqual(h2.maneuverPlan.hintSource, 'roadName');
             // nav surfaced without lanes and no road name -> L3 through controller
-            writeJson(ctx2.files.nav, navOk(n2 + 960 - 200, { roadName: '', maneuver: { actionCode: 2, modifierCode: 5 }, distanceToManeuverMeters: 100 }));
+            // (new maneuver with segmentTotalMeters=3702 so the blank roadName is accepted)
+            writeJson(ctx2.files.nav, navOk(n2 + 960 - 200, { roadName: '', segmentTotalMeters: 3702, maneuver: { actionCode: 2, modifierCode: 5 }, distanceToManeuverMeters: 100 }));
             writeJson(ctx2.files.vehicle, { speedKmh: 60, updatedAt: n2 + 960 - 100 });
             c2.step(n2 + 1080);
             assert.strictEqual(ctx2.hud().layout, 'L3');
@@ -754,6 +757,188 @@ async function main() {
             c4.close();
         } finally {
             try { fs.rmSync(ctx4.tmp, { recursive: true, force: true }); } catch (e) {}
+        }
+
+        // W. held nav (source silent <= hold limit): valid, no stage advance, expiry -> stale_failsafe
+        const ctxW = setup();
+        try {
+            const cW = ctxW.controller;
+            const nW = ctxW.clock.now;
+            writeJson(ctxW.files.display, { hud: true, hudProfile: 'auto', hudShowLanes: true, hudGoalHint: true });
+            writeText(ctxW.files.status, 'target hud state=shown\n');
+            writeJson(ctxW.files.vehicle, { speedKmh: 0, updatedAt: nW - 100 });
+            const heldNav = navOk(nW - 30000, {
+                stale: true, held: true, holdMode: 'stopped', holdUntil: nW + 20000, sourceAgeMs: 30000,
+                maneuver: { actionCode: 2, modifierCode: 5, roundaboutExit: 0 },
+                distanceToManeuverMeters: 2000, roadName: '东平大道',
+            });
+            writeJson(ctxW.files.nav, heldNav);
+            cW.step(nW);
+            cW.step(nW + 120);
+            let hW = ctxW.hud();
+            assert.strictEqual(hW.mode, 'nav', 'held nav accepted (not stale_failsafe)');
+            assert.strictEqual(hW.visible, true);
+            assert.strictEqual(hW.nav.held, true);
+            assert.strictEqual(hW.nav.holdMode, 'stopped');
+            assert.ok(hW.nav.holdUntil > nW + 120);
+            assert.ok(hW.nav.holdRemainingMs > 0);
+            assert.strictEqual(hW.nav.sourceAgeMs, 30000);
+            assert.strictEqual(hW.maneuverPlan.stage, 'approach');
+            const stageChangedW = hW.maneuverPlan.stageChangedAt;
+            // held does not advance the stage or reset the 2-poll confirm
+            writeJson(ctxW.files.nav, Object.assign({}, heldNav, { distanceToManeuverMeters: 100 }));
+            cW.step(nW + 240);
+            hW = ctxW.hud();
+            assert.strictEqual(hW.mode, 'nav');
+            assert.strictEqual(hW.maneuverPlan.stage, 'approach', 'held never advances the stage');
+            assert.strictEqual(hW.maneuverPlan.stageChangedAt, stageChangedW);
+            assert.strictEqual(hW.nav.confirmed, true, 'held keeps confirm');
+            // hold expiry -> stale_failsafe
+            writeJson(ctxW.files.nav, Object.assign({}, heldNav, { holdUntil: nW + 200 }));
+            cW.step(nW + 360);
+            hW = ctxW.hud();
+            assert.strictEqual(hW.mode, 'hidden');
+            assert.strictEqual(hW.rejectReason, 'stale_failsafe', 'expired hold -> stale_failsafe');
+            // hard max age (120 s) even with a future holdUntil
+            const beyondHard = navOk(nW + 480 - 200000, {
+                stale: true, held: true, holdMode: 'moving', holdUntil: nW + 900000, sourceAgeMs: 200000,
+            });
+            writeJson(ctxW.files.nav, beyondHard);
+            cW.step(nW + 480); cW.step(nW + 600);
+            assert.strictEqual(ctxW.hud().rejectReason, 'stale_failsafe', 'held age > hard max 120s rejected');
+            // navHardMaxAgeMs tuning raises the ceiling (clamped 30000..600000)
+            writeJson(ctxW.files.tuning, { navHardMaxAgeMs: 600000 });
+            cW.step(nW + 720); cW.step(nW + 840);
+            assert.strictEqual(ctxW.hud().mode, 'nav', 'navHardMaxAgeMs tuning accepts held age 200s');
+            assert.strictEqual(ctxW.hud().nav.held, true);
+            fs.unlinkSync(ctxW.files.tuning);
+            // held nav.json alone (without sourceAgeMs) also reports hold diagnostics
+            cW.close();
+        } finally {
+            try { fs.rmSync(ctxW.tmp, { recursive: true, force: true }); } catch (e) {}
+        }
+
+        // X. lanes age base (frame.capturedAt), source stale ignored, lanesMaxAgeMs tuning
+        const ctxX = setup();
+        try {
+            const cX = ctxX.controller;
+            const nX = ctxX.clock.now;
+            writeJson(ctxX.files.display, { hud: true, hudProfile: 'auto', hudShowLanes: true, hudGoalHint: true });
+            writeText(ctxX.files.status, 'target hud state=shown\n');
+            writeJson(ctxX.files.vehicle, { speedKmh: 60, updatedAt: nX - 100 });
+            writeJson(ctxX.files.nav, navOk(nX - 200));
+            // timestamp old (>8000) but frame.capturedAt fresh -> valid via capturedAt
+            const cap = validLanes(nX - 50);
+            cap.timestamp = nX - 20000;
+            cap.frame = { w: 1920, h: 720, format: 'bgra32', seq: 3, captureMs: 55, capturedAt: nX - 50 };
+            writeJson(ctxX.files.lanes, cap);
+            cX.step(nX); cX.step(nX + 120);
+            let hX = ctxX.hud();
+            assert.strictEqual(hX.layout, 'L1', 'age uses frame.capturedAt');
+            assert.strictEqual(hX.lanesFile.capturedAt, nX - 50);
+            assert.strictEqual(hX.lanesFile.ageMs, 170);
+            // source lanes.stale=true is diagnostic only
+            const staleSrc = validLanes(nX + 120 - 50);
+            staleSrc.stale = true;
+            staleSrc.frame = { w: 1920, h: 720, format: 'bgra32', seq: 4, captureMs: 55, capturedAt: nX + 120 - 50 };
+            writeJson(ctxX.files.lanes, staleSrc);
+            writeJson(ctxX.files.nav, navOk(nX + 120 - 200));
+            cX.step(nX + 240);
+            hX = ctxX.hud();
+            assert.strictEqual(hX.layout, 'L1', 'source lanes.stale does not gate HUD lanes');
+            assert.strictEqual(hX.lanesFile.sourceStale, true);
+            // lanesMaxAgeMs tuning 3000 rejects 3500 ms old capturedAt
+            writeJson(ctxX.files.tuning, { lanesMaxAgeMs: 3000 });
+            const oldCap = validLanes(nX + 240 - 3500);
+            oldCap.frame = { w: 1920, h: 720, format: 'bgra32', seq: 5, captureMs: 55, capturedAt: nX + 240 - 3500 };
+            writeJson(ctxX.files.lanes, oldCap);
+            writeJson(ctxX.files.nav, navOk(nX + 240 - 200));
+            cX.step(nX + 360);
+            hX = ctxX.hud();
+            assert.strictEqual(hX.layout, 'L2');
+            assert.strictEqual(hX.nav.lanesReason, 'stale');
+            fs.unlinkSync(ctxX.files.tuning);
+            // default 8000 ms accepts 3500 ms old capturedAt
+            writeJson(ctxX.files.lanes, oldCap);
+            writeJson(ctxX.files.nav, navOk(nX + 360 - 200));
+            cX.step(nX + 480);
+            assert.strictEqual(ctxX.hud().layout, 'L1');
+            cX.close();
+        } finally {
+            try { fs.rmSync(ctxX.tmp, { recursive: true, force: true }); } catch (e) {}
+        }
+
+        // Y. real status.txt statusFormat strict vs v2 (075232 / 063309 lines)
+        const STATUS_075232 = [
+            'target hud: slot 0x323 scene 0x1000400 800x480: idle; scene published',
+            'slot 0x321 status 1: 0x0 class 0 map 0',
+            'slot 0x322 status 1: 0x0 class 0 map 0',
+            'slot 0x323 status 1: 0x1000400 class 0 map 0',
+            'slot 0x330 status 2: 0x1000210 class 0 map 1',
+        ].join('\n') + '\n';
+        const STATUS_063309 = [
+            'target hud: slot 0x323 scene 0x1000400 800x480: shown (us); rendered: renderer subscribed',
+            'slot 0x321 status 1: 0x1000600 class 0 map 0',
+            'slot 0x322 status 1: 0x0 class 0 map 0',
+            'slot 0x323 status 2: 0x1000400 class 0 map 1',
+            'slot 0x330 status 0: 0x1000210 class 0 map 0',
+        ].join('\n') + '\n';
+        const yieldMod = require(path.join(CLUSTER, 'hud_yield.js'));
+        const strict075 = yieldMod.parseStatus(STATUS_075232, { statusParse: 'strict', statusFormat: 'strict' });
+        assert.strictEqual(strict075.guidance, false, 'strict never triggers on real status lines');
+        assert.strictEqual(strict075.slotScenes.length, 4);
+        assert.strictEqual(strict075.slotScenes[3].slot, '0x330');
+        assert.strictEqual(strict075.slotScenes[3].status, 2);
+        assert.strictEqual(strict075.slotScenes[3].map, 1);
+        assert.strictEqual(strict075.slotScenes[3].scene, '0x1000210');
+        assert.strictEqual(strict075.slotScenes[3].class, 0);
+        assert.ok(strict075.slotScenes[3].raw.length <= 160);
+        assert.strictEqual(strict075.guidanceCandidates.length, 1, '0x330 status2/map1 scene guidance is a candidate only');
+        assert.strictEqual(strict075.guidanceCandidates[0].slot, '0x330');
+        const v2_075 = yieldMod.parseStatus(STATUS_075232, { statusParse: 'strict', statusFormat: 'v2' });
+        assert.strictEqual(v2_075.guidance, true, 'v2 triggers 075232 slot 0x330 status 2 map 1');
+        assert.strictEqual(v2_075.matches.guidance[0].slot, '0x330');
+        assert.strictEqual(v2_075.matches.guidance[0].content, '0x01000210');
+        assert.strictEqual(v2_075.statusFormat, 'v2');
+        const v2_063 = yieldMod.parseStatus(STATUS_063309, { statusParse: 'strict', statusFormat: 'v2' });
+        assert.strictEqual(v2_063.guidance, false, 'v2 does not trigger 063309 status 0/map 0');
+        assert.strictEqual(v2_063.popup, false);
+        assert.strictEqual(v2_063.panelFallback, false);
+        assert.ok(v2_063.slotScenes.some(function (s) { return s.slot === '0x323' && s.status === 2 && s.scene === '0x1000400'; }));
+        // 0x323 status 2 with 0x1000400 is NOT guidance
+        const only323 = yieldMod.parseStatus('slot 0x323 status 2: 0x1000400 class 0 map 1\n', { statusFormat: 'v2' });
+        assert.strictEqual(only323.guidance, false);
+        // invalid statusFormat falls back to strict
+        assert.strictEqual(yieldMod.normalizeStatusFormat('bogus'), 'strict');
+        // hud-tuning statusFormat v2 drives the service yield
+        const ctxY = setup();
+        try {
+            const cY = ctxY.controller;
+            const nY = ctxY.clock.now;
+            writeJson(ctxY.files.display, { hud: true, hudProfile: 'auto', hudShowLanes: true, hudGoalHint: true });
+            writeJson(ctxY.files.nav, navOk(nY - 200));
+            writeJson(ctxY.files.vehicle, { speedKmh: 60, updatedAt: nY - 100 });
+            writeText(ctxY.files.status, STATUS_075232);
+            cY.step(nY); cY.step(nY + 120);
+            let hY = ctxY.hud();
+            assert.strictEqual(hY.mode, 'nav', 'strict default: 075232 status does not yield');
+            assert.strictEqual(hY.status.statusFormat, 'strict');
+            assert.strictEqual(hY.status.guidanceCandidates.length, 1);
+            writeJson(ctxY.files.tuning, { statusFormat: 'v2' });
+            writeJson(ctxY.files.nav, navOk(nY + 120 - 200));
+            cY.step(nY + 240);
+            hY = ctxY.hud();
+            assert.strictEqual(hY.mode, 'hidden');
+            assert.strictEqual(hY.rejectReason, 'stock_guidance');
+            assert.strictEqual(hY.status.statusFormat, 'v2');
+            writeText(ctxY.files.status, STATUS_063309);
+            writeJson(ctxY.files.nav, navOk(nY + 240 - 200));
+            cY.step(nY + 360);
+            hY = ctxY.hud();
+            assert.strictEqual(hY.mode, 'nav', 'v2 + 063309 status 0/map 0 does not yield');
+            cY.close();
+        } finally {
+            try { fs.rmSync(ctxY.tmp, { recursive: true, force: true }); } catch (e) {}
         }
 
         // U. real cluster-render socket smoke test: hud_nav creates layers on target hud

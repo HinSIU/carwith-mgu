@@ -36,7 +36,7 @@ function goalHintSigOf(state) {
     if (!g) return '';
     // Distance is tracked by distanceText/progressQ; excluding it from hintSig
     // keeps distance-only updates on the small dirty-rect path.
-    return [g.kind || '', g.text || ''].join(':');
+    return [g.kind || '', g.l0 ? 'L0' : '', g.text || ''].join(':');
 }
 
 function hintSigOf(state) {
@@ -44,7 +44,8 @@ function hintSigOf(state) {
     if (src === 'goalHint' && state.goalHint) {
         // The goal-hint copy embeds the formatted distance; keep that out of
         // hintSig so distance-only changes stay on the small dirty-rect path.
-        return 'goalHint|' + (state.goalHint.kind || '') + '|' + (state.goalHint.text || '');
+        return 'goalHint|' + (state.goalHint.kind || '') + '|' + (state.goalHint.l0 ? 'L0' : '') +
+            '|' + (state.goalHint.text || '');
     }
     return src + '|' + (state.hintText || '') + '|' + goalHintSigOf(state);
 }
@@ -172,21 +173,36 @@ function drawSubCopy(cv, font, spec, state) {
     }
 }
 
-function drawMainIcon(cv, font, spec, state, mainLocalX, mainLocalY) {
+function drawMainIcon(cv, font, spec, state) {
     const kind = state.kind || 'unknown';
+    const variant = state.variant || 'action';
+    // approach ALWAYS draws the straight recipe (with target dot, size>=48),
+    // regardless of kind — including unknown split approach.
+    const iconKind = variant === 'approach' ? 'straight' : kind;
     const opts = {
-        variant: state.variant || 'action',
+        variant: variant,
         font: font,
-        navIcon: kind === 'unknown' ? state.navIcon : null,
+        navIcon: (variant !== 'approach' && kind === 'unknown') ? state.navIcon : null,
         roundaboutExit: state.roundaboutExit,
     };
-    icons.drawManeuverIcon(cv, kind, spec.main.x, spec.main.y, spec.main.size, opts);
+    icons.drawManeuverIcon(cv, iconKind, spec.main.x, spec.main.y, spec.main.size, opts);
 }
 
 function drawSubIcon(cv, font, spec, state) {
     if (!spec.sub) return;
     const g = state.goalHint;
     if (!g || !g.kind) return;
+    if (g.kind === 'unknown') {
+        // unknown sub icon uses the L0 original navIcon (contain + halo);
+        // without a usable navIcon the sub icon is omitted (copy still shown).
+        if (!state.navIcon) return;
+        icons.drawManeuverIcon(cv, 'unknown', spec.sub.x, spec.sub.y, spec.sub.size, {
+            variant: 'preview',
+            font: font,
+            navIcon: state.navIcon,
+        });
+        return;
+    }
     icons.drawManeuverIcon(cv, g.kind, spec.sub.x, spec.sub.y, spec.sub.size, {
         variant: 'preview',
         font: font,

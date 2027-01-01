@@ -297,6 +297,67 @@ const isDark = function (r, g, b, a) { return a > 100 && r < 60 && g < 60 && b <
     assert.ok(render.buildVisualKey(a).split('|').length >= 13, 'visualKey has profile|layout|kind|variant|distance|unit|text|roadName|hintSource|hintSig|progressQ|lanesSig|iconL0Sig');
 }
 
+/* ---------- unknown split: approach = straight recipe + L0 sub icon; action = L0 main ---------- */
+{
+    const img = new util.HudCanvas(64, 64);
+    img.fillRect(8, 8, 48, 48, [0, 200, 60, 255]);
+    const navIcon = { w: 64, h: 64, rgba: img.data };
+    const isGreen = function (r, g, b, a) { return g > 150 && r < 80 && b < 120; };
+    // splitUnknown approach: kind unknown, variant approach, goalHint l0 + '前往'
+    const app = render.renderState(baseState({
+        layout: 'L1',
+        kind: 'unknown',
+        variant: 'approach',
+        actionText: '直行',
+        label: '前方路口',
+        goalHint: { kind: 'unknown', l0: true, actionCode: 2, modifierCode: 7, text: '前往', distanceMeters: 2000 },
+        hintSource: 'goalHint',
+        hintText: '随后 前往 2.0 km',
+        navIcon: navIcon,
+        iconL0Sig: 'L0:64x64',
+    }), font);
+    const mcv = app.byName.main.canvas;
+    // main icon MUST be the straight recipe (white + orange target), never the L0 image
+    assert.ok(count(mcv, 20, 20, 100, 100, isWhite) > 100, 'unknown approach main icon is straight recipe');
+    assert.ok(count(mcv, 35, 4, 80, 30, isOrange) > 10, 'unknown approach keeps target dot');
+    assert.strictEqual(count(mcv, 4, 4, 100, 100, isGreen), 0, 'main icon does not use L0 in approach');
+    // sub icon at (4,102)-(52,150) uses L0 original image (contain + halo)
+    assert.ok(count(mcv, 4, 102, 52, 150, isGreen) > 100, 'unknown approach sub icon is L0 image');
+    assert.ok(app.visualKey.indexOf('L0:64x64') >= 0);
+    // without navIcon the sub icon is omitted (no '?' fallback) while copy remains
+    const appNoIcon = render.renderState(baseState({
+        layout: 'L1', kind: 'unknown', variant: 'approach', actionText: '直行', label: '前方路口',
+        goalHint: { kind: 'unknown', l0: true, actionCode: 2, modifierCode: 7, text: '前往', distanceMeters: 2000 },
+        hintSource: 'goalHint', hintText: '随后 前往 2.0 km', navIcon: null, iconL0Sig: '',
+    }), font);
+    const mcv2 = appNoIcon.byName.main.canvas;
+    assert.strictEqual(count(mcv2, 4, 102, 52, 150, isWhite), 0, 'no sub icon without navIcon');
+    assert.strictEqual(count(mcv2, 4, 102, 52, 150, isGreen), 0);
+    // sub copy 随后 前往 2.0 km drawn (text area starts after sub icon)
+    assert.ok(count(mcv2, 56, 132, 250, 162, isWhite) > 30, 'sub copy 随后 前往 2.0 km drawn');
+    // iconL0Sig change changes visualKey (repaint on L0 icon change)
+    const appIcon2 = Object.assign({}, app, { iconL0Sig: 'L0:other' });
+    assert.notStrictEqual(render.buildVisualKey(app), render.buildVisualKey(appIcon2));
+    // action unknown: main icon is L0 original image; no goalHint/sub icon
+    const act = render.renderState(baseState({
+        layout: 'L1', kind: 'unknown', variant: 'action', actionText: '前方路口', label: '前方路口',
+        goalHint: null, hintSource: 'roadName', hintText: '竹园路',
+        navIcon: navIcon, iconL0Sig: 'L0:64x64',
+    }), font);
+    const acv = act.byName.main.canvas;
+    assert.ok(count(acv, 4, 20, 100, 100, isGreen) > 500, 'unknown action main icon L0');
+    assert.strictEqual(count(acv, 4, 102, 52, 150, isGreen) + count(acv, 4, 102, 52, 150, isWhite), 0, 'no sub icon in action');
+    // 0x330-like real modifier 7 unmapped: action copy 前方路口 (hintText roadName)
+    // sub copy fits narrow width: drop distance / shrink handled by drawSubCopy & drawHeader
+    const narrow = render.renderState(baseState({
+        layout: 'L1', kind: 'unknown', variant: 'approach', actionText: '直行', label: '前方路口',
+        goalHint: { kind: 'unknown', l0: true, actionCode: 2, modifierCode: 7, text: '前往', distanceMeters: 2000 },
+        hintSource: 'goalHint', hintText: '随后 前往 2.0 km', navIcon: navIcon, iconL0Sig: 'L0:64x64',
+        lanes: Array.from({ length: 8 }).map(function () { return { info: 'NONE', follows: ['straight'], others: [], hi: false }; }),
+    }), font);
+    assert.ok(narrow.byName.main, '8 lanes still renders');
+}
+
 /* ---------- PNG encode roundtrip ---------- */
 {
     const cv = render.renderState(baseState(), font).byName.main.canvas;

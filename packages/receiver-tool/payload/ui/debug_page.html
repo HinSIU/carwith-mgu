@@ -64,6 +64,13 @@
   </section>
 
   <section class="card">
+    <h2>标定材料（隐私）</h2>
+    <div class="hint">视觉车道/ETA 自动标定转储的裁剪图像与诊断（本地只读）。<b>可能包含屏幕内容、路名等隐私信息</b>，仅用于本地调参，请勿公开传播；调试结束后可在车机删除。</div>
+    <div class="hint">调试数据包默认不包含标定材料；如确需附带，请主动使用 <a href="/api/bundle?calib=1">下载含最新标定材料的数据包</a>（数据包含隐私警告）。</div>
+    <div id="calibList"><div class="hint">加载中…</div></div>
+  </section>
+
+  <section class="card">
     <h2>实时调试数据</h2>
     <div class="hint">每 2 秒自动刷新；仅显示当前车机内存中的只读调试数据。</div>
     <pre id="debug">加载中…</pre>
@@ -140,13 +147,41 @@
       $('logsHint').textContent = '日志暂不可用';
     });
   }
+  function refreshCalib() {
+    return getJson('/api/calib').then(function (data) {
+      var entries = data.entries || [];
+      if (!entries.length) {
+        $('calibList').innerHTML = '<div class="hint">暂无标定材料（' + safe(data.dir || '') + '）</div>';
+        return;
+      }
+      var html = [];
+      for (var i = 0; i < Math.min(entries.length, 6); i++) {
+        var e = entries[i];
+        var files = e.files || [];
+        html.push('<div class="hint">' + safe(e.name) + ' · ' + Math.round((e.size || 0) / 1024) + ' KB</div>');
+        html.push('<div class="actions">');
+        for (var j = 0; j < files.length; j++) {
+          var f = files[j];
+          var href = '/api/calib/' + encodeURIComponent(e.name) + '/' + encodeURIComponent(f.name);
+          html.push('<a class="btn ghost" href="' + href + '" target="_blank" rel="noreferrer">' + safe(f.name) +
+            ' (' + Math.round((f.size || 0) / 1024) + ' KB)</a>');
+        }
+        html.push('</div>');
+      }
+      $('calibList').innerHTML = html.join('');
+    }).catch(function (error) {
+      $('calibList').innerHTML = '<div class="hint err">读取标定材料失败：' + safe(error.message) + '</div>';
+    });
+  }
   $('refreshLogs').addEventListener('click', refreshLogs);
   refreshStatus();
   refreshDebug();
   refreshLogs();
+  refreshCalib();
   setInterval(refreshStatus, 2000);
   setInterval(refreshDebug, 2000);
   setInterval(refreshLogs, 15000);
+  setInterval(refreshCalib, 30000);
 })();
 </script>
 </body>

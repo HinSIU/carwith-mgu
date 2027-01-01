@@ -106,7 +106,7 @@ class DiagCollectorTests(unittest.TestCase):
             def runner(args):
                 calls.append(list(args))
                 # First attempt (--since @epoch) is rejected; the collector must
-                # retry with -n 3000.
+                # retry with the capped fallback -n 600 (was 3000).
                 if "--since" in args:
                     return 1, "unknown option"
                 return 0, "fallback log"
@@ -126,11 +126,11 @@ class DiagCollectorTests(unittest.TestCase):
             self.assertIn("@1699999880", calls[0])
             fallback = calls[1]
             self.assertNotIn("--since", fallback)
-            self.assertEqual(fallback[-2:], ["-n", "3000"])
+            self.assertEqual(fallback[-2:], ["-n", "600"])
             with tarfile.open(output) as archive:
                 text = archive.extractfile("commands/journal-mediasource.txt").read().decode("utf-8")
                 self.assertIn("fallback log", text)
-                self.assertIn("-n 3000", text)
+                self.assertIn("-n 600", text)
 
     def test_default_mediasource_commands_match_web_bundle(self):
         commands = {name: list(args) for name, args in DEFAULT_COMMANDS}
@@ -154,7 +154,8 @@ class DiagCollectorTests(unittest.TestCase):
                      "carwith-vision", "carwith-cluster-eta"):
             self.assertIn(unit, status)
         show_props = ("ActiveState,SubState,UnitFileState,LoadState,NRestarts,"
-                      "ExecMainStartTimestamp,ExecMainStatus,Result,MainPID")
+                      "ExecMainStartTimestamp,ExecMainStatus,Result,MainPID,"
+                      "ExecMainStartTimestampMonotonic,ActiveEnterTimestampMonotonic,Restart")
         for name, unit in (("systemctl-show-hud", "carwith-hud"),
                            ("systemctl-show-vision", "carwith-vision"),
                            ("systemctl-show-cluster-eta", "carwith-cluster-eta")):
@@ -272,6 +273,213 @@ class DiagCollectorTests(unittest.TestCase):
                 self.assertEqual(summary["runtime"]["templatesLoaded"], True)
                 self.assertEqual(len(summary["sha256"]), 64)
                 self.assertEqual(summary["note"], "template data not collected")
+
+    def test_new_reboot_evidence_commands_and_journal_caps(self):
+        from diag import system_diag
+        commands = {name: list(args) for name, args in DEFAULT_COMMANDS}
+        for name in ("journal-previous-boot-errors", "journal-previous-boot-kernel",
+                     "journal-previous-boot-critical", "journal-current-kernel-tail",
+                     "journal-current-kernel-critical", "journal-storage", "pstore-list",
+                     "watchdog-status", "thermal-zones", "power-supply", "last-boots"):
+            self.assertIn(name, commands)
+        errs = commands["journal-previous-boot-errors"]
+        self.assertEqual(errs[errs.index("-b") + 1], "-1")
+        self.assertEqual(errs[errs.index("-p") + 1], "err")
+        self.assertEqual(errs[errs.index("-n") + 1], "80")
+        kernel = commands["journal-previous-boot-kernel"]
+        self.assertEqual(kernel[kernel.index("-b") + 1], "-1")
+        self.assertIn("-k", kernel)
+        self.assertEqual(kernel[kernel.index("-n") + 1], "200")
+        critical = commands["journal-previous-boot-critical"]
+        self.assertEqual(critical[critical.index("-b") + 1], "-1")
+        self.assertIn("-g", critical)
+        grep = critical[critical.index("-g") + 1]
+        for word in ("panic", "Oops", "watchdog", "thermal", "oom", "Out of memory",
+                     "killed process", "reboot", "Call Trace"):
+            self.assertIn(word, grep)
+        self.assertEqual(grep, system_diag.CRITICAL_GREP)
+        tail = commands["journal-current-kernel-tail"]
+        self.assertEqual(tail[tail.index("-b") + 1], "0")
+        self.assertIn("-k", tail)
+        self.assertEqual(tail[tail.index("-n") + 1], "100")
+        self.assertIn("-g", commands["journal-current-kernel-critical"])
+        self.assertEqual(commands["journal-storage"], ["journalctl", "--disk-usage"])
+        self.assertIn("/sys/fs/pstore", commands["pstore-list"])
+        self.assertTrue(any("/sys/class/watchdog" in arg for arg in commands["watchdog-status"]))
+        self.assertTrue(any("thermal_zone" in arg for arg in commands["thermal-zones"]))
+        self.assertTrue(any("power_supply" in arg for arg in commands["power-supply"]))
+        self.assertEqual(commands["last-boots"], ["last", "-x", "-n", "20"])
+        # journal-carwith / journal-mediasource are now explicitly capped at -n 400
+        carwith = commands["journal-carwith"]
+        self.assertEqual(carwith[carwith.index("-n") + 1], "400")
+        self.assertIn("__SINCE__", carwith)
+        mediasource = commands["journal-mediasource"]
+        self.assertEqual(mediasource[mediasource.index("-n") + 1], "400")
+        self.assertIn("__SINCE__", mediasource)
+        # fallback for an explicit -n 400 command stays within 600 (not 3000)
+        calls = []
+
+        def runner(args):
+            calls.append(list(args))
+            if "--since" in args:
+                return 1, "unknown option"
+            return 0, "fallback log"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            collector = DiagCollector(
+                root=Path(tmp) / "target",
+                output=Path(tmp) / "out/diag.tgz",
+                commands=(("journal-carwith", carwith),),
+                runner=runner,
+            )
+            collector.collect()
+            fallback = calls[1]
+            self.assertNotIn("--since", fallback)
+            self.assertEqual(fallback[fallback.index("-n") + 1], "600")
+            self.assertEqual(fallback.count("-n"), 1)
+
+    def test_light_mode_skips_heavy_commands_and_large_files(self):
+        from diag import boot_state
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "target"
+            cfg = root / "var/opt/carwith"
+            run = root / "run/carwith"
+            cfg.mkdir(parents=True)
+            run.mkdir(parents=True)
+            (run / "status.json").write_text('{"state":"RUNNING"}\n', encoding="utf-8")
+            (run / "media-cover.bin").write_bytes(b"\x89PNG\r\n")
+            (run / "nav-icon.png").write_bytes(b"\x89PNG\r\n\x1a\nicon")
+            (cfg / "config.json").write_text('{"version":1,"mode":"hotspot","psk":"secret"}\n', encoding="utf-8")
+            (cfg / "vision-config.json").write_text('{"lane":{}}\n', encoding="utf-8")
+            captures = cfg / "captures"
+            captures.mkdir()
+            (captures / "transport-1.bin").write_bytes(b"x" * 4096)
+            # bootstate: two boots -> archive of boot-old under diagnostics/boots/
+            state_dir = cfg / "diagnostics" / "bootstate"
+            boot_state.record_heartbeat(state_dir, now_ms=1_700_000_000_000,
+                                        boot_id_value="boot-old", kernel_tail_provider=lambda: "old kernel line\n",
+                                        uptime=10.0)
+            boot_state.record_heartbeat(state_dir, now_ms=1_700_000_100_000,
+                                        boot_id_value="boot-new", kernel_tail_provider=lambda: "new kernel line\n",
+                                        uptime=5.0)
+            calls = []
+
+            def runner(args):
+                calls.append(list(args))
+                return 0, "output of " + args[0]
+
+            output = base / "out/light.tgz"
+            collector = DiagCollector(root=root, output=output, runner=runner, light=True)
+            collector.collect()
+            self.assertFalse(any(args[:2] == ["systemctl", "status"] and "carwith-navd" in args
+                                 for args in calls), "systemctl-status ran in light mode")
+            self.assertFalse(any(args[0] == "busctl" for args in calls), "busctl ran in light mode")
+            self.assertFalse(any(args[0] == "nft" for args in calls), "nft ran in light mode")
+            self.assertFalse(any("p2p_probe" in " ".join(args) for args in calls), "p2p probe ran in light mode")
+            self.assertFalse(any(args[0] == "journalctl" and "carwith-netd" in args for args in calls),
+                             "journal-carwith ran in light mode")
+            with tarfile.open(output) as archive:
+                names = set(archive.getnames())
+                self.assertIn("commands/journal-hud.txt", names)
+                self.assertIn("commands/pstore-list.txt", names)
+                self.assertIn("files/run/carwith/status.json", names)
+                self.assertNotIn("files/run/carwith/media-cover.bin", names)
+                self.assertNotIn("files/run/carwith/nav-icon.png", names)
+                self.assertNotIn("files/var/opt/carwith/config.json", names)
+                self.assertNotIn("files/var/opt/carwith/vision-config.json", names)
+                self.assertFalse(any("captures/" in name for name in names), "captures bundled in light mode")
+                self.assertIn("bootstate.json", names)
+                self.assertIn("previous-boot-state.json", names)
+                self.assertIn("previous-boot-kernel-tail.txt", names)
+                doc = json.loads(archive.extractfile("bootstate.json").read().decode("utf-8"))
+                self.assertTrue(doc["available"])
+                self.assertTrue(doc["currentPresent"])
+                self.assertEqual(doc["current"]["bootId"], "boot-new")
+                self.assertEqual(doc["previousBootId"], "boot-old")
+                self.assertEqual(doc["archives"][0]["bootId"], "boot-old")
+                prev = json.loads(archive.extractfile("previous-boot-state.json").read().decode("utf-8"))
+                self.assertTrue(prev["available"])
+                self.assertEqual(prev["bootId"], "boot-old")
+                self.assertEqual(prev["state"]["bootId"], "boot-old")
+                self.assertEqual(prev["state"]["uptimeSeconds"], 10.0)
+                self.assertIn("old kernel line",
+                              archive.extractfile("previous-boot-kernel-tail.txt").read().decode("utf-8"))
+                meta = json.loads(archive.extractfile("meta.json").read().decode("utf-8"))
+                self.assertTrue(any("(light)" in item for item in meta["skipped"]))
+            # full mode still includes captures + config and heavy commands
+            calls.clear()
+            full_output = base / "out/full.tgz"
+            collector = DiagCollector(root=root, output=full_output, runner=runner)
+            collector.collect()
+            with tarfile.open(full_output) as archive:
+                names = set(archive.getnames())
+                self.assertIn("files/run/carwith/media-cover.bin", names)
+                self.assertIn("files/var/opt/carwith/config.json", names)
+                self.assertTrue(any("captures/" in name for name in names))
+
+    def test_light_missing_commands_record_exit_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            output = base / "out/diag.tgz"
+            collector = DiagCollector(
+                root=base / "target",
+                output=output,
+                commands=(("pstore-list", ["ls", "-la", "/sys/fs/pstore"]),),
+                runner=lambda args: (-1, "command not available: " + " ".join(args)),
+            )
+            collector.collect()
+            with tarfile.open(output) as archive:
+                text = archive.extractfile("commands/pstore-list.txt").read().decode("utf-8")
+                self.assertIn("[exit -1]", text)
+                self.assertIn("command not available", text)
+                # bootstate absent -> structured summary files still written
+                boot = json.loads(archive.extractfile("bootstate.json").read().decode("utf-8"))
+                self.assertFalse(boot["available"])
+                self.assertTrue(boot["error"])
+                prev = json.loads(archive.extractfile("previous-boot-state.json").read().decode("utf-8"))
+                self.assertFalse(prev["available"])
+                self.assertTrue(prev["error"])
+
+    def test_eta_templates_summary_cached_by_mtime_and_size(self):
+        import hashlib as hashlib_mod
+        import os as os_mod
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "target"
+            cfg = root / "var/opt/carwith"
+            cfg.mkdir(parents=True)
+            templates = cfg / "eta-templates.json"
+            raw = ('{"version":1,"width":16,"height":24,"chars":["0"],'
+                   '"templates":{"0":"SECRET0"}}').encode("utf-8")
+            templates.write_bytes(raw)
+            original = hashlib_mod.sha256
+            calls = []
+
+            def counting_sha256(data=b"", *args, **kwargs):
+                calls.append(len(data) if hasattr(data, "__len__") else 0)
+                return original(data, *args, **kwargs)
+
+            with mock.patch("diag.collect_diag.hashlib.sha256", side_effect=counting_sha256):
+                DiagCollector(root=root, output=base / "out/a.tgz", commands=()).collect()
+                self.assertEqual(len(calls), 1, "first collect hashes eta-templates once")
+                DiagCollector(root=root, output=base / "out/b.tgz", commands=()).collect()
+                self.assertEqual(len(calls), 1, "unchanged (mtime_ns,size) reuses cached sha256")
+                stat = templates.stat()
+                # change content but keep byte size; bump mtime_ns explicitly
+                changed = raw.replace(b"SECRET0", b"SECRET1")
+                self.assertEqual(len(changed), len(raw))
+                templates.write_bytes(changed)
+                os_mod.utime(str(templates), ns=(stat.st_atime_ns, stat.st_mtime_ns + 5_000_000_000))
+                out = base / "out/c.tgz"
+                DiagCollector(root=root, output=out, commands=()).collect()
+                self.assertEqual(len(calls), 2, "changed file is re-hashed")
+                with tarfile.open(out) as archive:
+                    summary = json.loads(archive.extractfile(
+                        "files/var/opt/carwith/eta-templates.summary.json").read().decode("utf-8"))
+                    self.assertEqual(summary["sha256"], original(changed).hexdigest())
+                    self.assertNotIn("SECRET1", json.dumps(summary))
 
     def test_journal_without_transport_uses_relative_window(self):
         with tempfile.TemporaryDirectory() as tmp:

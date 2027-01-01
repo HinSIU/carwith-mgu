@@ -222,6 +222,87 @@ def build_blocked_frame(seq=1):
     return build_lane_frame(layout="full", kinds=kinds, colors=colors, blocked=[0, 3], seq=seq)
 
 
+def _draw_lane_cells_inside(b, x0, y0, x1, y1, kinds, colors=None, cell_w=44, cell_h=38):
+    """Draw an equal-width lane strip with separators inside [x0..x1]x[y0..y1]."""
+    n = len(kinds)
+    cols = _cell_colors(n, colors)
+    total_w = n * cell_w
+    sx0 = x0 + max(0, ((x1 - x0) - total_w) // 2)
+    sy0 = y0 + max(0, ((y1 - y0) - cell_h) // 2)
+    sep_color = (95, 104, 116)
+    for i in range(n + 1):
+        bx = sx0 + i * cell_w - 1
+        b.fill_vline(bx, sy0 - 4, sy0 + cell_h + 4, 2, sep_color)
+    for i in range(n):
+        cx0 = sx0 + i * cell_w + 6
+        cx1 = sx0 + (i + 1) * cell_w - 6
+        cy0 = sy0 + 3
+        cy1 = sy0 + cell_h - 3
+        b.draw_template(kinds[i], cx0, cy0, cx1, cy1, cols[i])
+
+
+def build_lane_subroi_rim_frame(seq=1):
+    """Realistic full-layout frame: the lane card occupies only a sub-area of
+    the ROI, while bright horizontal map lines outside the card cross the ROI.
+    Rim-strip mode must remove the map lines and still detect the lane strip."""
+    b = FrameBuilder(_W, _H, "bgra32", (18, 22, 28))
+    roi = roi_px("laneFullCard")
+    # bright map horizontal road lines outside the card (rim rows)
+    for off in (0, 1, 2, 3, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15):
+        b.fill_rect(roi["x"] + 6, roi["y"] + off, roi["x"] + roi["w"] - 6, roi["y"] + off + 1, (236, 240, 244))
+    for off in (96, 97, 100, 101, 104, 105, 106, 107):
+        b.fill_rect(roi["x"] + 6, roi["y"] + off, roi["x"] + roi["w"] - 6, roi["y"] + off + 1, (236, 240, 244))
+    # card sub-area in the middle of the ROI
+    cx0, cy0 = roi["x"] + 110, roi["y"] + 24
+    cx1, cy1 = roi["x"] + roi["w"] - 110, roi["y"] + 90
+    b.fill_rect(cx0, cy0, cx1, cy1, (26, 30, 38))
+    _draw_lane_cells_inside(b, cx0, cy0, cx1, cy1,
+                            ["left", "straight", "straight", "right"],
+                            ["optional", "highlight", "optional", "optional"])
+    return b.frame(seq=seq)
+
+
+def build_lane_dual_bg_frame(seq=1):
+    """ROI border spans a dark card area (65%) and a bright backdrop (35%):
+    dualBg accepts both as background so the arrow strip stays foreground."""
+    b = FrameBuilder(_W, _H, "bgra32", (18, 22, 28))
+    roi = roi_px("laneFullCard")
+    split_x = roi["x"] + int(roi["w"] * 0.65)
+    b.fill_rect(roi["x"], roi["y"], split_x, roi["y"] + roi["h"], (18, 22, 28))
+    b.fill_rect(split_x, roi["y"], roi["x"] + roi["w"], roi["y"] + roi["h"], (176, 220, 240))
+    _draw_lane_cells_inside(b, roi["x"] + 20, roi["y"] + 20, split_x - 12, roi["y"] + roi["h"] - 20,
+                            ["left", "straight", "right"],
+                            ["optional", "highlight", "optional"],
+                            cell_w=40, cell_h=40)
+    return b.frame(seq=seq)
+
+
+def build_lane_split_clip_frame(seam_x=1000, seq=1):
+    """Split layout where the S3 lane card sits in the left pane and the right
+    pane is bright; clipToSeam keeps the ROI/analysis left of seam-8."""
+    b = FrameBuilder(_W, _H, "bgra32", (18, 22, 28))
+    b.fill_rect(0, 0, seam_x, _H, (18, 22, 28))
+    b.fill_rect(seam_x, 0, _W, _H, (86, 92, 100))
+    roi = roi_px("laneSplitTopCenter")
+    # card only in the left pane (does not cross the seam)
+    cx0, cy0 = max(roi["x"], 280), roi["y"]
+    cx1, cy1 = seam_x - 12, roi["y"] + roi["h"]
+    b.fill_rect(cx0, cy0, cx1, cy1, (26, 30, 38))
+    _draw_lane_cells_inside(b, cx0, cy0, cx1, cy1,
+                            ["left", "straight", "straight", "right"],
+                            ["optional", "highlight", "optional", "optional"])
+    return b.frame(seq=seq)
+
+
+def build_lane_all_horizontal_lines_frame(seq=1):
+    """Negative: foreground is only long bright horizontal lines (rim rows)."""
+    b = FrameBuilder(_W, _H, "bgra32", (18, 22, 28))
+    roi = roi_px("laneFullCard")
+    for off in range(8, roi["h"] - 8, 6):
+        b.fill_rect(roi["x"] + 8, roi["y"] + off, roi["x"] + roi["w"] - 8, roi["y"] + off + 3, (240, 244, 248))
+    return b.frame(seq=seq)
+
+
 def build_road_spray_frame(seq=1):
     # split layout with no lane strip in either split ROI; sprayed arrow outside
     b = FrameBuilder(_W, _H, "bgra32", (18, 22, 28))

@@ -23,13 +23,34 @@ DEFAULT_LANE_CONFIG = {
     "perimeterMin": 0.58,
     "perimeterTol": 60.0,
     "borderInset": 4,
+    "rimMode": "strip",
+    "dualBg": True,
+    "clipToSeam": True,
+    "rimWidthFrac": 0.32,
+    "rimRowRejectFrac": 0.30,
+    "rimExtremeFrac": 0.85,
 }
 DEFAULT_ETA_CONFIG = {
     "exclude": [],
     "textAreas": [],
     "filterNoise": True,
     "nccMin": None,
+    "segmentMode": "components",
+    "charGapMergePx": 0,
+    "valleyRatio": 0.15,
+    "multiThreshold": False,
 }
+DEFAULT_CALIB_CONFIG = {
+    "autoDump": True,
+    "outDir": "/var/opt/carwith/calib",
+    "minIntervalMs": 300000,
+    "maxEntries": 6,
+    "maxTotalBytes": 12582912,
+    "includeFullThumb": True,
+    "includeFullHd": False,
+    "includeMasks": True,
+}
+PANE_VALUES = ("left", "right")
 
 
 def _is_number(v):
@@ -52,8 +73,23 @@ def _valid_pct_rect(obj):
     return True
 
 
-def _norm_rect(obj):
-    return {k: float(obj[k]) for k in ("x", "y", "w", "h")}
+def _norm_rect(obj, allow_layout=False):
+    out = {k: float(obj[k]) for k in ("x", "y", "w", "h")}
+    if isinstance(obj.get("pane"), str):
+        out["pane"] = obj["pane"]
+    if allow_layout and isinstance(obj.get("layout"), str):
+        out["layout"] = obj["layout"]
+    return out
+
+
+def _valid_rect_ext(obj, allow_layout=False):
+    if not _valid_pct_rect(obj):
+        return False
+    if "pane" in obj and obj.get("pane") not in PANE_VALUES:
+        return False
+    if allow_layout and "layout" in obj and obj.get("layout") not in ("full", "split"):
+        return False
+    return True
 
 
 def load_json_file(path, default=None):
@@ -69,7 +105,7 @@ def parse_config(config_path=None):
     Returns {"rois": {...}, "lane": {...}, "eta": {...}, "errors": [...]}
     where lane/eta only contain validated overrides and errors are messages.
     """
-    out = {"rois": {}, "lane": {}, "eta": {}, "errors": []}
+    out = {"rois": {}, "lane": {}, "eta": {}, "calib": {}, "errors": []}
     if not config_path or not Path(config_path).is_file():
         return out
     cfg = load_json_file(config_path)
@@ -109,6 +145,28 @@ def parse_config(config_path=None):
                     out["lane"]["borderInset"] = int(v)
                 else:
                     out["errors"].append("lane.borderInset ignored: %r" % (v,))
+            if "rimMode" in lane:
+                v = lane.get("rimMode")
+                if v in ("strip", "reject"):
+                    out["lane"]["rimMode"] = v
+                else:
+                    out["errors"].append("lane.rimMode ignored: %r" % (v,))
+            for key in ("dualBg", "clipToSeam"):
+                if key in lane:
+                    v = lane.get(key)
+                    if isinstance(v, bool):
+                        out["lane"][key] = v
+                    else:
+                        out["errors"].append("lane.%s ignored: %r" % (key, v))
+            for key, lo, hi in (("rimWidthFrac", 0.05, 0.9),
+                                ("rimRowRejectFrac", 0.05, 1.0),
+                                ("rimExtremeFrac", 0.5, 1.0)):
+                if key in lane:
+                    v = lane.get(key)
+                    if _is_number(v) and lo <= float(v) <= hi:
+                        out["lane"][key] = float(v)
+                    else:
+                        out["errors"].append("lane.%s ignored: %r" % (key, v))
 
     eta = cfg.get("eta")
     if eta is not None:
@@ -124,8 +182,8 @@ def parse_config(config_path=None):
                     continue
                 valid = []
                 for idx, rect in enumerate(items):
-                    if _valid_pct_rect(rect):
-                        valid.append(_norm_rect(rect))
+                    if _valid_rect_ext(rect, allow_layout=(key == "textAreas")):
+                        valid.append(_norm_rect(rect, allow_layout=(key == "textAreas")))
                     else:
                         out["errors"].append("eta.%s[%d] ignored" % (key, idx))
                 out["eta"][key] = valid
@@ -141,6 +199,58 @@ def parse_config(config_path=None):
                     out["eta"]["nccMin"] = float(v)
                 else:
                     out["errors"].append("eta.nccMin ignored: %r" % (v,))
+            if "segmentMode" in eta:
+                v = eta.get("segmentMode")
+                if v in ("components", "projection"):
+                    out["eta"]["segmentMode"] = v
+                else:
+                    out["errors"].append("eta.segmentMode ignored: %r" % (v,))
+            if "charGapMergePx" in eta:
+                v = eta.get("charGapMergePx")
+                if _is_number(v) and 0.0 <= float(v) <= 2.0:
+                    out["eta"]["charGapMergePx"] = float(v)
+                else:
+                    out["errors"].append("eta.charGapMergePx ignored: %r" % (v,))
+            if "valleyRatio" in eta:
+                v = eta.get("valleyRatio")
+                if _is_number(v) and 0.01 <= float(v) <= 0.5:
+                    out["eta"]["valleyRatio"] = float(v)
+                else:
+                    out["errors"].append("eta.valleyRatio ignored: %r" % (v,))
+            if "multiThreshold" in eta:
+                v = eta.get("multiThreshold")
+                if isinstance(v, bool):
+                    out["eta"]["multiThreshold"] = v
+                else:
+                    out["errors"].append("eta.multiThreshold ignored: %r" % (v,))
+
+    calib = cfg.get("calib")
+    if calib is not None:
+        if not isinstance(calib, dict):
+            out["errors"].append("calib config ignored: not an object")
+        else:
+            for key in ("autoDump", "includeFullThumb", "includeFullHd", "includeMasks"):
+                if key in calib:
+                    v = calib.get(key)
+                    if isinstance(v, bool):
+                        out["calib"][key] = v
+                    else:
+                        out["errors"].append("calib.%s ignored: %r" % (key, v))
+            if "outDir" in calib:
+                v = calib.get("outDir")
+                if isinstance(v, str) and v.strip() and len(v) <= 200:
+                    out["calib"]["outDir"] = v.strip()
+                else:
+                    out["errors"].append("calib.outDir ignored: %r" % (v,))
+            for key, lo, hi in (("minIntervalMs", 1000, 86400000),
+                                ("maxEntries", 1, 64),
+                                ("maxTotalBytes", 262144, 268435456)):
+                if key in calib:
+                    v = calib.get(key)
+                    if _is_number(v) and float(v) == int(v):
+                        out["calib"][key] = int(max(lo, min(hi, float(v))))
+                    else:
+                        out["errors"].append("calib.%s ignored: %r" % (key, v))
     return out
 
 
@@ -148,13 +258,20 @@ def effective_config(parsed):
     """Merge validated overrides with defaults into a summary."""
     lane = dict(DEFAULT_LANE_CONFIG)
     lane.update(parsed.get("lane") or {})
+    eta_parsed = parsed.get("eta") or {}
     eta = {
-        "exclude": list((parsed.get("eta") or {}).get("exclude", [])),
-        "textAreas": list((parsed.get("eta") or {}).get("textAreas", [])),
-        "filterNoise": (parsed.get("eta") or {}).get("filterNoise", DEFAULT_ETA_CONFIG["filterNoise"]),
-        "nccMin": (parsed.get("eta") or {}).get("nccMin", DEFAULT_ETA_CONFIG["nccMin"]),
+        "exclude": list(eta_parsed.get("exclude", [])),
+        "textAreas": list(eta_parsed.get("textAreas", [])),
+        "filterNoise": eta_parsed.get("filterNoise", DEFAULT_ETA_CONFIG["filterNoise"]),
+        "nccMin": eta_parsed.get("nccMin", DEFAULT_ETA_CONFIG["nccMin"]),
+        "segmentMode": eta_parsed.get("segmentMode", DEFAULT_ETA_CONFIG["segmentMode"]),
+        "charGapMergePx": eta_parsed.get("charGapMergePx", DEFAULT_ETA_CONFIG["charGapMergePx"]),
+        "valleyRatio": eta_parsed.get("valleyRatio", DEFAULT_ETA_CONFIG["valleyRatio"]),
+        "multiThreshold": eta_parsed.get("multiThreshold", DEFAULT_ETA_CONFIG["multiThreshold"]),
     }
-    return {"lane": lane, "eta": eta, "rois": dict(parsed.get("rois") or {})}
+    calib = dict(DEFAULT_CALIB_CONFIG)
+    calib.update(parsed.get("calib") or {})
+    return {"lane": lane, "eta": eta, "calib": calib, "rois": dict(parsed.get("rois") or {})}
 
 
 def load_rois(path, config_path=None):
@@ -208,20 +325,48 @@ def load_rois(path, config_path=None):
     }
 
 
-def pct_rect_to_px(roi, frame_w, frame_h):
-    x = int(round(roi["x"] / 100.0 * frame_w))
+def pct_rect_to_px(roi, frame_w, frame_h, seam_x=None):
+    """Percent rect -> pixel rect (legacy signature kept).
+
+    Optional roi["pane"] = "left" | "right": percentages are relative to the
+    pane [0, seam_x) / [seam_x, frame_w].  Without a valid seam_x the rect
+    falls back to full-frame percentages and records paneApplied=False.
+    """
+    pane = roi.get("pane") if isinstance(roi.get("pane"), str) else None
+    base_x = 0
+    base_w = frame_w
+    pane_applied = True
+    if pane in PANE_VALUES:
+        seam = seam_x
+        if isinstance(seam, bool) or not isinstance(seam, (int, float)) or not (0 < int(seam) < frame_w):
+            pane_applied = False
+        else:
+            seam_i = int(seam)
+            if pane == "left":
+                base_x = 0
+                base_w = seam_i
+            else:
+                base_x = seam_i
+                base_w = frame_w - seam_i
+    x = base_x + int(round(roi["x"] / 100.0 * base_w))
+    x2 = base_x + int(round((roi["x"] + roi["w"]) / 100.0 * base_w))
     y = int(round(roi["y"] / 100.0 * frame_h))
-    x2 = int(round((roi["x"] + roi["w"]) / 100.0 * frame_w))
     y2 = int(round((roi["y"] + roi["h"]) / 100.0 * frame_h))
     x = max(0, min(frame_w - 1, x))
     y = max(0, min(frame_h - 1, y))
     x2 = max(x + 1, min(frame_w, x2))
     y2 = max(y + 1, min(frame_h, y2))
-    return {
+    out = {
         "name": roi["name"],
         "pct": {"x": roi["x"], "y": roi["y"], "w": roi["w"], "h": roi["h"]},
         "x": x, "y": y, "w": x2 - x, "h": y2 - y,
     }
+    if pane in PANE_VALUES:
+        out["pane"] = pane
+        out["paneApplied"] = bool(pane_applied)
+        if pane_applied:
+            out["seamX"] = int(seam_x)
+    return out
 
 
 def rois_for_state(rois, state):

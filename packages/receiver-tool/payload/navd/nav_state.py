@@ -16,6 +16,9 @@ from common.carlife_protocol import (
 NAV_CANDIDATE_SERVICES = (0x10026, 0x10030)
 MAPPING_VERSION = "candidate-v0"
 STALE_MS = 6000
+HOLD_MOVING_MS = 20000
+HOLD_STOPPED_MS = 60000
+STOP_SPEED_KMH = 5
 MAX_STRING = 256
 MAX_DISTANCE = 10000000
 
@@ -169,6 +172,10 @@ def _empty_state(source):
         "version": 1,
         "active": False,
         "stale": False,
+        "held": False,
+        "holdMode": "",
+        "holdUntil": 0,
+        "sourceAgeMs": None,
         "source": source,
         "mappingVersion": MAPPING_VERSION,
         "timestamp": 0,
@@ -199,8 +206,13 @@ def _empty_state(source):
 class NavTracker:
     """Turn CarWith control messages into a bounded NavState."""
 
-    def __init__(self, stale_ms=STALE_MS, source="carwith-amap"):
+    def __init__(self, stale_ms=STALE_MS, source="carwith-amap",
+                 hold_moving_ms=HOLD_MOVING_MS, hold_stopped_ms=HOLD_STOPPED_MS,
+                 stop_speed_kmh=STOP_SPEED_KMH):
         self.stale_ms = int(stale_ms)
+        self.hold_moving_ms = int(hold_moving_ms)
+        self.hold_stopped_ms = int(hold_stopped_ms)
+        self.stop_speed_kmh = float(stop_speed_kmh)
         self.source = source
         self.state = _empty_state(source)
         self.last_update_ms = None
@@ -215,6 +227,10 @@ class NavTracker:
         state = self.state
         state["active"] = False
         state["stale"] = bool(stale)
+        state["held"] = False
+        state["holdMode"] = ""
+        state["holdUntil"] = 0
+        state["sourceAgeMs"] = None
         state["timestamp"] = int(now_ms)
         state["maneuver"] = _empty_state(self.source)["maneuver"]
         state["distanceToManeuverMeters"] = None
@@ -244,6 +260,10 @@ class NavTracker:
             if active:
                 self.state["active"] = True
                 self.state["stale"] = False
+                self.state["held"] = False
+                self.state["holdMode"] = ""
+                self.state["holdUntil"] = 0
+                self.state["sourceAgeMs"] = 0
                 self.state["timestamp"] = now_ms
                 self.state["raw"]["modules"] = modules
                 self.last_update_ms = now_ms
@@ -269,6 +289,10 @@ class NavTracker:
                 return events
             self.state["active"] = True
             self.state["stale"] = False
+            self.state["held"] = False
+            self.state["holdMode"] = ""
+            self.state["holdUntil"] = 0
+            self.state["sourceAgeMs"] = 0
             self.state["timestamp"] = now_ms
             self.state["maneuver"]["actionCode"] = candidate["actionCode"]
             self.state["maneuver"]["modifierCode"] = candidate["modifierCode"]
@@ -304,16 +328,66 @@ class NavTracker:
 
         return events
 
-    def tick(self, now_ms):
+    def tick(self, now_ms, speed_kmh=None, speed_fresh=False):
+        """Advance the source-freshness state machine.
+
+        States:
+          fresh : age <= stale_ms (stale=false, held=false)
+          held  : stale_ms < age <= hold limit (stale=true, held=true, fields kept)
+          clear : age > hold limit (all nav fields cleared, stale=true)
+
+        The hold limit is hold_stopped_ms when a fresh vehicle speed says the car
+        is stopped (<= stop_speed_kmh), otherwise hold_moving_ms.  Events are
+        emitted only on state transitions (entering held, expiring to clear) so
+        consumers do not see per-tick event spam.
+        """
         now_ms = int(now_ms)
-        if self.state["active"] and self.last_update_ms is not None and now_ms - self.last_update_ms > self.stale_ms:
-            self._clear_fields(now_ms, stale=True)
-            return [{"event": "clear", "reason": "stale", "state": self.snapshot()}]
-        return []
+        state = self.state
+        if not state.get("active") or self.last_update_ms is None:
+            return []
+        age = now_ms - self.last_update_ms
+        if age <= self.stale_ms:
+            was_held = bool(state.get("held"))
+            was_stale = bool(state.get("stale"))
+            state["stale"] = False
+            state["held"] = False
+            state["holdMode"] = ""
+            state["holdUntil"] = 0
+            state["sourceAgeMs"] = max(0, int(age))
+            if was_held or was_stale:
+                return [{"event": "nav", "reason": "fresh", "state": self.snapshot()}]
+            return []
+
+        stopped = False
+        if speed_fresh and isinstance(speed_kmh, (int, float)) and not isinstance(speed_kmh, bool):
+            stopped = float(speed_kmh) <= self.stop_speed_kmh
+        limit = self.hold_stopped_ms if stopped else self.hold_moving_ms
+        if age <= limit:
+            mode = "stopped" if stopped else "moving"
+            entering = not bool(state.get("held"))
+            state["stale"] = True
+            state["held"] = True
+            state["holdMode"] = mode
+            state["holdUntil"] = int(self.last_update_ms + limit)
+            state["sourceAgeMs"] = int(age)
+            if entering:
+                return [{"event": "hold", "reason": "source_silent",
+                         "holdMode": mode, "holdUntil": state["holdUntil"],
+                         "state": self.snapshot()}]
+            return []
+
+        was_held = bool(state.get("held"))
+        prev_mode = state.get("holdMode") or ""
+        self._clear_fields(now_ms, stale=True)
+        reason = "hold_expired" if (was_held or prev_mode) else "stale_expired"
+        return [{"event": "clear", "reason": reason, "state": self.snapshot()}]
 
     def session_ended(self, now_ms, reason="session_ended"):
         was_active = self.state["active"]
+        was_held = bool(self.state.get("held"))
         self._clear_fields(now_ms, stale=False)
         if was_active:
+            return [{"event": "clear", "reason": reason, "state": self.snapshot()}]
+        if was_held:
             return [{"event": "clear", "reason": reason, "state": self.snapshot()}]
         return []

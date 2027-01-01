@@ -34,8 +34,16 @@ const MAX_RAW = 160;
 const MAX_LIST = 24;
 
 const STATUS_PARSE_MODES = ['strict', 'legacy'];
+const STATUS_FORMATS = ['strict', 'v2'];
 const ACTIVE_STATES = ['1', '2', 'shown', 'mapped', 'active'];
 const POPUP_STATES = ['1', '2', 'shown', 'active'];
+// Real cluster-render status lines (2027-01-01 debug packs):
+//   slot 0x330 status 2: 0x1000210 class 0 map 1
+// v2 maps status 2 -> active/shown, 1 -> idle, 0 -> off and treats the bare
+// hex after ':' as scene/content.  strict records diagnostics only.
+const STATUS_LINE_RE = /slot\s+(0x[0-9a-fA-F]+|[0-9a-fA-F]{3,4})\s+status\s+(\d+)\s*:\s*(0x[0-9a-fA-F]+|[0-9a-fA-F]{3,8})\b/i;
+const CLASS_RE = /\bclass\s+(\d+)\b/i;
+const MAX_SLOT_SCENES = 32;
 
 const HEX_TOKEN_RE = /0[xX][0-9a-fA-F]+|\b[0-9a-fA-F]{3,8}\b/g;
 const KV = '["\']?\\s*[=:]?\\s*["\']?\\s*';
@@ -55,6 +63,37 @@ const KEYWORD_RE = /(?:^|[^a-z0-9_])(?:slot|state|map|content|scene|alert|target
 
 function normalizeStatusParse(value) {
     return value === 'legacy' ? 'legacy' : 'strict';
+}
+
+function normalizeStatusFormat(value) {
+    return value === 'v2' ? 'v2' : 'strict';
+}
+
+function parseSlotStatusLine(line) {
+    const m = String(line || '').match(STATUS_LINE_RE);
+    if (!m) return null;
+    const slotValue = parseHexValue(m[1]);
+    if (!isFinite(slotValue) || slotValue < 0x300 || slotValue > 0x3ff) return null;
+    const statusNum = parseInt(m[2], 10);
+    if (!isFinite(statusNum)) return null;
+    const scene = m[3];
+    const sceneValue = parseHexValue(scene);
+    const mapM = String(line).match(MAP_RE);
+    const map = mapM ? parseInt(mapM[1], 10) : null;
+    const classM = String(line).match(CLASS_RE);
+    const cls = classM ? parseInt(classM[1], 10) : null;
+    // status mapping (v2): 2 -> active/shown, 1 -> idle, 0 -> off
+    const state = statusNum === 2 ? 'shown' : (statusNum === 1 ? 'idle' : (statusNum === 0 ? 'off' : 'unknown'));
+    return {
+        slotValue: slotValue,
+        slot: '0x' + slotValue.toString(16),
+        statusNum: statusNum,
+        state: state,
+        scene: scene,
+        sceneValue: sceneValue,
+        map: map,
+        cls: cls,
+    };
 }
 
 function rawLine(line) {
@@ -112,11 +151,14 @@ function emptyStatus(parseMode, reason) {
     return {
         available: false,
         parseMode: parseMode || 'unrecognized',
+        statusFormat: 'strict',
         guidance: false,
         popup: false,
         panelFallback: false,
         matches: { guidance: [], popup: [], panelFallback: [] },
         mentions: [],
+        slotScenes: [],
+        guidanceCandidates: [],
         reason: reason || 'empty',
     };
 }
@@ -277,6 +319,139 @@ function finalReason(out) {
     return '';
 }
 
+/**
+ * Record 'slot 0xNNN status N: <scene> class C map M' diagnostics (both
+ * formats) and collect guidance candidates that strict mode deliberately does
+ * not trigger on.
+ */
+function recordSlotScene(out, lineNo, line, slotInfo, triggeredGuidance) {
+    if (!slotInfo) return;
+    if (out.slotScenes.length < MAX_SLOT_SCENES) {
+        out.slotScenes.push({
+            line: lineNo,
+            slot: slotInfo.slot,
+            status: slotInfo.statusNum,
+            class: slotInfo.cls,
+            map: slotInfo.map,
+            scene: slotInfo.scene,
+            raw: rawLine(line),
+        });
+    }
+    const sceneIsGuidance = isGuidanceCode(slotInfo.sceneValue);
+    const mapOk = slotInfo.map === 1 || slotInfo.map === 2 || slotInfo.map === 3;
+    const statusRelevant = slotInfo.statusNum === 1 || slotInfo.statusNum === 2;
+    if (sceneIsGuidance && mapOk && statusRelevant && !triggeredGuidance) {
+        if (out.guidanceCandidates.length < MAX_SLOT_SCENES) {
+            out.guidanceCandidates.push({
+                line: lineNo,
+                slot: slotInfo.slot,
+                status: slotInfo.statusNum,
+                class: slotInfo.cls,
+                map: slotInfo.map,
+                scene: formatCode(slotInfo.sceneValue),
+                raw: rawLine(line),
+            });
+        }
+    }
+}
+
+/**
+ * statusFormat "v2": structured 'slot 0xNNN status N: <scene> class C map M'
+ * lines.  status 2 = active/shown; guidance requires slot 0x3xx + scene in
+ * GUIDANCE_CODES + map 1..3 + status 2.  Popup requires an active popup code
+ * (slot/scene 0x321/0x322) with slot 0x3xx + map 1..3.  0x01000400 / target
+ * panel keep the original strict rule.  Lines without the structured status
+ * form fall back to the strict field evaluation.
+ */
+function parseStatusV2(text) {
+    const out = emptyStatus('strict', '');
+    out.statusFormat = 'v2';
+    out.available = true;
+    const lines = text.split(/\r?\n/);
+    let recognized = 0;
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (!line || !line.trim()) continue;
+        const lineNo = i + 1;
+        const slotInfo = parseSlotStatusLine(line);
+        if (slotInfo) {
+            recognized++;
+            const slotOk = true;
+            const mapOk = slotInfo.map === 1 || slotInfo.map === 2 || slotInfo.map === 3;
+            const active = slotInfo.statusNum === 2;
+            const sceneIsGuidance = isGuidanceCode(slotInfo.sceneValue);
+            let lineGuidance = false;
+            let linePopup = false;
+            if (slotOk && active && mapOk && sceneIsGuidance) {
+                out.guidance = true;
+                lineGuidance = true;
+                pushLimited(out.matches.guidance, {
+                    line: lineNo,
+                    slot: slotInfo.slot,
+                    status: slotInfo.statusNum,
+                    state: 'shown',
+                    map: slotInfo.map,
+                    content: formatCode(slotInfo.sceneValue),
+                    raw: rawLine(line),
+                });
+            } else {
+                const popupCode = isPopupCode(slotInfo.slotValue) || isPopupCode(slotInfo.sceneValue);
+                if (slotOk && active && mapOk && popupCode) {
+                    out.popup = true;
+                    linePopup = true;
+                    pushLimited(out.matches.popup, {
+                        line: lineNo,
+                        slot: slotInfo.slot,
+                        status: slotInfo.statusNum,
+                        state: 'shown',
+                        map: slotInfo.map,
+                        content: isPopupCode(slotInfo.sceneValue)
+                            ? formatCode(slotInfo.sceneValue) : slotInfo.slot,
+                        raw: rawLine(line),
+                    });
+                }
+            }
+            // panel fallback keeps the original strict rule (target panel + fallback).
+            const fields = parseLineFields(line);
+            const result = evalFields(fields, lineNo);
+            if (result.panelFallback && result.panelMatch) {
+                out.panelFallback = true;
+                pushLimited(out.matches.panelFallback, result.panelMatch);
+            }
+            recordSlotScene(out, lineNo, line, slotInfo, lineGuidance);
+            if (!lineGuidance && !linePopup && !(result.panelFallback && result.panelMatch)) {
+                if (result.mention || isGuidanceCode(slotInfo.sceneValue) || isPopupCode(slotInfo.sceneValue) ||
+                    isPanelFallbackCode(slotInfo.sceneValue)) {
+                    pushLimited(out.mentions, { line: lineNo, raw: rawLine(line) });
+                }
+            }
+            continue;
+        }
+        const fields = parseLineFields(line);
+        if (fields.recognized) recognized++;
+        const result = evalFields(fields, lineNo);
+        applyResult(out, result, lineNo, line);
+    }
+    if (!recognized) {
+        out.parseMode = 'unrecognized';
+        out.guidance = false;
+        out.popup = false;
+        out.panelFallback = false;
+        out.matches = { guidance: [], popup: [], panelFallback: [] };
+        out.mentions = [];
+        out.slotScenes = [];
+        out.guidanceCandidates = [];
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+            if (line && line.trim()) pushLimited(out.mentions, { line: i + 1, raw: rawLine(line) });
+        }
+        out.reason = 'unrecognized';
+        return out;
+    }
+    out.reason = finalReason(out);
+    return out;
+}
+
 /* ---------- legacy parser (whole-file token scan) ---------- */
 
 function parseStatusLegacy(text) {
@@ -319,8 +494,10 @@ function parseStatusStrict(text) {
         if (!line || !line.trim()) continue;
         const fields = parseLineFields(line);
         if (fields.recognized) recognized++;
-        const result = evalFields(fields, i + 1);
-        applyResult(out, result, i + 1, line);
+        const lineNo = i + 1;
+        const result = evalFields(fields, lineNo);
+        applyResult(out, result, lineNo, line);
+        recordSlotScene(out, lineNo, line, parseSlotStatusLine(line), result.guidance);
     }
     if (!recognized) {
         out.parseMode = 'unrecognized';
@@ -329,6 +506,8 @@ function parseStatusStrict(text) {
         out.panelFallback = false;
         out.matches = { guidance: [], popup: [], panelFallback: [] };
         out.mentions = [];
+        out.slotScenes = [];
+        out.guidanceCandidates = [];
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
             if (line && line.trim()) pushLimited(out.mentions, { line: i + 1, raw: rawLine(line) });
@@ -467,8 +646,12 @@ function parseStatusJson(doc, originalText) {
  */
 function parseStatus(text, opts) {
     let mode = 'strict';
+    let format = 'strict';
     if (typeof opts === 'string') mode = normalizeStatusParse(opts);
-    else if (opts && typeof opts === 'object') mode = normalizeStatusParse(opts.statusParse !== undefined ? opts.statusParse : opts.mode);
+    else if (opts && typeof opts === 'object') {
+        mode = normalizeStatusParse(opts.statusParse !== undefined ? opts.statusParse : opts.mode);
+        format = normalizeStatusFormat(opts.statusFormat !== undefined ? opts.statusFormat : opts.format);
+    }
     if (typeof text !== 'string' || text.trim() === '') return emptyStatus('unrecognized', 'empty');
     if (mode === 'legacy') return parseStatusLegacy(text);
     const trimmed = text.trim();
@@ -476,8 +659,13 @@ function parseStatus(text, opts) {
         let doc = null;
         let ok = false;
         try { doc = JSON.parse(trimmed); ok = true; } catch (e) { ok = false; }
-        if (ok) return parseStatusJson(doc, text);
+        if (ok) {
+            const out = parseStatusJson(doc, text);
+            if (format === 'v2') out.statusFormat = 'v2';
+            return out;
+        }
     }
+    if (format === 'v2') return parseStatusV2(text);
     return parseStatusStrict(text);
 }
 
@@ -566,8 +754,12 @@ module.exports = {
     CLAIM_FRESH_MS: CLAIM_FRESH_MS,
     STATUS_UNAVAILABLE_MS: STATUS_UNAVAILABLE_MS,
     STATUS_PARSE_MODES: STATUS_PARSE_MODES,
+    STATUS_FORMATS: STATUS_FORMATS,
     normalizeStatusParse: normalizeStatusParse,
+    normalizeStatusFormat: normalizeStatusFormat,
+    parseSlotStatusLine: parseSlotStatusLine,
     parseStatus: parseStatus,
+    parseStatusV2: parseStatusV2,
     parseStatusLegacy: parseStatusLegacy,
     readClaims: readClaims,
     yieldReason: yieldReason,

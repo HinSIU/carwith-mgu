@@ -2,6 +2,7 @@
 
 import argparse
 import copy
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,11 +15,26 @@ PAYLOAD_ROOT = Path(__file__).resolve().parents[1]
 if str(PAYLOAD_ROOT) not in sys.path:
     sys.path.insert(0, str(PAYLOAD_ROOT))
 
-from navd.nav_state import NavTracker  # noqa: E402
+from navd.nav_state import (  # noqa: E402
+    HOLD_MOVING_MS,
+    HOLD_STOPPED_MS,
+    NavTracker,
+    STALE_MS,
+    STOP_SPEED_KMH,
+)
+
+VEHICLE_FRESH_MS = 3000
+ICON_ARCHIVE_MAX_FILES = 64
+ICON_ARCHIVE_MAX_BYTES = 4 * 1024 * 1024
+ICON_ARCHIVE_VERSION = 1
 
 
 def _now_ms():
     return int(time.time() * 1000)
+
+
+def _finite_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value and value not in (float("inf"), float("-inf"))
 
 
 def log(message):
@@ -56,18 +72,56 @@ def _write_bytes_atomic(path, data, mode=0o644):
 
 
 class NavStateService:
-    def __init__(self, runtime_dir, stale_ms=6000, clock=None):
+    def __init__(self, runtime_dir, stale_ms=STALE_MS, clock=None,
+                 hold_moving_ms=HOLD_MOVING_MS, hold_stopped_ms=HOLD_STOPPED_MS,
+                 stop_speed_kmh=STOP_SPEED_KMH, vehicle_path=None, no_vehicle=False,
+                 tick_ms=500, speed_fresh_ms=VEHICLE_FRESH_MS,
+                 icon_archive_dir=None):
         self.runtime_dir = Path(runtime_dir)
         self.state_path = self.runtime_dir / "nav.json"
         self.socket_path = self.runtime_dir / "nav.sock"
         self.clock = clock or _now_ms
-        self.tracker = NavTracker(stale_ms=stale_ms)
+        self.tracker = NavTracker(
+            stale_ms=stale_ms, hold_moving_ms=hold_moving_ms,
+            hold_stopped_ms=hold_stopped_ms, stop_speed_kmh=stop_speed_kmh)
+        self.vehicle_path = Path(vehicle_path) if vehicle_path else self.runtime_dir / "vehicle.json"
+        self.no_vehicle = bool(no_vehicle)
+        self.speed_fresh_ms = int(speed_fresh_ms)
+        self.tick_ms = int(tick_ms)
+        self.icon_archive_dir = Path(icon_archive_dir) if icon_archive_dir else None
         self._lock = threading.RLock()
+        self._hold_sig = None
+        self._last_write_at = 0
+        self._held_write_at = 0
+        self.tick_wrote = False
+        self._thread = None
+        self._stop_event = threading.Event()
         self.runtime_dir.mkdir(parents=True, exist_ok=True)
         with self._lock:
-            self._write_locked()
+            self._write_locked(0)
 
-    def _write_icon_locked(self):
+    # ---- vehicle speed input ----
+    def _read_vehicle(self, now_ms):
+        """Return (speed_kmh, speed_fresh).  Missing/bad input -> moving mode."""
+        if self.no_vehicle:
+            return None, False
+        try:
+            raw = json.loads(self.vehicle_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None, False
+        if not isinstance(raw, dict):
+            return None, False
+        speed = raw.get("speedKmh")
+        if not _finite_number(speed) or speed < 0:
+            return None, False
+        updated = raw.get("updatedAt")
+        if not _finite_number(updated):
+            return None, False
+        age = now_ms - updated
+        fresh = 0 <= age <= self.speed_fresh_ms
+        return float(speed), bool(fresh)
+
+    def _write_icon_locked(self, now_ms=0):
         icon = self.tracker.junction_image
         mime = icon.get("mime") if isinstance(icon, dict) else None
         targets = {"image/png": "nav-icon.png", "image/jpeg": "nav-icon.jpg"}
@@ -80,9 +134,99 @@ class NavStateService:
             except OSError:
                 pass
         if current and isinstance(icon, dict) and isinstance(icon.get("bytes"), (bytes, bytearray)):
-            _write_bytes_atomic(self.runtime_dir / current, bytes(icon["bytes"]))
+            raw = bytes(icon["bytes"])
+            # During held heartbeats the icon is unchanged: avoid rewriting the
+            # icon file and the archive index every second (loadavg).
+            if (self.tracker.state.get("held") and raw == getattr(self, "_last_icon_raw", None)
+                    and (self.runtime_dir / current).is_file()):
+                return
+            self._last_icon_raw = raw
+            _write_bytes_atomic(self.runtime_dir / current, raw)
+            self._archive_icon_locked(mime, raw, now_ms)
 
-    def _write_locked(self):
+    # ---- nav-icon archive (calibration data; <=64 files / 4 MB, LRU) ----
+    def _archive_icon_locked(self, mime, raw, now_ms):
+        if not self.icon_archive_dir or not raw:
+            return
+        try:
+            self._archive_icon_impl(mime, raw, int(now_ms or 0))
+        except Exception as exc:  # archive failure must never break navd
+            if not getattr(self, "_archive_warned", False):
+                self._archive_warned = True
+                log("icon archive failed: " + str(exc))
+
+    def _archive_icon_impl(self, mime, raw, now_ms):
+        directory = self.icon_archive_dir
+        directory.mkdir(parents=True, exist_ok=True)
+        ext = "png" if mime == "image/png" else "jpg"
+        sha1 = hashlib.sha1(raw).hexdigest()
+        state = self.tracker.state or {}
+        maneuver = state.get("maneuver") if isinstance(state.get("maneuver"), dict) else {}
+        modifier = maneuver.get("modifierCode")
+        action = maneuver.get("actionCode")
+        mod_key = str(modifier) if modifier is not None else "x"
+        name = "%s-%s.%s" % (mod_key, sha1[:8], ext)
+        index_path = directory / "index.json"
+        entries = []
+        try:
+            doc = json.loads(index_path.read_text(encoding="utf-8"))
+            if isinstance(doc, dict) and isinstance(doc.get("entries"), list):
+                for item in doc["entries"]:
+                    if isinstance(item, dict) and isinstance(item.get("file"), str) and isinstance(item.get("sha1"), str):
+                        entries.append(item)
+        except (OSError, ValueError):
+            entries = []
+        target = directory / name
+        if not target.is_file() or target.stat().st_size != len(raw):
+            _write_bytes_atomic(target, raw)
+        found = None
+        for item in entries:
+            if item.get("sha1") == sha1 and item.get("file") == name:
+                found = item
+                break
+        if found is None:
+            found = {
+                "modifier": modifier,
+                "action": action,
+                "bytes": len(raw),
+                "sha1": sha1,
+                "ext": ext,
+                "file": name,
+                "firstSeenAt": now_ms,
+                "lastSeenAt": now_ms,
+            }
+            entries.append(found)
+        else:
+            found["modifier"] = modifier
+            found["action"] = action
+            found["bytes"] = len(raw)
+            found["lastSeenAt"] = now_ms
+        # Ensure only one entry per file name.
+        dedup = {}
+        for item in entries:
+            dedup[item["file"]] = item
+        entries = sorted(dedup.values(), key=lambda e: (-(int(e.get("lastSeenAt") or 0)), e.get("file", "")))
+        kept = []
+        total_bytes = 0
+        for item in entries:
+            size = int(item.get("bytes") or 0)
+            if len(kept) >= ICON_ARCHIVE_MAX_FILES or total_bytes + size > ICON_ARCHIVE_MAX_BYTES:
+                continue
+            kept.append(item)
+            total_bytes += size
+        keep_names = set(item["file"] for item in kept)
+        for item in entries:
+            fname = item["file"]
+            if fname not in keep_names:
+                try:
+                    (directory / fname).unlink()
+                except OSError:
+                    pass
+        index_doc = {"version": ICON_ARCHIVE_VERSION, "entries": kept}
+        data = (json.dumps(index_doc, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+        _write_bytes_atomic(index_path, data)
+
+    def _write_locked(self, now_ms=0):
         state = self.tracker.snapshot()
         # State must be JSON-safe (bytes never belong in nav.json); the default
         # handler is a last-resort guard so a malformed provider value cannot
@@ -90,7 +234,23 @@ class NavStateService:
         data = (json.dumps(state, ensure_ascii=False, separators=(",", ":"),
                            default=_json_default) + "\n").encode("utf-8")
         _write_bytes_atomic(self.state_path, data)
-        self._write_icon_locked()
+        self._write_icon_locked(now_ms)
+        self._last_write_at = int(now_ms or 0)
+        self._hold_sig = self._hold_sig_of(state)
+        if state.get("held"):
+            self._held_write_at = int(now_ms or 0)
+        else:
+            self._held_write_at = 0
+
+    @staticmethod
+    def _hold_sig_of(state):
+        return (
+            bool(state.get("stale")),
+            bool(state.get("held")),
+            str(state.get("holdMode") or ""),
+            int(state.get("holdUntil") or 0),
+            bool(state.get("active")),
+        )
 
     def snapshot(self):
         with self._lock:
@@ -99,23 +259,59 @@ class NavStateService:
     def observe(self, service, payload, now_ms):
         with self._lock:
             events = self.tracker.observe(service, payload, now_ms)
-            events.extend(self.tracker.tick(now_ms))
-            if events:
-                self._write_locked()
+            speed, fresh = self._read_vehicle(int(now_ms))
+            events.extend(self.tracker.tick(now_ms, speed, fresh))
+            if events or self._hold_sig != self._hold_sig_of(self.tracker.state):
+                self._write_locked(now_ms)
             return events
 
     def tick(self, now_ms):
+        now_ms = int(now_ms)
         with self._lock:
-            events = self.tracker.tick(now_ms)
-            if events:
-                self._write_locked()
+            state = self.tracker.state
+            prev_sig = self._hold_sig_of(state)
+            speed, fresh = self._read_vehicle(now_ms)
+            events = self.tracker.tick(now_ms, speed, fresh)
+            cur_sig = self._hold_sig_of(state)
+            need = bool(events) or cur_sig != prev_sig
+            if state.get("active") and state.get("held") and now_ms - self._held_write_at >= 1000:
+                need = True
+            if need:
+                self._write_locked(now_ms)
+            self.tick_wrote = need
             return events
 
     def clear(self, reason, now_ms):
         with self._lock:
             events = self.tracker.session_ended(now_ms, reason)
-            self._write_locked()
+            self._write_locked(now_ms)
             return events
+
+    # ---- background tick thread (daemon) ----
+    def start_background(self, tick_ms=None):
+        interval = int(tick_ms if tick_ms is not None else self.tick_ms) / 1000.0
+        if self._thread is not None and self._thread.is_alive():
+            return self._thread
+        self._stop_event.clear()
+
+        def loop():
+            while not self._stop_event.wait(max(0.05, interval)):
+                try:
+                    self.tick(self.clock())
+                except Exception as exc:  # keep daemon alive
+                    log("tick failed: " + str(exc))
+
+        thread = threading.Thread(target=loop, name="carwith-navd-tick", daemon=True)
+        self._thread = thread
+        thread.start()
+        return thread
+
+    def stop_background(self):
+        self._stop_event.set()
+        thread = self._thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2.0)
+        self._thread = None
 
     def handle(self, request):
         if not isinstance(request, dict):
@@ -199,15 +395,31 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime-dir", type=Path, default=Path("/run/carwith"))
     parser.add_argument("--socket", type=Path)
-    parser.add_argument("--stale-ms", type=int, default=6000)
+    parser.add_argument("--stale-ms", type=int, default=STALE_MS)
+    parser.add_argument("--tick-ms", type=int, default=500)
+    parser.add_argument("--vehicle", type=Path, default=Path("/run/carwith/vehicle.json"))
+    parser.add_argument("--hold-moving-ms", type=int, default=HOLD_MOVING_MS)
+    parser.add_argument("--hold-stopped-ms", type=int, default=HOLD_STOPPED_MS)
+    parser.add_argument("--stop-speed-kmh", type=float, default=STOP_SPEED_KMH)
+    parser.add_argument("--no-vehicle", action="store_true")
+    parser.add_argument("--icon-archive", type=Path, default=Path("/var/opt/carwith/nav-icons"))
+    parser.add_argument("--no-icon-archive", action="store_true")
     args = parser.parse_args(argv)
-    service = NavStateService(args.runtime_dir, stale_ms=args.stale_ms)
+    service = NavStateService(
+        args.runtime_dir, stale_ms=args.stale_ms, hold_moving_ms=args.hold_moving_ms,
+        hold_stopped_ms=args.hold_stopped_ms, stop_speed_kmh=args.stop_speed_kmh,
+        vehicle_path=args.vehicle, no_vehicle=args.no_vehicle, tick_ms=args.tick_ms,
+        icon_archive_dir=None if args.no_icon_archive else args.icon_archive)
     if not hasattr(os, "uname"):
         print("carwith-navd: POSIX required", file=sys.stderr)
         return 2
     socket_path = args.socket or service.socket_path
+    service.start_background(args.tick_ms)
     log("starting navigation socket " + str(socket_path))
-    serve_unix(service, socket_path)
+    try:
+        serve_unix(service, socket_path)
+    finally:
+        service.stop_background()
     return 0
 
 

@@ -3,10 +3,10 @@
 BMW MGU / iDrive 7 的 CarWith / CarLife 无线接收、仪表盘扩展显示、车辆数据与手机调试项目，采用 **GPL-3.0-only**。不修改原厂固件或原厂二进制文件。
 
 - 正式发布：**v0.10.7**（MGU Store catalog）
-- 开发预发布：**v0.11.2-dev**（`dev` 分支，导航态 HUD 图标 / 中控视觉车道 / 仪表盘底部 ETA v6 对齐 xView；修复 HUD `stock_guidance` 误让出、补齐车道/ETA 诊断与标定工具、完善实车调试包，不进入 catalog）
-- 开发版 Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.11.2-dev>
+- 开发预发布：**v0.11.3-dev**（`dev` 分支，导航态 HUD 图标 / 中控视觉车道 / 仪表盘底部 ETA v6 对齐 xView；修复停车静默时 HUD 消失（navd 三态保持）、车道/ETA 识别与自动标定、长距离拆分与图标归档、重启诊断增强 A+B+C，不进入 catalog）
+- 开发版 Release：<https://github.com/HinSIU/carwith-mgu/releases/tag/v0.11.3-dev>
 - MGU Store 目录：<https://github.com/HinSIU/carwith-mgu/releases/tag/catalog>
-- 测试 U 盘包：`dist/carwith-mgu-usb-0.11.2.zip`（Release 资产 10,220,901 字节，SHA256 `2d1704d15ae8803a63c922d49e08c10b6966f13e1fe5026e8ccf630e7792e6ee`）
+- 测试 U 盘包：`dist/carwith-mgu-usb-0.11.3.zip`（Release 资产大小/SHA256 待构建回填）
 
 ## 最新设计图
 
@@ -112,16 +112,17 @@ http://<车机热点IP>:8787/
 - `/api/logs?lines=100`：最近服务日志与应用日志
 - `/api/bundle`：下载 `carwith-debug-*.tgz` 调试数据包（含 `protocol.json`、`mediasource.json`（含 `previousSessions`）、`nav-icon.*`、`knob.json`、`media-config.json`、`vision-config.json`、`hud-tuning.json`、`hud-maneuver-map.json`、`status.txt`（≤64 KiB 尾部）、`eta-templates.summary.json`（仅摘要）、脱敏 `config.json`、`trace.log` 尾部、`hud.json`/`lanes.json`/`eta.json`/`vision.json`/`cluster-eta.json`（不含原始抓帧、`calib/` 与 OCR 模板数据），`commands/` 覆盖 10 个 `carwith-*` 服务的 journal/systemctl 命令，`system.json.units` 与 `status.json.services` 给出服务状态摘要）
 
-`carwith-netd` 每 60 秒还会在 `/var/opt/carwith/diagnostics/` 生成诊断包；分享前请脱敏。
+`carwith-netd` 每 60 秒写一次 bootstate 心跳（`/var/opt/carwith/diagnostics/bootstate/current.json`，bootId 变化时把上一 boot 最后状态与内核尾归档到 `/var/opt/carwith/diagnostics/boots/<oldBootId>/`，保留最近 3 个/≤1 MiB），并默认每 5 分钟（首轮延迟 60 秒、轻量模式）在 `/var/opt/carwith/diagnostics/` 生成诊断包；`/api/bundle` 的 `system.json` 追加上一 boot 状态/内核尾/关键行、pstore、watchdog、thermal、power、journalStorage、last 等重启证据（pstore 可能含内核内存片段，调试包整体按隐私处理）；重启排查见 [docs/reboot-diagnostics.md](docs/reboot-diagnostics.md)，分享前请脱敏。
 
-## HUD 导航图标 / 车道 / 底部 ETA（v0.11.2-dev · 默认关闭）
+## HUD 导航图标 / 车道 / 底部 ETA（v0.11.3-dev · 默认关闭）
 
 - 仅导航态生效（`nav.active && !nav.stale && actionCode∈{1,2}` 且时间戳新鲜，连续 2 次轮询确认）；非导航状态一律隐藏并释放 HUD claim，不抓帧。
 - 默认开关：`display.hud=false`、`etaOnCluster=false`、`hudProfile="auto"`、`hudShowLanes=true`、`hudGoalHint=true`、`etaShowEstimate=false`、`etaClusterY=668`（600..690）；`hudProfile`/`etaClusterY` 仅走配置文件，UI 只提供 5 个布尔开关。
-- 新服务：`carwith-hud.service`（HUD 图标/文案/车道条/让出）、`carwith-vision.service`（中控抓帧 + 车道识别 + 底部 ETA OCR，同帧共享，≥2 s/帧）、`carwith-cluster-eta.service`（仪表盘底部 ETA）。实现说明、回滚与待实车项见 [docs/hud-implementation-notes.md](docs/hud-implementation-notes.md)，v0.11.0 变更与预览图见 [docs/v0.11.0-changes.md](docs/v0.11.0-changes.md)，v0.11.1 变更见 [docs/v0.11.1-changes.md](docs/v0.11.1-changes.md)，v0.11.2 修复见 [docs/v0.11.2-changes.md](docs/v0.11.2-changes.md) 与 [docs/debug-20270101-rootcause.md](docs/debug-20270101-rootcause.md)，实车逐项验证见 [docs/v0.11.0-vehicle-verify.md](docs/v0.11.0-vehicle-verify.md)。
+- 新服务：`carwith-hud.service`（HUD 图标/文案/车道条/让出）、`carwith-vision.service`（中控抓帧 + 车道识别 + 底部 ETA OCR，同帧共享，≥2 s/帧）、`carwith-cluster-eta.service`（仪表盘底部 ETA）。实现说明、回滚与待实车项见 [docs/hud-implementation-notes.md](docs/hud-implementation-notes.md)，v0.11.0 变更与预览图见 [docs/v0.11.0-changes.md](docs/v0.11.0-changes.md)，v0.11.1 变更见 [docs/v0.11.1-changes.md](docs/v0.11.1-changes.md)，v0.11.2 修复见 [docs/v0.11.2-changes.md](docs/v0.11.2-changes.md) 与 [docs/debug-20270101-rootcause.md](docs/debug-20270101-rootcause.md)，v0.11.3 修复见 [docs/v0.11.3-changes.md](docs/v0.11.3-changes.md) 与 [docs/reboot-diagnostics.md](docs/reboot-diagnostics.md)，实车逐项验证见 [docs/v0.11.0-vehicle-verify.md](docs/v0.11.0-vehicle-verify.md)。
 - 离线预览图（`docs/hud-v0.11.0-*.png` + `docs/hud-v0.11.1-cluster-eta.png`）：F-C approach / action / unknown、半屏 S-B、L2（无车道）、L3（仅转向）、底部 ETA C1（v0.11.1 为 v6 样式）。
 - 底部 ETA 视觉对齐 xView（v6 · `v0.11.1-dev` 生效，`v0.11.2-dev` 未改视觉）：三组 `[时钟] 13 分钟 │ [道路] 8.6 km │ [旗帜] 15:06`，28/16px、银灰图标+橙点缀、渐隐竖线、文字 1px 描边（有意差异）、无底卡；A/B/C 真实字宽回退（C 仅时间）；估算态全 `C_UNIT`；`cluster-eta.json` 追加 `style/combo/width`；设计稿 [hud-design-v6-cluster-eta.svg](docs/hud-design-v6-cluster-eta.svg) / [PNG](docs/hud-design-v6-cluster-eta.png)，方案见 [docs/hud-design-plan-v3.md §5.10](docs/hud-design-plan-v3.md) 与 [docs/v0.11.1-changes.md](docs/v0.11.1-changes.md)。
 - 诊断与稳健性修复（`v0.11.2-dev` 生效）：`hud_yield.js` 改逐行结构化解析 `status.txt`（strict 默认，`hud-tuning.json.statusParse="legacy"` 可回退），仅同一行 `slot 0x3xx + content∈GUIDANCE_CODES + map 1..3 + state∈{1,2,shown,mapped,active}` 才让出 `stock_guidance`，popup/panelFallback 同规则收紧，不再被静态配置行或无上下文代码误伤；`hud.json` 追加 `status/ready/targets/hudSize/fontLoaded/stageEvaluated/iconL0` 诊断。车道边框改内缩环（`borderInset` 默认 4）+ 主色/次色双簇（`borderTop2Coverage≥0.80`），`lanes.json` 追加 `attempts/rejectStage/detail` 并保留真实 `quality`；`eta.json` 追加 `detail/diagnostics`，默认过滤拖拽条等贴边噪声与过矮行带，`vision-config.json` 支持 `lane.{perimeterMin,perimeterTol,borderInset}` 与 `eta.{exclude,textAreas,filterNoise,nccMin}`（非法项记 `configErrors`）；新增 `payload/vision/vision_calib.py` 本地标定工具（裁 PNG + `calib.json`）与 `carwith_vision.py --calib-dir` 一次性抓帧标定；诊断包补齐 10 个服务日志/状态、`status.txt`、`vision-config.json`、`hud-tuning.json`、`hud-maneuver-map.json`、`eta-templates.summary.json`（不含模板数据/原始帧/`calib/`），`DisplaySettings` 加 `RLock`、app `display-set` 超时放宽到 8000 ms。详见 [docs/v0.11.2-changes.md](docs/v0.11.2-changes.md)。
+- 停车静默保持 / 识别与拆分增强 / 重启诊断（`v0.11.3-dev` 生效）：`nav_state.py`/`navd.py` 改为周期 tick + `nav.json` fresh/held/cleared 三态（行驶 20 s / 停车 ≤5 km/h 60 s，硬上限 120 s），`carwith-navd.service` 追加 `--vehicle /run/carwith/vehicle.json --tick-ms 500`，`transportd` 会话结束调用 `nav_client.clear("session_ended", …)`；HUD/`cluster_eta`/`carwith_vision` 接受 held 并在 held 期间继续抓帧做车道/ETA（`hud.json.nav`、`cluster-eta.json.eta`、`vision.json` 增 held 字段）；视觉帧 `capturedAt/processedAt/procMs`，HUD `lanesMaxAgeMs` 默认 8000、`navHardMaxAgeMs` 默认 120000。车道 `rimMode="strip"`、`dualBg`、seam 裁剪与 `pane` ROI；ETA `segmentMode="components"`、全量字形诊断、`multiThreshold` 与 `textAreas`/`exclude` 的 `layout/pane`；合成 1920×720 单 tick lane+ETA 中位 ~218 ms。自动标定 dump（`vision-config.json.calib`，写 `calib.json` v2 与 PNG，本地轮转 6 个/≤12 MiB）、`/api/calib` 只读列表/文件、`/api/bundle?calib=1|<entry>` 显式附带；vision 配置热重载。`hud_stage` 增 `splitUnknown`/`unknownApproachText`/`speedCacheMs` 与 key 稳定化、`hud_render` approach 总按 straight 绘制并支持 L0 预告、`hud_yield` 解析 `slot 0xNNN status N: <hex>` 并新增 `statusFormat:"v2"` opt-in 与 `slotScenes/guidanceCandidates` 诊断、`navd` 图标归档 `/var/opt/carwith/nav-icons/`。重启诊断 A+B+C：`boot_state.py` 60 s 心跳与上一 boot 归档（3 个/≤1 MiB）、`system_diag.py` 向 `system.json` 追加 `previousBoot*/pstore/watchdog/thermal/power/journalStorage/last` 等证据、`netd` 自动诊断改 300 s/首轮延迟 60 s/light 模式；详见 [docs/v0.11.3-changes.md](docs/v0.11.3-changes.md) 与 [docs/reboot-diagnostics.md](docs/reboot-diagnostics.md)。
 
 ![HUD F-C approach 预览](docs/hud-v0.11.0-fc-approach.png)
 
@@ -138,7 +139,7 @@ http://<车机热点IP>:8787/
 python tools/run-checks.py
 
 # 本地构建
-python tools/build-release.py --out dist --tag v0.11.2-dev --repo HinSIU/carwith-mgu
+python tools/build-release.py --out dist --tag v0.11.3-dev --repo HinSIU/carwith-mgu
 ```
 
 - `dev` 推送自动运行 Checks；开发测试使用 `v*-dev` tag（预发布，不更新 Store catalog）。
@@ -147,7 +148,7 @@ python tools/build-release.py --out dist --tag v0.11.2-dev --repo HinSIU/carwith
 
 ## 已知限制
 
-- HUD 导航图标/车道与底部 ETA 仅实现导航态（默认关闭），非导航状态不实现；HUD 通道/半屏/视觉 ROI/OCR 模板仍需实车确认，详见 `docs/hud-implementation-notes.md` 与 `docs/v0.11.0-vehicle-verify.md`；v0.11.2 新增待实车项（真实帧 `vision-config.json` 标定、`status.txt` 运行态两态固化、`modifierCode` 映射、`0x10030` 断更观察）见 `docs/v0.11.2-changes.md`。
+- HUD 导航图标/车道与底部 ETA 仅实现导航态（默认关闭），非导航状态不实现；HUD 通道/半屏/视觉 ROI/OCR 模板仍需实车确认，详见 `docs/hud-implementation-notes.md` 与 `docs/v0.11.0-vehicle-verify.md`；v0.11.2 待实车项（真实帧 `vision-config.json` 标定、`status.txt` 运行态两态固化、`modifierCode` 映射、`0x10030` 断更观察）见 `docs/v0.11.2-changes.md`；v0.11.3 待实车项（停车保持体感与 5 km/h 阈值、`statusFormat` 切 v2 前回传 `slotScenes`、自动 calib 材料回报、下次实际重启后回传重启诊断证据）见 `docs/v0.11.3-changes.md` 与 `docs/reboot-diagnostics.md`。
 - WLAN Direct / P2P 直连暂停调试，默认使用手机热点模式。
 - 应用界面仍需更多实车验证；调试接口默认自动开启且只读但不带 Token，注意网络环境。
 - xView 旋钮 SOME/IP FrontCCU 字段、首次开机唯一蓝牙行放行、CarLife 原生路由 `bridgeActive`/`audioForwarded` 判定需实车确认，详见 `docs/v0.10.7-changes.md` 与 `docs/v0.10.6-changes.md`。
@@ -157,9 +158,14 @@ python tools/build-release.py --out dist --tag v0.11.2-dev --repo HinSIU/carwith
 
 ## 文档与许可
 
-- [CHANGELOG.md](CHANGELOG.md) · [docs/v0.11.2-changes.md](docs/v0.11.2-changes.md) · [docs/v0.11.1-changes.md](docs/v0.11.1-changes.md) · [docs/v0.11.0-changes.md](docs/v0.11.0-changes.md) · [docs/v0.11.0-vehicle-verify.md](docs/v0.11.0-vehicle-verify.md) · [docs/v0.10.7-changes.md](docs/v0.10.7-changes.md) · [docs/v0.10.6-changes.md](docs/v0.10.6-changes.md) · [docs/v0.10.5-changes.md](docs/v0.10.5-changes.md)
+- [CHANGELOG.md](CHANGELOG.md) · [docs/v0.11.3-changes.md](docs/v0.11.3-changes.md) · [docs/reboot-diagnostics.md](docs/reboot-diagnostics.md) · [docs/v0.11.2-changes.md](docs/v0.11.2-changes.md) · [docs/v0.11.1-changes.md](docs/v0.11.1-changes.md) · [docs/v0.11.0-changes.md](docs/v0.11.0-changes.md) · [docs/v0.11.0-vehicle-verify.md](docs/v0.11.0-vehicle-verify.md) · [docs/v0.10.7-changes.md](docs/v0.10.7-changes.md) · [docs/v0.10.6-changes.md](docs/v0.10.6-changes.md) · [docs/v0.10.5-changes.md](docs/v0.10.5-changes.md)
 - [docs/project-plan.md](docs/project-plan.md) · [docs/progress.md](docs/progress.md)
 - [docs/v0.10.2-fixes.md](docs/v0.10.2-fixes.md) · [docs/v0.10.0-fixes.md](docs/v0.10.0-fixes.md)
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
 项目整体采用 **GPL-3.0-only**，按“现状”提供，不附带任何明示或默示担保。安装会修改车机 systemd 服务和显示适配层 drop-in，存在系统修改、行车安全与保修风险；**驾驶过程中请勿操作、调试或查看调试页面**，确认原厂车速/挡位/警告灯等安全信息正常显示，如出现异常立即停止使用并卸载回滚。详细声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 及上述文档。
+### 视觉/ETA 调参与标定材料（v0.11.3-dev 生效）
+
+- `carwith-vision` 在导航中 lane/eta 连续 2 次拒绝且距上次 ≥ `minIntervalMs` 时，自动把标定裁剪/掩膜/`calib.json`（v2，不含路名）写到 `/var/opt/carwith/calib/<时间>-<layout>-<reason>/`，本地轮转保留最近 6 个目录且总量 ≤12MB；`vision-config.json` 的 `calib` 段可关闭或调整。
+- 调试页面新增“标定材料（隐私）”区块：`GET /api/calib` 列出本地 dump，`GET /api/calib/<entry>/<file>` 只读下载（仅 `calib.json` 与 `*.png`，≤2MB；禁路径穿越/符号链接）；`/api/bundle` 默认**不含**标定材料，只有显式 `?calib=1`（最新）或 `?calib=<entry>` 才附带并在 README 顶部加隐私警告。
+- `vision-config.json` 支持 `lane.rimMode/dualBg/clipToSeam/pane`、`eta.segmentMode/charGapMergePx/valleyRatio/multiThreshold/textAreas.layout|pane` 等键并热重载（非法值保留旧值并写入 `vision.json.configErrors`）；`hud-tuning.json` 支持 `navHardMaxAgeMs`、`lanesMaxAgeMs`、`splitUnknown`、`unknownApproachText`、`speedCacheMs`、`statusFormat`。详见 [docs/v0.11.3-changes.md](docs/v0.11.3-changes.md) 与 [docs/v0.11.0-vehicle-verify.md](docs/v0.11.0-vehicle-verify.md) 第 10 节。

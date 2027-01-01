@@ -23,8 +23,13 @@ const mediaMod = require('./cluster_media.js');
 const { ClusterRender } = require('./cluster_render_client.js');
 
 const NAV_MAX_AGE_MS = 7000;
+const NAV_HARD_MAX_AGE_MS = 120000;
 const NAV_CONFIRM_POLLS = 2;
-const LANES_MAX_AGE_MS = 3000;
+const LANES_MAX_AGE_MS = 8000;
+const LANES_MAX_AGE_MIN_MS = 2000;
+const LANES_MAX_AGE_MAX_MS = 15000;
+const NAV_HARD_MAX_AGE_MIN_MS = 30000;
+const NAV_HARD_MAX_AGE_MAX_MS = 600000;
 const CLAIM_TOUCH_MS = 2000;
 const TARGET_TRANSIENT_MS = 5000;
 const HUD_W = 800;
@@ -107,11 +112,14 @@ function emptyStatusDiag(statusPath) {
         mtimeMs: 0,
         available: false,
         parseMode: 'unrecognized',
+        statusFormat: 'strict',
         guidance: false,
         popup: false,
         panelFallback: false,
         matches: { guidance: [], popup: [], panelFallback: [] },
         mentions: [],
+        slotScenes: [],
+        guidanceCandidates: [],
         statusUnavailableMs: 0,
     };
 }
@@ -147,23 +155,66 @@ function parseDisplay(raw) {
     };
 }
 
+/* ---------- tuning helpers (raw hud-tuning.json values) ---------- */
+
+function tuningNumber(tuning, key, def, lo, hi) {
+    const raw = tuning && typeof tuning === 'object' ? tuning[key] : undefined;
+    if (typeof raw !== 'number' || !isFinite(raw)) return def;
+    return Math.max(lo, Math.min(hi, raw));
+}
+
+function navHardMaxAgeMs(tuning) {
+    return tuningNumber(tuning, 'navHardMaxAgeMs', NAV_HARD_MAX_AGE_MS, NAV_HARD_MAX_AGE_MIN_MS, NAV_HARD_MAX_AGE_MAX_MS);
+}
+
+function lanesMaxAgeMs(tuning) {
+    return tuningNumber(tuning, 'lanesMaxAgeMs', LANES_MAX_AGE_MS, LANES_MAX_AGE_MIN_MS, LANES_MAX_AGE_MAX_MS);
+}
+
 /* ---------- nav / lanes validation ---------- */
 
-function navActiveCheck(nav, now) {
-    const out = { valid: false, staleFail: false, reason: 'nav_inactive', ageMs: null, actionCode: null, modifierCode: null };
+/**
+ * Nav acceptance shared by hud / cluster-eta / vision:
+ *   - active + maneuver(actionCode 1|2) required;
+ *   - held===true && holdUntil > now && 0 <= age <= hardMax(120s) is VALID
+ *     (held keeps rendering the last guidance while the source is silent);
+ *   - otherwise stale===true || age outside [0, 7000] is stale_failsafe.
+ * Held never advances the stage machine because nav.timestamp does not change.
+ */
+function navActiveCheck(nav, now, tuning) {
+    const out = {
+        valid: false, staleFail: false, reason: 'nav_inactive', ageMs: null,
+        actionCode: null, modifierCode: null, held: false, holdMode: '',
+        holdUntil: 0, holdRemainingMs: 0, sourceAgeMs: null,
+    };
     if (!nav || typeof nav !== 'object') return out;
     const maneuver = nav.maneuver && typeof nav.maneuver === 'object' ? nav.maneuver : null;
     const actionCode = maneuver ? maneuver.actionCode : null;
     out.actionCode = actionCode;
     out.modifierCode = maneuver ? maneuver.modifierCode : null;
     if (nav.active !== true) return out;
-    if (nav.stale === true) { out.staleFail = true; out.reason = 'stale_failsafe'; return out; }
     if (!maneuver || (actionCode !== 1 && actionCode !== 2)) return out;
     const ts = Number(nav.timestamp);
     if (!isFinite(ts) || ts <= 0) { out.staleFail = true; out.reason = 'stale_failsafe'; return out; }
     const age = now - ts;
     out.ageMs = age;
-    if (age < 0 || age > NAV_MAX_AGE_MS) { out.staleFail = true; out.reason = 'stale_failsafe'; return out; }
+    out.sourceAgeMs = typeof nav.sourceAgeMs === 'number' && isFinite(nav.sourceAgeMs) ? nav.sourceAgeMs : null;
+    const hardMax = navHardMaxAgeMs(tuning);
+    const holdUntil = Number(nav.holdUntil) || 0;
+    if (nav.held === true && holdUntil > now && age >= 0 && age <= hardMax) {
+        out.valid = true;
+        out.held = true;
+        out.holdMode = typeof nav.holdMode === 'string' ? nav.holdMode : '';
+        out.holdUntil = holdUntil;
+        out.holdRemainingMs = Math.max(0, holdUntil - now);
+        out.reason = '';
+        return out;
+    }
+    if (nav.stale === true || age < 0 || age > NAV_MAX_AGE_MS) {
+        out.staleFail = true;
+        out.reason = 'stale_failsafe';
+        return out;
+    }
     out.valid = true;
     out.reason = '';
     return out;
@@ -189,22 +240,35 @@ function lanesSchemaOk(lanes) {
     return true;
 }
 
-function lanesValidCheck(lanes, now, navActive, settings) {
-    const out = { valid: false, reason: '' };
+function lanesTimestamp(lanes) {
+    // Age is measured from frame capture time (capturedAt) when available;
+    // older producers only wrote timestamp.
+    const frame = lanes && lanes.frame && typeof lanes.frame === 'object' ? lanes.frame : null;
+    const cap = frame && Number(frame.capturedAt);
+    if (isFinite(cap) && cap > 0) return cap;
+    return Number(lanes && lanes.timestamp);
+}
+
+function lanesValidCheck(lanes, now, navActive, settings, tuning) {
+    const out = { valid: false, reason: '', ageMs: null, capturedAt: null, sourceStale: null };
     if (settings && settings.hudShowLanes === false) { out.reason = 'lanes_disabled'; return out; }
     if (!lanes || typeof lanes !== 'object') { out.reason = 'missing'; return out; }
     if (lanes.version !== 2) { out.reason = 'schema'; return out; }
     if (lanes.active !== true) { out.reason = 'inactive'; return out; }
     if (lanes.displayable !== true) { out.reason = 'not_displayable'; return out; }
-    if (lanes.stale !== false) { out.reason = 'stale'; return out; }
+    // Source-side lanes.stale is diagnostic only; the HUD enforces its own age
+    // gate (lanesMaxAgeMs, default 8000 ms) against capturedAt.
+    out.sourceStale = typeof lanes.stale === 'boolean' ? lanes.stale : null;
     if (lanes.state !== 'S1' && lanes.state !== 'S3') { out.reason = 'state'; return out; }
     if (lanes.navActive !== true || navActive !== true) { out.reason = 'nav_active'; return out; }
     if (lanes.rejectReason !== '') { out.reason = 'reject'; return out; }
     if (lanes.displayReason !== 'nav_lane') { out.reason = 'display_reason'; return out; }
-    const ts = Number(lanes.timestamp);
+    const ts = lanesTimestamp(lanes);
     if (!isFinite(ts) || ts <= 0) { out.reason = 'timestamp'; return out; }
+    out.capturedAt = ts;
     const age = now - ts;
-    if (age < 0 || age > LANES_MAX_AGE_MS) { out.reason = 'stale'; return out; }
+    out.ageMs = age;
+    if (age < 0 || age > lanesMaxAgeMs(tuning)) { out.reason = 'stale'; return out; }
     if (!lanesSchemaOk(lanes)) { out.reason = 'schema'; return out; }
     out.valid = true;
     out.reason = '';
@@ -220,11 +284,13 @@ function buildRenderState(input) {
     const profile = layout.resolveProfile(settings.hudProfile);
     const nav = input.nav;
     const lanes = input.lanes;
-    const lanesCheck = lanesValidCheck(lanes, now, true, settings);
+    const lanesCheck = lanesValidCheck(lanes, now, true, settings, input.tuning);
     const stage = stageMod.stepStage(input.stageState, {
         nav: nav, vehicle: input.vehicle, map: map, tuning: input.tuning, hudGoalHint: settings.hudGoalHint,
     }, now);
-    const roadName = (nav && typeof nav.roadName === 'string') ? nav.roadName : '';
+    const stabilizedRoad = (stage && typeof stage.roadNameEffective === 'string' && stage.roadNameEffective)
+        ? stage.roadNameEffective : '';
+    const roadName = stabilizedRoad || ((nav && typeof nav.roadName === 'string') ? nav.roadName : '');
     const hasRoadOrHint = !!(roadName || stage.hintSource || stage.hintText);
     const stageLayout = layout.selectLayout(profile, lanesCheck.valid, hasRoadOrHint);
     const actionText = stage.stage === 'approach' ? stageMod.labelForKind('straight', map) : stage.label;
@@ -593,6 +659,12 @@ function createHudController(options) {
             stageChangedAt: stageObj.stageChangedAt || 0,
             stageReason: stageObj.stageReason || '',
             maneuverKey: stageObj.maneuverKey || '',
+            held: !!(navInfo && navInfo.held === true),
+            splitSource: stageObj.splitSource || '',
+            splitUnknown: !!(stageObj.tuning && stageObj.tuning.splitUnknown),
+            unknownSplit: !!(stageObj.split && stageObj.unknownSplit),
+            rawSegmentTotal: stageObj.rawSegmentTotal === undefined ? null : stageObj.rawSegmentTotal,
+            rawRoadName: stageObj.rawRoadName === undefined ? '' : stageObj.rawRoadName,
             locked: !!stageObj.latched,
             goalHint: stageObj.goalHint || null,
             goalHintEnabled: stageObj.goalHintEnabled !== false,
@@ -617,6 +689,12 @@ function createHudController(options) {
             nav: {
                 active: !!(nav && nav.active === true),
                 stale: !!(nav && nav.stale === true),
+                held: !!(navInfo && navInfo.held === true),
+                holdMode: navInfo && navInfo.holdMode ? navInfo.holdMode : '',
+                holdUntil: navInfo && navInfo.holdUntil ? navInfo.holdUntil : 0,
+                holdRemainingMs: navInfo && navInfo.holdRemainingMs ? navInfo.holdRemainingMs : 0,
+                sourceAgeMs: navInfo && navInfo.sourceAgeMs !== null && navInfo.sourceAgeMs !== undefined
+                    ? navInfo.sourceAgeMs : null,
                 ageMs: navInfo ? navInfo.ageMs : null,
                 actionCode: nav && nav.maneuver ? nav.maneuver.actionCode : null,
                 modifierCode: nav && nav.maneuver ? nav.maneuver.modifierCode : null,
@@ -637,7 +715,14 @@ function createHudController(options) {
             maneuverPlan: maneuverPlan,
             lanesFile: {
                 present: !!(lanes.file),
-                ageMs: lanes.file && lanes.file.timestamp ? (now - Number(lanes.file.timestamp)) : null,
+                capturedAt: lanes.check && lanes.check.capturedAt !== null && lanes.check.capturedAt !== undefined
+                    ? lanes.check.capturedAt : null,
+                processedAt: lanes.file && lanes.file.processedAt !== undefined ? lanes.file.processedAt : null,
+                ageMs: lanes.check && lanes.check.ageMs !== null && lanes.check.ageMs !== undefined
+                    ? lanes.check.ageMs
+                    : (lanes.file && typeof lanesTimestamp(lanes.file) === 'number' && isFinite(lanesTimestamp(lanes.file)) && lanesTimestamp(lanes.file) > 0
+                        ? (now - lanesTimestamp(lanes.file)) : null),
+                sourceStale: lanes.file && typeof lanes.file.stale === 'boolean' ? lanes.file.stale : null,
                 state: lanes.file ? lanes.file.state || null : null,
                 confidence: lanes.file && typeof lanes.file.confidence === 'number' ? lanes.file.confidence : null,
                 confidenceThreshold: lanes.file && typeof lanes.file.confidenceThreshold === 'number' ? lanes.file.confidenceThreshold : null,
@@ -658,6 +743,10 @@ function createHudController(options) {
                 backoffMs: Number(vision.backoffMs) || 0,
                 lastError: vision.lastError ? String(vision.lastError).slice(0, 200) : '',
                 captureMs: typeof vision.captureMs === 'number' ? vision.captureMs : null,
+                lastProcMs: typeof vision.lastProcMs === 'number' ? vision.lastProcMs : null,
+                avgProcMs: typeof vision.avgProcMs === 'number' ? vision.avgProcMs : null,
+                captureIntervalMs: typeof vision.captureIntervalMs === 'number' ? vision.captureIntervalMs : null,
+                configErrors: Array.isArray(vision.configErrors) ? vision.configErrors.slice(0, 8) : [],
                 state: vision.state || null,
             },
             stageTransition: 'cut',
@@ -753,11 +842,13 @@ function createHudController(options) {
         const tuningRaw = readTuningRaw();
         const requireStatus = !(tuningRaw && tuningRaw.requireStatus === false);
         const statusParse = yieldMod.normalizeStatusParse(tuningRaw && tuningRaw.statusParse);
+        const statusFormat = yieldMod.normalizeStatusFormat(tuningRaw && tuningRaw.statusFormat);
+        self.tuningRaw = tuningRaw;
         const statusText = readTextCached(cache, 'status', args2.status, fsImpl);
-        const status = yieldMod.parseStatus(statusText, statusParse);
-        self.lastNavInfo = { nav: nav, check: navActiveCheck(nav, now) };
+        const status = yieldMod.parseStatus(statusText, { statusParse: statusParse, statusFormat: statusFormat });
+        self.lastNavInfo = { nav: nav, check: navActiveCheck(nav, now, tuningRaw) };
         const navCheck = self.lastNavInfo.check;
-        self.lanesInfo = { file: lanes || null, check: lanesValidCheck(lanes, now, navCheck.valid, settings) };
+        self.lanesInfo = { file: lanes || null, check: lanesValidCheck(lanes, now, navCheck.valid, settings, tuningRaw) };
 
         // 2. nav confirm (2 consecutive polls)
         if (navCheck.valid) {
@@ -781,11 +872,14 @@ function createHudController(options) {
             mtimeMs: statusStat && statusStat.mtime ? new Date(statusStat.mtime).getTime() : 0,
             available: status.available === true,
             parseMode: status.parseMode || 'unrecognized',
+            statusFormat: status.statusFormat || statusFormat,
             guidance: status.guidance === true,
             popup: status.popup === true,
             panelFallback: status.panelFallback === true,
             matches: status.matches || { guidance: [], popup: [], panelFallback: [] },
             mentions: status.mentions || [],
+            slotScenes: Array.isArray(status.slotScenes) ? status.slotScenes : [],
+            guidanceCandidates: Array.isArray(status.guidanceCandidates) ? status.guidanceCandidates : [],
             statusUnavailableMs: statusUnavailableMs,
         });
         const claims = yieldMod.readClaims(args2.claims, SELF_CLAIM, now, fsImpl);
@@ -1082,7 +1176,11 @@ module.exports = {
     POLL_MS: POLL_MS,
     SELF_CLAIM: SELF_CLAIM,
     NAV_MAX_AGE_MS: NAV_MAX_AGE_MS,
+    NAV_HARD_MAX_AGE_MS: NAV_HARD_MAX_AGE_MS,
     LANES_MAX_AGE_MS: LANES_MAX_AGE_MS,
+    navHardMaxAgeMs: navHardMaxAgeMs,
+    lanesMaxAgeMs: lanesMaxAgeMs,
+    lanesTimestamp: lanesTimestamp,
     TARGET_TRANSIENT_MS: TARGET_TRANSIENT_MS,
     HUD_W: HUD_W,
     HUD_H: HUD_H,

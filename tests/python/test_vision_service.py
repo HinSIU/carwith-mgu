@@ -97,8 +97,16 @@ class VisionServiceTests(unittest.TestCase):
             "etaOnCluster": etaOnCluster, "etaShowEstimate": etaShowEstimate, "etaClusterY": 668,
         }), encoding="utf-8")
 
+    def default_config(self):
+        cfg = self.root / "default-vision-config.json"
+        if not cfg.exists():
+            cfg.write_text(json.dumps({"calib": {"autoDump": False}}), encoding="utf-8")
+        return str(cfg)
+
     def make_service(self, capture_fn=None, eta_processor=None, no_grab=False, calib_dir=None,
                      eta_rois_path=None, templates_path=None, config_path=None, eta_processor_override=None):
+        if config_path is None:
+            config_path = self.default_config()
         if capture_fn is None:
             def capture_fn():
                 self.capture_calls.append(self.clock["now"])
@@ -501,6 +509,370 @@ class VisionServiceTests(unittest.TestCase):
         self.assertFalse(carwith_vision.nav_active_now(nav_doc(now, ts=now - 100, stale=True), now))
         self.assertFalse(carwith_vision.nav_active_now({"active": True, "stale": False, "maneuver": {"actionCode": 2}, "timestamp": "x"}, now))
         self.assertFalse(carwith_vision.nav_active_now(None, now))
+
+
+class VisionTimestampHoldConfigCalibTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.runtime = self.root / "run"
+        self.runtime.mkdir()
+        self.nav = self.root / "nav.json"
+        self.display = self.root / "display.json"
+        self.shm = self.root / "shm"
+        self.clock = {"now": 1_700_000_000_000}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write_nav_doc(self, doc):
+        self.nav.write_text(json.dumps(doc), encoding="utf-8")
+
+    def write_nav(self, **kw):
+        doc = {
+            "version": 1, "active": True, "stale": False, "timestamp": self.clock["now"],
+            "maneuver": {"actionCode": 2, "modifierCode": 5, "roundaboutExit": 0},
+            "distanceToManeuverMeters": 300, "segmentTotalMeters": 1000, "roadName": "东平大道",
+        }
+        doc.update(kw)
+        self.write_nav_doc(doc)
+
+    def write_display(self, hud=True, hudShowLanes=True, etaOnCluster=True):
+        self.display.write_text(json.dumps({
+            "version": 1, "media": True, "panel": True, "xviewY": 22,
+            "hud": hud, "hudProfile": "auto", "hudShowLanes": hudShowLanes, "hudGoalHint": True,
+            "etaOnCluster": etaOnCluster, "etaShowEstimate": False, "etaClusterY": 668,
+        }), encoding="utf-8")
+
+    def default_config(self):
+        cfg = self.root / "default-vision-config.json"
+        if not cfg.exists():
+            cfg.write_text(json.dumps({"calib": {"autoDump": False}}), encoding="utf-8")
+        return str(cfg)
+
+    def make_service(self, capture_fn=None, eta_processor=None, config_path=None, extra=None,
+                     eta_rois_path=None, templates_path=None):
+        if config_path is None:
+            config_path = self.default_config()
+        if capture_fn is None:
+            def capture_fn():
+                return F.build_lane_frame(seq=1)
+        kwargs = dict(
+            nav_path=str(self.nav), display_path=str(self.display),
+            runtime_dir=str(self.runtime), shm_dir=str(self.shm),
+            lane_rois_path=LANE_ROIS, eta_rois_path=eta_rois_path, templates_path=templates_path,
+            templates_override=None, config_path=config_path,
+            capture_fn=capture_fn, clock=lambda: self.clock["now"],
+            eta_processor=eta_processor, no_grab=False, calib_dir=None,
+        )
+        if extra:
+            kwargs.update(extra)
+        return carwith_vision.VisionService(**kwargs)
+
+    def read_json(self, name):
+        return json.loads((self.runtime / name).read_text(encoding="utf-8"))
+
+    def write_config(self, path, doc):
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        # bump mtime explicitly so nanosecond-resolution checks see the change
+        st = path.stat()
+        os.utime(str(path), ns=(st.st_atime_ns + 1_000_000, st.st_mtime_ns + 1_000_000))
+
+    def test_captured_at_processed_at_proc_ms_and_vision_timing(self):
+        self.write_display()
+        self.write_nav()
+        eta = DummyEta()
+        svc = self.make_service(eta_processor=eta)
+        t0 = self.clock["now"]
+        svc.tick(t0)
+        lanes = self.read_json("lanes.json")
+        self.assertEqual(lanes["timestamp"], t0)
+        self.assertEqual(lanes["capturedAt"], t0)
+        self.assertEqual(lanes["processedAt"], t0)
+        self.assertEqual(lanes["updatedAt"], t0)
+        self.assertIn("procMs", lanes)
+        self.assertEqual(lanes["frame"]["capturedAt"], t0)
+        self.assertEqual(lanes["frame"]["processedAt"], t0)
+        self.assertIn("procMs", lanes["frame"])
+        eta_doc = self.read_json("eta.json")
+        self.assertEqual(eta_doc["timestamp"], t0)
+        self.assertEqual(eta_doc["capturedAt"], t0)
+        self.assertEqual(eta_doc["processedAt"], t0)
+        self.assertEqual(eta_doc["updatedAt"], t0)
+        self.assertIn("procMs", eta_doc)
+        self.assertEqual(eta_doc["frame"]["capturedAt"], t0)
+        v = self.read_json("vision.json")
+        for key in ("lastProcMs", "avgProcMs", "captureIntervalMs", "navHeld"):
+            self.assertIn(key, v)
+        self.assertEqual(v["captureIntervalMs"], 2000)
+        self.assertEqual(v["lastCaptureAt"], t0)
+        self.assertGreaterEqual(v["lastProcMs"], 0)
+        self.assertGreaterEqual(v["avgProcMs"], 0)
+        # lane processing time exposed in vision.json.lane.lastProcMs
+        self.assertIn("lastProcMs", v["lane"])
+        # progress: processedAt > capturedAt is reflected in procMs/updatedAt
+        self.clock["now"] = t0 + 2000
+        self.write_nav()
+        svc.tick(t0 + 2000)
+        v2 = self.read_json("vision.json")
+        self.assertGreaterEqual(v2["avgProcMs"], 0)
+        self.assertEqual(v2["frames"], 2)
+
+    def test_held_nav_keeps_capturing_until_hold_expires(self):
+        self.write_display()
+        # nav source silent 30 s but held (stopped hold 60 s)
+        t0 = self.clock["now"]
+        self.write_nav_doc({
+            "version": 1, "active": True, "stale": True, "held": True, "holdMode": "stopped",
+            "holdUntil": t0 + 30000, "sourceAgeMs": 30000, "timestamp": t0 - 30000,
+            "maneuver": {"actionCode": 2, "modifierCode": 5, "roundaboutExit": 0},
+            "distanceToManeuverMeters": 300, "segmentTotalMeters": 1000, "roadName": "东平大道",
+        })
+        eta = DummyEta()
+        svc = self.make_service(eta_processor=eta)
+        svc.tick(t0)
+        self.assertEqual(len(eta.process_calls), 1, "held nav still captures a frame")
+        v = self.read_json("vision.json")
+        self.assertTrue(v["navActive"])
+        self.assertTrue(v["navHeld"])
+        self.assertEqual(v["holdMode"], "stopped")
+        self.assertGreater(v["holdRemainingMs"], 0)
+        # hold expires (holdUntil <= now) -> inactive, no capture, one inactive doc
+        self.clock["now"] = t0 + 30001
+        self.write_nav_doc({
+            "version": 1, "active": True, "stale": True, "held": True, "holdMode": "stopped",
+            "holdUntil": t0 + 30000, "sourceAgeMs": 60001, "timestamp": t0 - 30000,
+            "maneuver": {"actionCode": 2, "modifierCode": 5, "roundaboutExit": 0},
+            "distanceToManeuverMeters": 300, "segmentTotalMeters": 1000, "roadName": "东平大道",
+        })
+        svc.tick(t0 + 30001)
+        self.assertEqual(len(eta.process_calls), 1, "expired hold is nav_inactive: no capture")
+        v = self.read_json("vision.json")
+        self.assertFalse(v["navActive"])
+        self.assertFalse(v["navHeld"])
+        self.assertEqual(self.read_json("lanes.json")["rejectReason"], "nav_inactive")
+        # held beyond hard max age 120 s is inactive even with future holdUntil
+        self.clock["now"] = t0 + 40000
+        self.write_nav_doc({
+            "version": 1, "active": True, "stale": True, "held": True, "holdMode": "stopped",
+            "holdUntil": t0 + 900000, "sourceAgeMs": 200000, "timestamp": t0 + 40000 - 200000,
+            "maneuver": {"actionCode": 2, "modifierCode": 5, "roundaboutExit": 0},
+            "distanceToManeuverMeters": 300, "segmentTotalMeters": 1000, "roadName": "东平大道",
+        })
+        svc.tick(t0 + 40000)
+        self.assertFalse(self.read_json("vision.json")["navActive"])
+        self.assertEqual(len(eta.process_calls), 1)
+
+    def test_config_hot_reload_and_invalid_keeps_old_values(self):
+        cfg = self.root / "vision-config.json"
+        self.write_config(cfg, {
+            "eta": {"nccMin": 0.90, "filterNoise": True},
+            "lane": {"rimMode": "strip", "dualBg": True},
+            "calib": {"autoDump": False},
+        })
+        self.write_display()
+        self.write_nav()
+        svc = self.make_service(
+            config_path=str(cfg),
+            eta_rois_path=str(VISION_DIR / "eta_rois.json"),
+            templates_path=str(VISION_DIR / "eta_templates.json"),
+        )
+        self.assertAlmostEqual(svc.eta.ncc_min, 0.90)
+        self.assertEqual(svc.recognizer.analyze_opts["rimMode"], "strip")
+        svc.tick(self.clock["now"])
+        self.assertEqual(self.read_json("vision.json")["configErrors"], [])
+        # change config (mtime/size) -> applied on next tick
+        self.write_config(cfg, {
+            "eta": {"nccMin": 0.85, "filterNoise": False, "segmentMode": "projection",
+                    "charGapMergePx": 1.5, "valleyRatio": 0.2, "multiThreshold": True},
+            "lane": {"rimMode": "reject", "dualBg": False, "clipToSeam": False, "rimWidthFrac": 0.4},
+            "rois": {"laneFullCard": {"x": 7.0, "y": 16.0, "w": 30.0, "h": 14.0}},
+            "calib": {"autoDump": False},
+        })
+        self.clock["now"] += 1000
+        svc.tick(self.clock["now"])
+        self.assertAlmostEqual(svc.eta.ncc_min, 0.85)
+        self.assertFalse(svc.eta.filter_noise)
+        self.assertEqual(svc.eta.segment_mode, "projection")
+        self.assertEqual(svc.eta.char_gap_merge_px, 1.5)
+        self.assertEqual(svc.eta.valley_ratio, 0.2)
+        self.assertTrue(svc.eta.multi_threshold)
+        self.assertEqual(svc.recognizer.analyze_opts["rimMode"], "reject")
+        self.assertEqual(svc.recognizer.analyze_opts["dualBg"], False)
+        self.assertEqual(svc.recognizer.analyze_opts["clipToSeam"], False)
+        self.assertEqual(svc.recognizer.analyze_opts["rimWidthFrac"], 0.4)
+        lane_roi = [r for r in svc.recognizer.rois if r["name"] == "laneFullCard"][0]
+        self.assertEqual(lane_roi["x"], 7.0)
+        self.assertEqual(self.read_json("vision.json")["configErrors"], [])
+        # invalid config: old effective values retained, errors reported in vision.json
+        self.write_config(cfg, {
+            "eta": {"nccMin": 5, "segmentMode": "bogus"},
+            "lane": {"rimMode": "nope", "dualBg": "x"},
+            "calib": {"maxEntries": "many"},
+        })
+        self.clock["now"] += 1000
+        svc.tick(self.clock["now"])
+        self.assertAlmostEqual(svc.eta.ncc_min, 0.85, "invalid nccMin keeps previous value")
+        self.assertEqual(svc.eta.segment_mode, "projection", "invalid segmentMode keeps previous value")
+        self.assertEqual(svc.recognizer.analyze_opts["rimMode"], "reject")
+        self.assertEqual(svc.recognizer.analyze_opts["dualBg"], False)
+        errs = self.read_json("vision.json")["configErrors"]
+        self.assertTrue(any("eta.nccMin" in e for e in errs))
+        self.assertTrue(any("eta.segmentMode" in e for e in errs))
+        self.assertTrue(any("lane.rimMode" in e for e in errs))
+        self.assertTrue(any("lane.dualBg" in e for e in errs))
+        self.assertTrue(any("calib.maxEntries" in e for e in errs))
+        # config file appearing later is picked up (initial missing -> created)
+        cfg2 = self.root / "late-config.json"
+        svc2 = self.make_service(config_path=str(cfg2))
+        self.assertEqual(svc2.recognizer.analyze_opts["rimMode"], "strip")
+        self.write_config(cfg2, {"lane": {"rimMode": "reject"}, "calib": {"autoDump": False}})
+        svc2.tick(self.clock["now"])
+        self.assertEqual(svc2.recognizer.analyze_opts["rimMode"], "reject")
+
+    def make_auto_config(self, out_dir, **calib_over):
+        cfg = self.root / ("auto-%d.json" % len(list(self.root.glob("auto-*.json"))))
+        calib = {
+            "autoDump": True, "outDir": str(out_dir), "minIntervalMs": 1000,
+            "maxEntries": 6, "maxTotalBytes": 12582912,
+            "includeFullThumb": True, "includeFullHd": False, "includeMasks": True,
+        }
+        calib.update(calib_over)
+        self.write_config(cfg, {"calib": calib})
+        return str(cfg)
+
+    def test_auto_calib_dump_trigger_content_and_interval(self):
+        self.write_display()
+        self.write_nav()
+        out = self.root / "calib-auto"
+        cfg = self.make_auto_config(out, minIntervalMs=60000)
+        blank = F.build_lane_frame(blank_card=True)
+        svc = self.make_service(
+            capture_fn=lambda: blank, config_path=cfg,
+            eta_rois_path=str(VISION_DIR / "eta_rois.json"),
+            templates_path=str(VISION_DIR / "eta_templates.json"),
+        )
+        t0 = self.clock["now"]
+        svc.tick(t0)
+        self.assertFalse(out.exists(), "no dump after a single failed capture")
+        self.clock["now"] = t0 + 2000
+        self.write_nav()
+        svc.tick(t0 + 2000)
+        self.assertTrue(out.is_dir())
+        dirs = [p for p in out.iterdir() if p.is_dir()]
+        self.assertEqual(len(dirs), 1)
+        dump = dirs[0]
+        self.assertTrue(dump.name.endswith("-full-lane_eta"), dump.name)
+        files = sorted(p.name for p in dump.iterdir())
+        self.assertIn("calib.json", files)
+        self.assertIn("lane-laneFullCard.png", files)
+        self.assertIn("eta-F-full.png", files)
+        self.assertIn("eta-F-split.png", files)
+        self.assertIn("eta-mask-F-full.png", files)
+        self.assertTrue(any(n.startswith("full-") and n.endswith(".png") and "hd" not in n for n in files))
+        self.assertFalse(any("full-hd" in n for n in files), "full-hd default off")
+        calib_doc = json.loads((dump / "calib.json").read_text(encoding="utf-8"))
+        self.assertEqual(calib_doc["version"], 2)
+        self.assertEqual(calib_doc["trigger"], "lane_eta")
+        self.assertEqual(calib_doc["layout"], "full")
+        self.assertIn("processedAt", calib_doc)
+        self.assertIn("procMs", calib_doc)
+        self.assertIn("nav", calib_doc)
+        self.assertNotIn("roadName", calib_doc["nav"])
+        self.assertEqual(calib_doc["layout"], "full")
+        v = self.read_json("vision.json")
+        self.assertEqual(v["badStreak"], 0, "bad streak resets after a dump")
+        self.assertEqual(v["calib"]["trigger"], "lane_eta")
+        self.assertEqual(v["calib"]["lastRunAt"], t0 + 2000)
+        self.assertEqual(Path(v["calib"]["lastDir"]), dump)
+        self.assertIn("calib.json", v["calib"]["files"])
+        self.assertEqual(v["autoCalib"]["dumps"], 1)
+        self.assertEqual(v["autoCalib"]["lastRunAt"], t0 + 2000)
+        # two more failed captures inside minInterval 60 s: no second dump
+        for i in (2, 3, 4, 5):
+            self.clock["now"] = t0 + i * 2000
+            self.write_nav()
+            svc.tick(self.clock["now"])
+        self.assertEqual(len([p for p in out.iterdir() if p.is_dir()]), 1,
+                         "minIntervalMs suppresses repeated dumps")
+        self.assertEqual(self.read_json("vision.json")["autoCalib"]["dumps"], 1)
+        # hot-reload minIntervalMs down -> next 2 bad captures trigger a new dump
+        cfg2 = self.make_auto_config(out, minIntervalMs=1000)
+        svc.config_path = cfg2
+        for i in (6, 7):
+            self.clock["now"] = t0 + i * 2000
+            self.write_nav()
+            svc.tick(self.clock["now"])
+        dirs = [p for p in out.iterdir() if p.is_dir()]
+        self.assertEqual(len(dirs), 2)
+        self.assertEqual(self.read_json("vision.json")["autoCalib"]["dumps"], 2)
+
+    def test_auto_calib_rotation_limits_and_options(self):
+        self.write_display()
+        self.write_nav()
+        out = self.root / "calib-rotate"
+        cfg = self.make_auto_config(out, minIntervalMs=1000, maxEntries=2)
+        blank = F.build_lane_frame(blank_card=True)
+        svc = self.make_service(
+            capture_fn=lambda: blank, config_path=cfg,
+            eta_rois_path=str(VISION_DIR / "eta_rois.json"),
+            templates_path=str(VISION_DIR / "eta_templates.json"),
+        )
+        t0 = self.clock["now"]
+        for i in range(6):
+            self.clock["now"] = t0 + i * 2000
+            self.write_nav()
+            svc.tick(self.clock["now"])
+        dirs = sorted(p.name for p in out.iterdir() if p.is_dir())
+        self.assertEqual(len(dirs), 2, "maxEntries=2 keeps only the newest 2 dumps")
+        self.assertGreaterEqual(self.read_json("vision.json")["autoCalib"]["dumps"], 3)
+        # dumps triggered on captures 2, 4, 6 -> timestamps t0+2000, +6000, +10000; newest 2 kept
+        self.assertEqual(dirs, sorted([time_utc(t0 + 6000) + "-full-lane_eta",
+                                       time_utc(t0 + 10000) + "-full-lane_eta"]))
+        # option overrides: no thumb/masks, full-hd on
+        out2 = self.root / "calib-opts"
+        cfg2 = self.make_auto_config(out2, minIntervalMs=1000, includeFullThumb=False,
+                                     includeFullHd=True, includeMasks=False)
+        svc2 = self.make_service(
+            capture_fn=lambda: blank, config_path=cfg2,
+            eta_rois_path=str(VISION_DIR / "eta_rois.json"),
+            templates_path=str(VISION_DIR / "eta_templates.json"),
+        )
+        for i in range(2):
+            self.clock["now"] = t0 + 100000 + i * 2000
+            self.write_nav()
+            svc2.tick(self.clock["now"])
+        dump = [p for p in out2.iterdir() if p.is_dir()][0]
+        files = sorted(p.name for p in dump.iterdir())
+        self.assertFalse(any(n.startswith("full-") and "hd" not in n for n in files), "includeFullThumb=false skips thumb")
+        self.assertTrue(any(n.startswith("full-hd-") for n in files), "includeFullHd=true writes full-res PNG")
+        self.assertFalse(any(n.startswith("eta-mask-") for n in files), "includeMasks=false skips masks")
+
+    def test_auto_calib_disabled_by_config(self):
+        self.write_display()
+        self.write_nav()
+        out = self.root / "calib-off"
+        cfg = self.make_auto_config(out, autoDump=False)
+        blank = F.build_lane_frame(blank_card=True)
+        svc = self.make_service(
+            capture_fn=lambda: blank, config_path=cfg,
+            eta_rois_path=str(VISION_DIR / "eta_rois.json"),
+            templates_path=str(VISION_DIR / "eta_templates.json"),
+        )
+        t0 = self.clock["now"]
+        for i in range(4):
+            self.clock["now"] = t0 + i * 2000
+            self.write_nav()
+            svc.tick(self.clock["now"])
+        self.assertFalse(out.exists(), "autoDump=false never writes calib dumps")
+        v = self.read_json("vision.json")
+        self.assertFalse(v["autoCalib"]["enabled"])
+        self.assertEqual(v["autoCalib"]["dumps"], 0)
+
+
+def time_utc(ms):
+    import time
+    return time.strftime("%Y%m%d-%H%M%S", time.gmtime(ms / 1000.0))
 
 
 if __name__ == "__main__":

@@ -24,6 +24,9 @@ const DEFAULT_TUNING = {
     dwell: 150,
     transition: 0,
     speedFresh: 3000,
+    speedCacheMs: 3000,
+    splitUnknown: true,
+    unknownApproachText: '前往',
 };
 
 const KIND_WHITELIST = [
@@ -158,6 +161,16 @@ function normalizeTuning(raw) {
     num('hysteresis', 0, 150);
     num('dwell', 0, 2000);
     num('speedFresh', 1000, 10000);
+    // speedCacheMs defaults to speedFresh (not the old 10 s window)
+    if (typeof raw.speedCacheMs === 'number' && isFinite(raw.speedCacheMs)) {
+        t.speedCacheMs = util.clamp(raw.speedCacheMs, 0, 10000);
+    } else {
+        t.speedCacheMs = t.speedFresh;
+    }
+    if (typeof raw.splitUnknown === 'boolean') t.splitUnknown = raw.splitUnknown;
+    if (typeof raw.unknownApproachText === 'string' && raw.unknownApproachText.length >= 1 && raw.unknownApproachText.length <= 4) {
+        t.unknownApproachText = raw.unknownApproachText;
+    }
     if (raw.transition === 0 || (typeof raw.transition === 'number' && raw.transition >= 150 && raw.transition <= 300)) {
         t.transition = raw.transition;
     }
@@ -217,7 +230,10 @@ function resolveSpeed(state, vehicle, now, tuning) {
         return { speedKmh: speed, source: 'vehicle' };
     }
     const cache = state.speedCache;
-    if (cache && typeof cache.value === 'number' && isFinite(cache.value) && now - cache.at >= 0 && now - cache.at <= 10000) {
+    const cacheMs = typeof tuning.speedCacheMs === 'number' && isFinite(tuning.speedCacheMs)
+        ? tuning.speedCacheMs : tuning.speedFresh;
+    if (cache && cacheMs > 0 && typeof cache.value === 'number' && isFinite(cache.value) &&
+        now - cache.at >= 0 && now - cache.at <= cacheMs) {
         return { speedKmh: cache.value, source: 'cache' };
     }
     return { speedKmh: null, source: 'fallback' };
@@ -252,7 +268,24 @@ function createStageState() {
         displayKind: 'unknown',
         variant: 'action',
         tuning: Object.assign({}, DEFAULT_TUNING),
+        splitSource: '',
+        unknownSplit: false,
+        rawSegmentTotal: null,
+        rawRoadName: '',
+        roadNameEffective: '',
+        roadCand: '',
+        roadCandCount: 0,
+        effectiveTotal: null,
+        keyBase: '',
     };
+}
+
+function isBlankRoadName(name) {
+    return !name || name === '无名道路';
+}
+
+function validMeters(v) {
+    return typeof v === 'number' && isFinite(v) && v >= 0;
 }
 
 function resetStageState(state) {
@@ -298,22 +331,98 @@ function stepStage(prevState, input, nowMs) {
 
     const actionCode = Number(nav.maneuver.actionCode);
     const modifierCode = nav.maneuver.modifierCode === undefined ? null : nav.maneuver.modifierCode;
-    const roadName = typeof nav.roadName === 'string' ? nav.roadName : '';
-    const segmentTotal = nav.segmentTotalMeters === undefined ? null : nav.segmentTotalMeters;
+    const rawRoadName = typeof nav.roadName === 'string' ? nav.roadName : '';
+    const rawSegmentTotal = nav.segmentTotalMeters === undefined ? null : nav.segmentTotalMeters;
     const navTimestamp = Number(nav.timestamp);
-    const maneuverKey = [actionCode, modifierCode, roadName, segmentTotal].join(':');
     const hudGoalHint = inputObj.hudGoalHint === false ? false : true;
     st.goalHintEnabled = hudGoalHint;
+    st.rawRoadName = rawRoadName;
+    st.rawSegmentTotal = rawSegmentTotal;
+
+    // ---- stabilization (roadName + segmentTotal smoothing) ----
+    // Raw jitter (无名道路 / empty roadName, total 0<->N) must not change the
+    // maneuverKey and re-initialise the stage machine.
+    const newSample = !st.initialized || navTimestamp !== st.lastNavTimestamp;
+    let effectiveRoad = typeof st.roadNameEffective === 'string' ? st.roadNameEffective : '';
+    let effectiveTotal = st.effectiveTotal === undefined ? null : st.effectiveTotal;
+    if (!st.initialized) {
+        effectiveRoad = isBlankRoadName(rawRoadName) ? '' : rawRoadName;
+        effectiveTotal = validMeters(rawSegmentTotal) ? rawSegmentTotal : null;
+        st.roadCand = '';
+        st.roadCandCount = 0;
+    } else if (newSample) {
+        if (validMeters(rawSegmentTotal)) {
+            if (rawSegmentTotal === 0 && validMeters(effectiveTotal) && effectiveTotal > 0) {
+                // keep previous non-zero total (0 is a transient CarWith glitch)
+            } else {
+                effectiveTotal = rawSegmentTotal;
+            }
+        }
+    }
+    const normalizedTotal = validMeters(effectiveTotal) ? String(effectiveTotal) : '';
+    const baseKey = (actionCode === 1) ? 'new' : [modifierCode, normalizedTotal].join(':');
+    const newManeuver = !st.initialized || baseKey !== (st.keyBase || '');
+    if (!st.initialized) {
+        // already initialised above
+    } else if (newManeuver) {
+        // modifier/total/action changed -> new maneuver: take raw road as-is
+        effectiveRoad = isBlankRoadName(rawRoadName) ? '' : rawRoadName;
+        st.roadCand = '';
+        st.roadCandCount = 0;
+    } else if (newSample) {
+        if (isBlankRoadName(rawRoadName)) {
+            // blank / 无名道路 never overwrites a concrete accepted road name
+            if (st.roadCand) { st.roadCand = ''; st.roadCandCount = 0; }
+        } else if (rawRoadName === effectiveRoad) {
+            st.roadCand = '';
+            st.roadCandCount = 0;
+        } else if (!effectiveRoad) {
+            effectiveRoad = rawRoadName;
+            st.roadCand = '';
+            st.roadCandCount = 0;
+        } else {
+            if (st.roadCand === rawRoadName) st.roadCandCount = (st.roadCandCount || 0) + 1;
+            else { st.roadCand = rawRoadName; st.roadCandCount = 1; }
+            if (st.roadCandCount >= 2) {
+                effectiveRoad = rawRoadName;
+                st.roadCand = '';
+                st.roadCandCount = 0;
+            }
+        }
+    }
+    st.roadNameEffective = effectiveRoad;
+    st.effectiveTotal = effectiveTotal;
+    st.keyBase = baseKey;
+    const maneuverKey = (actionCode === 1)
+        ? 'new'
+        : [modifierCode, normalizedTotal, effectiveRoad].join(':');
 
     if (!st.initialized || st.maneuverKey !== maneuverKey) {
+        const rawMapping = map && map.codes ? map.codes[String(modifierCode)] : null;
+        const mapped = rawMapping !== null && rawMapping !== undefined;
         const entry = kindEntry(map, modifierCode);
         const kind = entry.kind;
-        const split = splitForCode(modifierCode, kind, map);
+        let split = splitForCode(modifierCode, kind, map);
+        let splitSource = 'mapped';
+        let unknownSplit = false;
+        if (!mapped || kind === 'unknown') {
+            if (tuning.splitUnknown && modifierCode !== null && modifierCode !== undefined &&
+                (actionCode === 1 || actionCode === 2)) {
+                split = true;
+                unknownSplit = true;
+                splitSource = 'unknown_split';
+            } else {
+                split = false;
+                splitSource = 'unknown_no_split';
+            }
+        }
         st.initialized = true;
         st.maneuverKey = maneuverKey;
         st.lastNavTimestamp = navTimestamp;
         st.kind = kind;
         st.split = split;
+        st.splitSource = splitSource;
+        st.unknownSplit = unknownSplit;
         st.label = labelForKind(kind, map, modifierCode);
         st.stage = split ? 'approach' : 'action';
         st.latched = false;
@@ -321,7 +430,11 @@ function stepStage(prevState, input, nowMs) {
         st.lastStageChangeAt = -1e15; // initialisation is not a stage switch (no dwell on the first evaluation)
         st.stageChangedAt = now;
         st.distanceAtSwitchM = null;
-        st.stageReason = split ? 'init_approach' : (kind === 'unknown' ? 'unknown_no_split' : 'no_split_action');
+        if (split) {
+            st.stageReason = unknownSplit ? 'unknown_split_init_approach' : 'init_approach';
+        } else {
+            st.stageReason = kind === 'unknown' ? 'unknown_no_split' : 'no_split_action';
+        }
         st.distanceInfo = null;
         if (split) {
             const rawInitD = nav.distanceToManeuverMeters;
@@ -331,7 +444,7 @@ function stepStage(prevState, input, nowMs) {
                 st.latched = true;
                 st.lastStageChangeAt = now;
                 st.distanceAtSwitchM = initD;
-                st.stageReason = 'init_action';
+                st.stageReason = unknownSplit ? 'unknown_split_init_action' : 'init_action';
             }
         }
     } else if (navTimestamp !== st.lastNavTimestamp) {
@@ -395,12 +508,14 @@ function stepStage(prevState, input, nowMs) {
     st.displayKind = st.stage === 'approach' ? 'straight' : st.kind;
     st.variant = st.stage === 'approach' ? 'approach' : 'action';
     st.then = null;
-    if (st.stage === 'approach' && st.kind !== 'unknown' && hudGoalHint) {
+    if (st.stage === 'approach' && hudGoalHint && (st.kind !== 'unknown' || st.unknownSplit)) {
+        const hintLabel = st.kind === 'unknown' ? tuning.unknownApproachText : st.label;
         st.goalHint = {
             kind: st.kind,
+            l0: st.kind === 'unknown',
             actionCode: actionCode,
             modifierCode: modifierCode,
-            text: st.label,
+            text: hintLabel,
             distanceMeters: distanceMeters,
         };
     } else {
@@ -413,9 +528,9 @@ function stepStage(prevState, input, nowMs) {
         st.hintSource = 'goalHint';
         const distText = st.distanceInfo ? st.distanceInfo.text : '';
         st.hintText = ('随后 ' + st.goalHint.text + (distText ? ' ' + distText : '')).trim();
-    } else if (roadName) {
+    } else if (st.roadNameEffective) {
         st.hintSource = 'roadName';
-        st.hintText = roadName;
+        st.hintText = st.roadNameEffective;
     } else {
         st.hintSource = '';
         st.hintText = '';
@@ -423,7 +538,7 @@ function stepStage(prevState, input, nowMs) {
     st.distanceMeters = distanceMeters;
     st.distanceText = st.distanceInfo ? st.distanceInfo.number : null;
     st.distanceUnit = st.distanceInfo ? st.distanceInfo.unit : '';
-    st.progressQ = layout.progressQ(distanceMeters, segmentTotal);
+    st.progressQ = layout.progressQ(distanceMeters, effectiveTotal);
     st.navTimestamp = navTimestamp;
     return st;
 }

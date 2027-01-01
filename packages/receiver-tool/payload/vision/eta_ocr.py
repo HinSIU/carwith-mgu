@@ -33,6 +33,20 @@ NOISE_ROW_MIN_FRAC = 0.30
 BORDER_TOUCH_PX = 2
 BORDER_THIN_PX = 12
 BORDER_SMALL_AREA = 64
+SEGMENT_MODE_DEFAULT = "components"
+CHAR_GAP_MERGE_DEFAULT = 0.0
+VALLEY_RATIO_DEFAULT = 0.15
+EXPECTED_CHAR_W_FACTOR = 0.75
+SPLIT_MAX_WIDTH_FACTOR = 1.15
+MAX_GLYPH_MATCHES = 32
+MAX_KEPT_COMPONENTS = 32
+SUBSET_KM = "0123456789.公里到达时"
+SUBSET_MIN = "0123456789<分钟到达时"
+SUBSET_ARRIVE = "0123456789:上午下午到达时"
+SUBSET_FULL_LINE1 = "0123456789.<分钟公里到达时"
+SUBSET_FULL_LINE2 = SUBSET_ARRIVE
+EARLY_EXIT_NCC = 0.93
+EARLY_EXIT_MARGIN = 0.15
 STALE_MS = 15000
 CONTINUITY_GAP_MS = 6000
 MAX_KM_DELTA = 0.30
@@ -137,18 +151,39 @@ def _sample_glyph(alpha, w, h, x0, x1, y0, y1):
     sw = max(1, x1 - x0 + 1)
     sh = max(1, y1 - y0 + 1)
     out = [0.0] * (TEMPLATE_W * TEMPLATE_H)
+    ys = []
     for oy in range(TEMPLATE_H):
+        base = y0 + (oy + 0.5) * sh / TEMPLATE_H
+        row = []
+        for j in (-0.33, 0.0, 0.33):
+            iy = int(base + j * sh / TEMPLATE_H)
+            if iy < y0:
+                iy = y0
+            elif iy > y1:
+                iy = y1
+            row.append(iy * w)
+        ys.append(row)
+    xs = []
+    for ox in range(TEMPLATE_W):
+        base = x0 + (ox + 0.5) * sw / TEMPLATE_W
+        col = []
+        for i in (-0.33, 0.0, 0.33):
+            ix = int(base + i * sw / TEMPLATE_W)
+            if ix < x0:
+                ix = x0
+            elif ix > x1:
+                ix = x1
+            col.append(ix)
+        xs.append(col)
+    a = alpha
+    for oy in range(TEMPLATE_H):
+        r0, r1, r2 = ys[oy]
         for ox in range(TEMPLATE_W):
-            acc = 0.0
-            for j in (-0.33, 0.0, 0.33):
-                sy = y0 + (oy + 0.5 + j) * sh / TEMPLATE_H
-                iy = max(y0, min(y1, int(sy)))
-                row = iy * w
-                for i in (-0.33, 0.0, 0.33):
-                    sx = x0 + (ox + 0.5 + i) * sw / TEMPLATE_W
-                    ix = max(x0, min(x1, int(sx)))
-                    acc += alpha[row + ix]
-            out[oy * TEMPLATE_W + ox] = acc / 9.0
+            c0, c1, c2 = xs[ox]
+            out[oy * TEMPLATE_W + ox] = (
+                a[r0 + c0] + a[r0 + c1] + a[r0 + c2] +
+                a[r1 + c0] + a[r1 + c1] + a[r1 + c2] +
+                a[r2 + c0] + a[r2 + c1] + a[r2 + c2]) / 9.0
     return out
 
 
@@ -183,6 +218,8 @@ class TemplateMatcher:
         self.templates = templates
         self.normed = {}
         self.vecs = {}
+        self.candidates = None  # optional subset for group-restricted matching
+        self._variant_maps = {}
         for ch in self.chars:
             vec = templates[ch]
             nv = _norm_vec(vec)
@@ -191,27 +228,102 @@ class TemplateMatcher:
             self.normed[ch] = nv
             self.vecs[ch] = vec
 
+    def set_candidates(self, chars):
+        if chars is None:
+            self.candidates = None
+        else:
+            self.candidates = [ch for ch in chars if ch in self.normed]
+        return self
+
+    def _active_chars(self):
+        if self.candidates:
+            return self.candidates
+        return [ch for ch in self.chars if ch in self.normed]
+
+    def _get_variant_map(self, scale, dx, dy):
+        key = (scale, dx, dy)
+        cached = self._variant_maps.get(key)
+        if cached is not None:
+            return cached
+        entries = []
+        cx = TEMPLATE_W / 2.0
+        cy = TEMPLATE_H / 2.0
+        for oy in range(TEMPLATE_H):
+            py = cy + (oy + 0.5 - dy - cy) / scale - 0.5
+            iy0 = int(math.floor(py))
+            fy = py - iy0
+            for ox in range(TEMPLATE_W):
+                px = cx + (ox + 0.5 - dx - cx) / scale - 0.5
+                ix0 = int(math.floor(px))
+                fx = px - ix0
+                i00 = iy0 * TEMPLATE_W + ix0
+                i10 = iy0 * TEMPLATE_W + ix0 + 1
+                i01 = (iy0 + 1) * TEMPLATE_W + ix0
+                i11 = (iy0 + 1) * TEMPLATE_W + ix0 + 1
+                ok00 = 0 <= iy0 < TEMPLATE_H and 0 <= ix0 < TEMPLATE_W
+                ok10 = 0 <= iy0 < TEMPLATE_H and 0 <= ix0 + 1 < TEMPLATE_W
+                ok01 = 0 <= iy0 + 1 < TEMPLATE_H and 0 <= ix0 < TEMPLATE_W
+                ok11 = 0 <= iy0 + 1 < TEMPLATE_H and 0 <= ix0 + 1 < TEMPLATE_W
+                entries.append((oy * TEMPLATE_W + ox,
+                                i00 if ok00 else -1, i10 if ok10 else -1,
+                                i01 if ok01 else -1, i11 if ok11 else -1,
+                                (1 - fx) * (1 - fy), fx * (1 - fy),
+                                (1 - fx) * fy, fx * fy))
+        self._variant_maps[key] = entries
+        return entries
+
+    def _transform_cached(self, glyph, scale, dx, dy):
+        out = [0.0] * (TEMPLATE_W * TEMPLATE_H)
+        for (oi, i00, i10, i01, i11, w00, w10, w01, w11) in self._get_variant_map(scale, dx, dy):
+            v = 0.0
+            if i00 >= 0:
+                v += glyph[i00] * w00
+            if i10 >= 0:
+                v += glyph[i10] * w10
+            if i01 >= 0:
+                v += glyph[i01] * w01
+            if i11 >= 0:
+                v += glyph[i11] * w11
+            out[oi] = v
+        return out
+
+    def _score_variant(self, nv, per_char, active, normed):
+        dim = TEMPLATE_W * TEMPLATE_H
+        for ch in active:
+            tv = normed[ch]
+            score = 0.0
+            for i in range(dim):
+                score += nv[i] * tv[i]
+            if score > per_char.get(ch, -2.0):
+                per_char[ch] = score
+
     def match(self, glyph):
-        # best score per character over all shift/scale variants, then rank
-        # distinct characters (top1 and top2 must be different glyphs).
+        # Stage 1: 1:1 centred comparison against all active candidates.
+        # Stage 2: only when the centre match is not decisive, scan the
+        # +-1 px shift / +-8% scale variants (cached coordinate maps).
+        active = self._active_chars()
+        normed = self.normed
         per_char = {}
+        if not active:
+            return "", -1.0, -1.0
+        nv = _norm_vec(glyph)
+        if nv is not None:
+            self._score_variant(nv, per_char, active, normed)
+            ranked = sorted(per_char.items(), key=lambda kv: -kv[1])
+            best = ranked[0]
+            second = ranked[1] if len(ranked) > 1 else ("", -2.0)
+            if best[1] >= EARLY_EXIT_NCC and (best[1] - second[1]) >= EARLY_EXIT_MARGIN:
+                return best[0], best[1], second[1]
         for scale in (0.92, 1.0, 1.08):
             for dy in (-1, 0, 1):
                 for dx in (-1, 0, 1):
-                    variant = glyph if (scale == 1.0 and dx == 0 and dy == 0) else _transform_glyph(glyph, dx, dy, scale)
+                    if scale == 1.0 and dx == 0 and dy == 0:
+                        continue
+                    variant = self._transform_cached(glyph, scale, dx, dy)
                     nv = _norm_vec(variant)
                     if nv is None:
                         continue
-                    for ch in self.chars:
-                        tv = self.normed.get(ch)
-                        if tv is None:
-                            continue
-                        # dot product of zero-mean unit vectors = NCC
-                        score = 0.0
-                        for i in range(TEMPLATE_W * TEMPLATE_H):
-                            score += nv[i] * tv[i]
-                        if score > per_char.get(ch, -2.0):
-                            per_char[ch] = score
+                    self._score_variant(nv, per_char, active, normed)
         ranked = sorted(per_char.items(), key=lambda kv: -kv[1])
         if not ranked:
             return "", -1.0, -1.0
@@ -232,6 +344,16 @@ class EtaProcessor:
         self.filter_noise = eta_cfg.get("filterNoise", True) is not False
         ncc_min = eta_cfg.get("nccMin")
         self.ncc_min = float(ncc_min) if isinstance(ncc_min, (int, float)) and not isinstance(ncc_min, bool) else NCC_MIN
+        mode = eta_cfg.get("segmentMode", SEGMENT_MODE_DEFAULT)
+        self.segment_mode = mode if mode in ("components", "projection") else SEGMENT_MODE_DEFAULT
+        gap = eta_cfg.get("charGapMergePx", CHAR_GAP_MERGE_DEFAULT)
+        self.char_gap_merge_px = max(0.0, min(2.0, float(gap))) if isinstance(gap, (int, float)) and not isinstance(gap, bool) else CHAR_GAP_MERGE_DEFAULT
+        vr = eta_cfg.get("valleyRatio", VALLEY_RATIO_DEFAULT)
+        self.valley_ratio = max(0.01, min(0.5, float(vr))) if isinstance(vr, (int, float)) and not isinstance(vr, bool) else VALLEY_RATIO_DEFAULT
+        self.multi_threshold = eta_cfg.get("multiThreshold", False) is True
+        self._seam_x = None
+        self._last_components = []
+        self._last_group_meta = {}
         self.templates = None
         self.template_chars = None
         self.templates_error = ""
@@ -265,6 +387,28 @@ class EtaProcessor:
         self._last_band_meta = {}
         self._diag = self._empty_diag()
 
+    # ---------- config hot reload ----------
+    def apply_config(self, eta_cfg):
+        """Apply validated eta overrides from vision-config.json (hot reload)."""
+        if not isinstance(eta_cfg, dict):
+            return
+        if "exclude" in eta_cfg and isinstance(eta_cfg.get("exclude"), list):
+            self.exclude_pct = list(eta_cfg["exclude"])
+        if "textAreas" in eta_cfg and isinstance(eta_cfg.get("textAreas"), list):
+            self.text_area_pct = list(eta_cfg["textAreas"])
+        if "filterNoise" in eta_cfg and isinstance(eta_cfg.get("filterNoise"), bool):
+            self.filter_noise = eta_cfg["filterNoise"]
+        if "nccMin" in eta_cfg and isinstance(eta_cfg.get("nccMin"), (int, float)) and not isinstance(eta_cfg.get("nccMin"), bool):
+            self.ncc_min = float(eta_cfg["nccMin"])
+        if eta_cfg.get("segmentMode") in ("components", "projection"):
+            self.segment_mode = eta_cfg["segmentMode"]
+        if "charGapMergePx" in eta_cfg and isinstance(eta_cfg.get("charGapMergePx"), (int, float)) and not isinstance(eta_cfg.get("charGapMergePx"), bool):
+            self.char_gap_merge_px = max(0.0, min(2.0, float(eta_cfg["charGapMergePx"])))
+        if "valleyRatio" in eta_cfg and isinstance(eta_cfg.get("valleyRatio"), (int, float)) and not isinstance(eta_cfg.get("valleyRatio"), bool):
+            self.valley_ratio = max(0.01, min(0.5, float(eta_cfg["valleyRatio"])))
+        if "multiThreshold" in eta_cfg and isinstance(eta_cfg.get("multiThreshold"), bool):
+            self.multi_threshold = eta_cfg["multiThreshold"]
+
     # ---------- diagnostics ----------
 
     def _empty_diag(self):
@@ -287,6 +431,16 @@ class EtaProcessor:
             "excludedPx": 0,
             "droppedComponents": 0,
             "droppedBands": 0,
+            "keptComponents": [],
+            "groups": [],
+            "gaps": [],
+            "procMs": 0,
+            "segmentMode": getattr(self, "segment_mode", SEGMENT_MODE_DEFAULT),
+            "charGapMergePx": getattr(self, "char_gap_merge_px", CHAR_GAP_MERGE_DEFAULT),
+            "valleyRatio": getattr(self, "valley_ratio", VALLEY_RATIO_DEFAULT),
+            "multiThreshold": bool(getattr(self, "multi_threshold", False)),
+            "altThreshold": None,
+            "lastSuccessAt": getattr(self, "last_success_ts", None),
         }
 
     def _diag_snapshot(self, stage, detail="", extra=None):
@@ -298,6 +452,11 @@ class EtaProcessor:
         d["templatesSource"] = self.templates_source
         d["nccMin"] = self.ncc_min
         d["filterNoise"] = bool(self.filter_noise)
+        d["segmentMode"] = self.segment_mode
+        d["charGapMergePx"] = self.char_gap_merge_px
+        d["valleyRatio"] = self.valley_ratio
+        d["multiThreshold"] = bool(self.multi_threshold)
+        d["lastSuccessAt"] = self.last_success_ts
         if extra:
             d.update(extra)
         return d
@@ -362,6 +521,7 @@ class EtaProcessor:
         diag = self._empty_diag()
         diag["stage"] = "capture"
         diag["detail"] = doc["detail"]
+        diag["lastSuccessAt"] = self.last_success_ts
         doc["diagnostics"] = diag
         return doc
 
@@ -370,6 +530,8 @@ class EtaProcessor:
         self.last_detail = detail
         state = vision_layout.state_for(layout, True)
         diag = diagnostics if isinstance(diagnostics, dict) else self._diag_snapshot(stage or reason, detail)
+        diag = dict(diag) if isinstance(diag, dict) else self._diag_snapshot(stage or reason, detail)
+        diag["lastSuccessAt"] = self.last_success_ts
         if reason == "templates_missing" or reason == "templates_invalid":
             doc = self._base_doc(now_ms, layout, state, timestamp=now_ms)
             doc["rejectReason"] = reason
@@ -410,31 +572,47 @@ class EtaProcessor:
             return None
         return candidates[0]
 
-    def _exclude_boxes(self, frame, roi_px):
-        """Config exclude/textArea percent rects converted to pixel boxes."""
+    def _exclude_boxes(self, frame, roi_px, seam_x=None):
+        """Config exclude percent rects converted to pixel boxes (pane-aware)."""
         if not self.exclude_pct:
             return []
         out = []
+        seam = seam_x if seam_x is not None else self._seam_x
         for idx, rect in enumerate(self.exclude_pct):
-            px = vision_rois.pct_rect_to_px(
-                {"name": "exclude%d" % idx, "x": rect["x"], "y": rect["y"],
-                 "w": rect["w"], "h": rect["h"]}, frame.w, frame.h)
+            roi = {"name": "exclude%d" % idx, "x": rect["x"], "y": rect["y"],
+                   "w": rect["w"], "h": rect["h"]}
+            if isinstance(rect.get("pane"), str):
+                roi["pane"] = rect["pane"]
+            px = vision_rois.pct_rect_to_px(roi, frame.w, frame.h, seam_x=seam)
             out.append(px)
         return out
 
-    def _read_alpha(self, frame, roi_px, exclude_px=None, filter_noise=None):
+    def _read_alpha(self, frame, roi_px, exclude_px=None, filter_noise=None,
+                    threshold_override=None):
         if exclude_px is None:
             exclude_px = self._exclude_boxes(frame, roi_px)
         filter_noise = self.filter_noise if filter_noise is None else filter_noise
         w, h = roi_px["w"], roi_px["h"]
         rx, ry = roi_px["x"], roi_px["y"]
-        lums = []
-        for y in range(ry, ry + h):
-            for x in range(rx, rx + w):
-                r, g, b = frame.pixel(x, y)
-                lums.append(0.299 * r + 0.587 * g + 0.114 * b)
+        n = w * h
+        lums = [0.0] * n
+        data = frame.data
+        chn = frame.channels
+        fw = frame.w
+        bgra = frame.bgra
+        for yy in range(h):
+            base = ((ry + yy) * fw + rx) * chn
+            out_base = yy * w
+            if bgra:
+                for xx in range(w):
+                    i = base + xx * chn
+                    lums[out_base + xx] = 0.299 * data[i + 2] + 0.587 * data[i + 1] + 0.114 * data[i]
+            else:
+                for xx in range(w):
+                    i = base + xx * chn
+                    lums[out_base + xx] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]
         # config exclude regions: cleared before binarisation (mask exclusion)
-        excluded = bytearray(w * h)
+        excluded = bytearray(n)
         excluded_count = 0
         for ex in exclude_px or []:
             x0 = max(0, ex["x"] - rx)
@@ -447,48 +625,64 @@ class EtaProcessor:
                 base = yy * w
                 for xx in range(x0, x1):
                     excluded[base + xx] = 1
-        for i in range(w * h):
-            if excluded[i]:
-                excluded_count += 1
+        if any(excluded):
+            excluded_count = sum(excluded)
         hist = [0] * 256
-        for i, v in enumerate(lums):
+        for i in range(n):
             if excluded[i]:
                 continue
-            hist[max(0, min(255, int(v)))] += 1
+            v = int(lums[i])
+            if v < 0:
+                v = 0
+            elif v > 255:
+                v = 255
+            hist[v] += 1
         border = []
         for y in range(h):
-            for x in range(w):
-                if y < 2 or y >= h - 2 or x < 2 or x >= w - 2:
-                    i = y * w + x
-                    if not excluded[i]:
-                        border.append(lums[i])
+            rows = (y, y * w)
+            if y < 2 or y >= h - 2:
+                xs = range(w)
+            else:
+                xs = list(range(min(2, w))) + list(range(max(0, w - 2), w))
+            for x in xs:
+                i = y * w + x
+                if not excluded[i]:
+                    border.append(lums[i])
         bg = sorted(border)[len(border) // 2] if border else 0.0
-        thr = otsu_threshold(hist)
-        bright = bg <= thr
-        # foreground reference luma: 99th (bright text) / 1st (dark text) percentile
-        active_lums = [v for i, v in enumerate(lums) if not excluded[i]]
+        thr = otsu_threshold(hist) if threshold_override is None else float(threshold_override)
+        bright = bg <= (thr if threshold_override is None else otsu_threshold(hist))
+        active_lums = [lums[i] for i in range(n) if not excluded[i]]
         if bright:
             side = sorted(v for v in active_lums if v > thr)
             fg_ref = side[int(len(side) * 0.99)] if side else 255.0
             denom = max(1.0, fg_ref - bg)
             alpha = [max(0.0, min(1.0, (v - bg) / denom)) for v in lums]
-            mask = [1 if v > thr else 0 for v in lums]
+            if threshold_override is None:
+                mask = [1 if v > thr else 0 for v in lums]
+            else:
+                mask = [1 if v > thr else 0 for v in lums]
         else:
             side = sorted(v for v in active_lums if v < thr)
             fg_ref = side[int(len(side) * 0.01)] if side else 0.0
             denom = max(1.0, bg - fg_ref)
             alpha = [max(0.0, min(1.0, (bg - v) / denom)) for v in lums]
             mask = [1 if v < thr else 0 for v in lums]
-        for i in range(w * h):
+        for i in range(n):
             if excluded[i]:
                 mask[i] = 0
                 alpha[i] = 0.0
+        alt_thr = None
+        if threshold_override is None:
+            alt_thr = bg + 0.5 * (fg_ref - bg) if bright else bg - 0.5 * (bg - fg_ref)
         # remove small connected components (noise) and, when enabled, thin /
         # small components touching the ROI border (drag bars, corner icons).
-        seen = bytearray(w * h)
+        seen = bytearray(n)
         kept = 0
         dropped = 0
-        for i in range(w * h):
+        kept_comps = []
+        wm1 = w - 1
+        hm1 = h - 1
+        for i in range(n):
             if not mask[i] or seen[i]:
                 continue
             dq = deque([i])
@@ -505,13 +699,17 @@ class EtaProcessor:
                 if yy < miny: miny = yy
                 if yy > maxy: maxy = yy
                 for dy in (-1, 0, 1):
+                    ny = yy + dy
+                    if ny < 0 or ny > hm1:
+                        continue
+                    row = ny * w
                     for dx in (-1, 0, 1):
                         if dx == 0 and dy == 0:
                             continue
-                        nx, ny = xx + dx, yy + dy
-                        if nx < 0 or ny < 0 or nx >= w or ny >= h:
+                        nx = xx + dx
+                        if nx < 0 or nx > wm1:
                             continue
-                        k = ny * w + nx
+                        k = row + nx
                         if mask[k] and not seen[k]:
                             seen[k] = 1
                             dq.append(k)
@@ -533,6 +731,8 @@ class EtaProcessor:
                     alpha[j] = 0.0
             else:
                 kept += 1
+                kept_comps.append({"x0": minx, "x1": maxx, "y0": miny, "y1": maxy, "size": size})
+        self._last_components = kept_comps
         self._last_read_meta = {
             "bg": round(bg, 2),
             "thr": int(thr),
@@ -543,14 +743,139 @@ class EtaProcessor:
             "excludedPx": excluded_count,
             "w": w,
             "h": h,
+            "fgRef": float(fg_ref),
+            "altThr": None if alt_thr is None else int(round(alt_thr)),
         }
         return alpha, mask, w, h, bg, thr
 
+    def _ink_extent(self, mask, w, x0, x1, y0, y1):
+        r0, r1 = None, None
+        c0, c1 = None, None
+        for yy in range(y0, y1 + 1):
+            base = yy * w
+            has = False
+            for x in range(x0, x1 + 1):
+                if mask[base + x]:
+                    has = True
+                    if c0 is None or x < c0:
+                        c0 = x
+                    if c1 is None or x > c1:
+                        c1 = x
+            if has:
+                if r0 is None:
+                    r0 = yy
+                r1 = yy
+        return c0, c1, r0, r1
+
+    def _split_wide_candidate(self, mask, w, cand, band_h):
+        """Split a too-wide component aggregate at vertical-projection valleys."""
+        expected_w = max(6.0, band_h * EXPECTED_CHAR_W_FACTOR)
+        out = []
+        queue = [dict(cand)]
+        min_piece = max(2, int(expected_w * 0.25))
+        guard = 0
+        while queue and guard < 32:
+            guard += 1
+            c = queue.pop(0)
+            cw = c["x1"] - c["x0"] + 1
+            if cw <= expected_w * SPLIT_MAX_WIDTH_FACTOR:
+                out.append(c)
+                continue
+            cols = [0] * cw
+            for yy in range(c["y0"], c["y1"] + 1):
+                base = yy * w
+                for xx in range(c["x0"], c["x1"] + 1):
+                    if mask[base + xx]:
+                        cols[xx - c["x0"]] += 1
+            peak = max(cols) if cols else 0
+            thr = self.valley_ratio * peak
+            # valley columns (allow 1-column valleys: count <= valleyRatio*peak)
+            best = None
+            for i in range(min_piece, cw - min_piece + 1):
+                if cols[i] <= thr:
+                    # prefer the deepest valley; tie-break nearest expected width
+                    cand_key = (cols[i], abs(i - expected_w))
+                    if best is None or cand_key < best[0]:
+                        best = (cand_key, i)
+            if best is None:
+                out.append(c)
+                continue
+            split_i = c["x0"] + best[1]
+            left_x0, left_x1 = c["x0"], split_i
+            right_x0, right_x1 = split_i + 1, c["x1"]
+            if right_x0 > right_x1:
+                out.append(c)
+                continue
+            for (px0, px1) in ((left_x0, left_x1), (right_x0, right_x1)):
+                c0, c1, r0, r1 = self._ink_extent(mask, w, px0, px1, c["y0"], c["y1"])
+                if c0 is None:
+                    continue
+                queue.append({"x0": c0, "x1": c1, "y0": r0, "y1": r1, "size": 0})
+        out.extend(queue)
+        out.sort(key=lambda q: q["x0"])
+        return out
+
+    def _components_glyphs(self, mask, alpha, w, h, band):
+        ly0, ly1 = band
+        bh = ly1 - ly0 + 1
+        min_h = max(2.0, 0.25 * bh)
+        comps = []
+        for c in self._last_components or []:
+            ov = min(c["y1"], ly1) - max(c["y0"], ly0) + 1
+            if ov <= 0:
+                continue
+            hh = c["y1"] - c["y0"] + 1
+            # keep small punctuation (e.g. '.'/'<') near the baseline; only
+            # drop low-height noise components
+            if (hh < min_h and c["size"] < 12) or ov < 0.5 * hh:
+                continue
+            if c["x1"] < 0 or c["x0"] >= w:
+                continue
+            comps.append(c)
+        comps.sort(key=lambda c: (c["x0"], c["y0"]))
+        merged = []
+        merge_px = self.char_gap_merge_px
+        expected_w = max(6.0, bh * EXPECTED_CHAR_W_FACTOR)
+        for c in comps:
+            do_merge = False
+            if merged:
+                cur = merged[-1]
+                gap_px = c["x0"] - cur["x1"] - 1
+                if gap_px <= merge_px:
+                    do_merge = True
+                elif gap_px <= 2:
+                    # intra-character strokes (e.g. 到/达) may leave a 1-2 px
+                    # gap; merge only when the union still fits one character.
+                    combined_w = max(cur["x1"], c["x1"]) - min(cur["x0"], c["x0"]) + 1
+                    if combined_w <= expected_w * SPLIT_MAX_WIDTH_FACTOR:
+                        do_merge = True
+            if do_merge:
+                cur = merged[-1]
+                cur["x1"] = max(cur["x1"], c["x1"])
+                cur["x0"] = min(cur["x0"], c["x0"])
+                cur["y0"] = min(cur["y0"], c["y0"])
+                cur["y1"] = max(cur["y1"], c["y1"])
+                cur["size"] += c["size"]
+            else:
+                merged.append({"x0": c["x0"], "x1": c["x1"], "y0": c["y0"], "y1": c["y1"],
+                               "size": c["size"]})
+        candidates = []
+        for m in merged:
+            candidates.extend(self._split_wide_candidate(mask, w, m, bh))
+        glyphs = []
+        for cand in sorted(candidates, key=lambda q: q["x0"]):
+            x0 = max(0, cand["x0"])
+            x1 = min(w - 1, cand["x1"])
+            if x1 < x0:
+                continue
+            glyph = _sample_glyph(alpha, w, h, x0, x1, cand["y0"], cand["y1"])
+            glyphs.append({"x0": x0, "x1": x1, "y0": cand["y0"], "y1": cand["y1"], "glyph": glyph})
+        return glyphs
+
     def _line_spans(self, mask, alpha, w, h, filter_noise=None):
         filter_noise = self.filter_noise if filter_noise is None else filter_noise
-        rows = [any(mask[y * w + x] for x in range(w)) for y in range(h)]
+        rows = [any(mask[y * w:(y + 1) * w]) for y in range(h)]
         lines = []
-        y = 0
         last = -100
         y0 = None
         for yy in range(h):
@@ -579,66 +904,87 @@ class EtaProcessor:
                 lines = kept_lines
         self._last_band_meta = band_meta
         out = []
+        use_components = self.segment_mode == "components" and self._last_components
         for (ly0, ly1) in lines:
-            col_active = [False] * w
-            for yy in range(ly0, ly1 + 1):
-                base = yy * w
-                for x in range(w):
-                    if mask[base + x]:
-                        col_active[x] = True
-            spans = []
-            x = 0
-            last_x = -100
-            cur0 = None
-            while x < w:
-                if col_active[x]:
-                    if cur0 is None:
-                        cur0 = x
-                    elif x - last_x - 1 >= GAP_SPLIT_COLS:
-                        spans.append((cur0, last_x))
-                        cur0 = x
-                    last_x = x
-                x += 1
-            if cur0 is not None:
-                spans.append((cur0, last_x))
-            glyphs = []
-            for (c0, c1) in spans:
-                # row extent inside this span
-                r0, r1 = None, None
-                for yy in range(ly0, ly1 + 1):
-                    base = yy * w
-                    has = False
-                    for x in range(c0, c1 + 1):
-                        if mask[base + x]:
-                            has = True
-                            break
-                    if has:
-                        if r0 is None:
-                            r0 = yy
-                        r1 = yy
-                if r0 is None:
-                    continue
-                glyph = _sample_glyph(alpha, w, h, c0, c1, r0, r1)
-                glyphs.append({"x0": c0, "x1": c1, "y0": r0, "y1": r1, "glyph": glyph})
+            if use_components:
+                glyphs = self._components_glyphs(mask, alpha, w, h, (ly0, ly1))
+            else:
+                glyphs = self._projection_glyphs(mask, alpha, w, h, ly0, ly1)
             out.append({"y0": ly0, "y1": ly1, "glyphs": glyphs})
         return out
 
-    def _ocr_line(self, line):
+    def _projection_glyphs(self, mask, alpha, w, h, ly0, ly1):
+        col_active = [False] * w
+        for yy in range(ly0, ly1 + 1):
+            base = yy * w
+            for x in range(w):
+                if mask[base + x]:
+                    col_active[x] = True
+        spans = []
+        x = 0
+        last_x = -100
+        cur0 = None
+        while x < w:
+            if col_active[x]:
+                if cur0 is None:
+                    cur0 = x
+                elif x - last_x - 1 >= GAP_SPLIT_COLS:
+                    spans.append((cur0, last_x))
+                    cur0 = x
+                last_x = x
+            x += 1
+        if cur0 is not None:
+            spans.append((cur0, last_x))
+        glyphs = []
+        for (c0, c1) in spans:
+            r0, r1 = None, None
+            for yy in range(ly0, ly1 + 1):
+                if any(mask[yy * w + x] for x in range(c0, c1 + 1)):
+                    if r0 is None:
+                        r0 = yy
+                    r1 = yy
+            if r0 is None:
+                continue
+            glyph = _sample_glyph(alpha, w, h, c0, c1, r0, r1)
+            glyphs.append({"x0": c0, "x1": c1, "y0": r0, "y1": r1, "glyph": glyph})
+        return glyphs
+
+    def _ocr_line(self, line, candidates=None):
+        """Match every glyph on the line (collectAll) so diagnostics are
+        complete even when the line fails low_confidence."""
         chars = []
         scores = []
         matches = []
+        first_err = None
+        first_detail = None
+        matcher = self.matcher
+        set_candidates = getattr(matcher, "set_candidates", None) if candidates is not None else None
+        if callable(set_candidates):
+            set_candidates(candidates)
+        try:
+            for g in line["glyphs"]:
+                ch, best, second = matcher.match(g["glyph"])
+                entry = {"char": ch, "best": round(best, 3), "second": round(second, 3),
+                         "x0": int(g["x0"]), "x1": int(g["x1"])}
+                if len(matches) < MAX_GLYPH_MATCHES:
+                    matches.append(entry)
+                if best < self.ncc_min or (best - second) < NCC_MARGIN:
+                    if first_err is None:
+                        first_err = "low_confidence"
+                        first_detail = {"char": ch, "best": round(best, 3), "second": round(second, 3)}
+                    continue
+                chars.append(ch)
+                scores.append(best)
+                g["char"] = ch
+                g["score"] = best
+        finally:
+            if callable(set_candidates):
+                set_candidates(None)
         line["matches"] = matches
-        for g in line["glyphs"]:
-            ch, best, second = self.matcher.match(g["glyph"])
-            matches.append({"char": ch, "best": round(best, 3), "second": round(second, 3)})
-            if best < self.ncc_min or (best - second) < NCC_MARGIN:
-                return None, "low_confidence", {"char": ch, "best": round(best, 3), "second": round(second, 3)}
-            chars.append(ch)
-            scores.append(best)
-            g["char"] = ch
-            g["score"] = best
         line["text"] = "".join(chars)
-        line["avgScore"] = sum(scores) / float(max(1, len(scores)))
+        line["avgScore"] = (sum(scores) / float(len(scores))) if scores else 0.0
+        if first_err:
+            return None, first_err, first_detail
         return line["text"], "", ""
 
     # ---------- parsing ----------
@@ -685,25 +1031,41 @@ class EtaProcessor:
             return self._parse_arrival(s)
         return None
 
-    def _split_groups(self, glyphs):
+    def _group_ranges(self, glyphs):
+        """Locate the 3 split-layout groups by the two largest x gaps.
+
+        Returns (ranges|None, meta{gaps, cuts|reason}).
+        """
+        meta = {"gaps": [], "cuts": []}
         if len(glyphs) < 3:
-            return None
+            meta["reason"] = "glyphs<3"
+            return None, meta
         gaps = []
         for i in range(1, len(glyphs)):
             gaps.append((glyphs[i]["x0"] - glyphs[i - 1]["x1"], i))
+        meta["gaps"] = [{"index": i, "gap": g} for (g, i) in gaps]
         if len(gaps) < 2:
-            return None
+            meta["reason"] = "gaps<2"
+            return None, meta
         ordered = sorted(gaps, key=lambda g: -g[0])
         big = ordered[:2]
         idx = sorted(g[1] for g in big)
         median_gap = sorted(g[0] for g in gaps)[len(gaps) // 2]
         min_big = max(8, int(median_gap * 1.8) + 1)
         if big[0][0] < min_big or big[1][0] < min_big:
-            return None
+            meta["reason"] = "gap_too_small"
+            return None, meta
         cuts = [0, idx[0], idx[1], len(glyphs)]
+        meta["cuts"] = cuts
+        return [(cuts[i], cuts[i + 1]) for i in range(3)], meta
+
+    def _split_groups(self, glyphs):
+        ranges, _meta = self._group_ranges(glyphs)
+        if ranges is None:
+            return None
         groups = []
-        for i in range(3):
-            part = glyphs[cuts[i]:cuts[i + 1]]
+        for (a, b) in ranges:
+            part = glyphs[a:b]
             groups.append("".join(g["char"] for g in part if "char" in g))
         return groups
 
@@ -851,16 +1213,31 @@ class EtaProcessor:
             return texts
         return None
 
-    def _pick_text_area(self, layout, frame):
-        """Configured full-frame text areas replace the F-full/F-split crop."""
+    def _pick_text_area(self, layout, frame, seam_x=None):
+        """Configured text areas replace the F-full/F-split crop.
+
+        Entries may carry layout ("full"|"split") and pane ("left"|"right").
+        Legacy rules: untagged entries -> full uses the first, split the last;
+        an explicit layout match wins over untagged entries.
+        """
         if not self.text_area_pct:
             return None
-        if layout == "split" and len(self.text_area_pct) > 1:
-            rect = self.text_area_pct[-1]
+        tagged = [r for r in self.text_area_pct if r.get("layout") == layout]
+        if tagged:
+            rect = tagged[0]
         else:
-            rect = self.text_area_pct[0]
+            untagged = [r for r in self.text_area_pct if not r.get("layout")]
+            if not untagged:
+                return None
+            if layout == "split" and len(untagged) > 1:
+                rect = untagged[-1]
+            else:
+                rect = untagged[0]
         roi = {"name": "textArea", "x": rect["x"], "y": rect["y"], "w": rect["w"], "h": rect["h"]}
-        return vision_rois.pct_rect_to_px(roi, frame.w, frame.h)
+        if isinstance(rect.get("pane"), str):
+            roi["pane"] = rect["pane"]
+        seam = seam_x if seam_x is not None else self._seam_x
+        return vision_rois.pct_rect_to_px(roi, frame.w, frame.h, seam_x=seam)
 
     def _set_diag_lines(self, lines):
         out = []
@@ -875,10 +1252,77 @@ class EtaProcessor:
         self._diag["lines"] = out
         self._diag["lineCount"] = len(out)
 
+    def _alt_threshold_summary(self, frame, layout):
+        """Re-run the binarisation with the mid threshold bg+0.5*(fg-bg) and
+        report top-3 glyph matches (diagnostic only; never changes the result)."""
+        meta = dict(self._last_read_meta or {})
+        alt = meta.get("altThr")
+        if alt is None:
+            return None
+        ctx = getattr(self, "_last_alt_ctx", None)
+        if not isinstance(ctx, dict):
+            return None
+        roi_px = ctx["roi_px"]
+        exclude_px = ctx["exclude_px"]
+        saved_meta = self._last_read_meta
+        saved_comps = self._last_components
+        saved_band = self._last_band_meta
+        saved_diag = self._diag
+        try:
+            self._diag = self._empty_diag()
+            alpha, mask, w, h, bg, thr = self._read_alpha(
+                frame, roi_px, exclude_px=exclude_px, threshold_override=alt)
+            lines = self._line_spans(mask, alpha, w, h, filter_noise=self.filter_noise)
+            matches = []
+            for line in lines:
+                if not line["glyphs"]:
+                    continue
+                self._ocr_line(line, candidates=None)
+                matches.extend(line.get("matches") or [])
+            matches.sort(key=lambda e: -float(e.get("best") or 0.0))
+            top = matches[:3]
+            self._diag = saved_diag
+            return {"thr": int(thr), "lineCount": len(lines), "glyphMatches": top}
+        except Exception:
+            self._diag = saved_diag
+            return None
+        finally:
+            self._last_read_meta = saved_meta
+            self._last_components = saved_comps
+            self._last_band_meta = saved_band
+
     def process(self, frame, now_ms, nav_active=True, layout="full", state_confidence=0.9,
-                display=None, nav=None):
+                display=None, nav=None, seam_x=None):
         now_ms = int(now_ms)
+        if isinstance(seam_x, (int, float)) and not isinstance(seam_x, bool):
+            self._seam_x = seam_x
+        elif seam_x is None:
+            self._seam_x = None
+        else:
+            self._seam_x = None
+        self._process_t0 = time.perf_counter()
+        doc = self._process_frame(frame, now_ms, nav_active, layout, state_confidence, display, nav)
+        if (isinstance(doc, dict) and doc.get("active") is not True and self.multi_threshold
+                and self.matcher is not None and frame is not None
+                and doc.get("rejectReason") not in ("nav_inactive", "disabled",
+                                                    "templates_missing", "templates_invalid")):
+            diag = doc.get("diagnostics") if isinstance(doc.get("diagnostics"), dict) else {}
+            stage = diag.get("stage") or ""
+            if stage not in ("templates", "layout", "roi", "capture", "line_spans") and isinstance(diag.get("roiPx"), dict):
+                alt = self._alt_threshold_summary(frame, layout)
+                if alt is not None:
+                    diag["altThreshold"] = alt
+                    doc["diagnostics"] = diag
+                    self._diag["altThreshold"] = alt
+        self._diag["procMs"] = round((time.perf_counter() - self._process_t0) * 1000.0, 2)
+        if isinstance(doc, dict) and isinstance(doc.get("diagnostics"), dict):
+            doc["diagnostics"]["procMs"] = self._diag["procMs"]
+        return doc
+
+    def _process_frame(self, frame, now_ms, nav_active=True, layout="full", state_confidence=0.9,
+                       display=None, nav=None):
         self._diag = self._empty_diag()
+        self._last_alt_ctx = None
         if frame is not None:
             self.last_frame_info = {"w": frame.w, "h": frame.h, "seq": frame.seq, "captureMs": frame.capture_ms}
         if not nav_active:
@@ -899,13 +1343,14 @@ class EtaProcessor:
             return self._fail_doc(now_ms, layout, "ocr_missing", self._checks_false(),
                                   detail=detail, stage="roi",
                                   diagnostics=self._diag_snapshot("roi", detail))
-        roi_px = vision_rois.pct_rect_to_px(roi, frame.w, frame.h)
+        roi_px = vision_rois.pct_rect_to_px(roi, frame.w, frame.h, seam_x=self._seam_x)
         area_px = self._pick_text_area(layout, frame)
         if area_px is not None:
             roi_px = area_px
         self._diag["roiPx"] = {"x": roi_px["x"], "y": roi_px["y"], "w": roi_px["w"], "h": roi_px["h"]}
         roi_json = self._roi_json(roi_px)
         exclude_px = self._exclude_boxes(frame, roi_px)
+        self._last_alt_ctx = {"roi_px": roi_px, "exclude_px": exclude_px}
         alpha, mask, w, h, bg, thr = self._read_alpha(frame, roi_px, exclude_px=exclude_px)
         meta = self._last_read_meta or {}
         self._diag.update({
@@ -916,6 +1361,11 @@ class EtaProcessor:
             "componentsKept": int(meta.get("componentsKept", 0)),
             "droppedComponents": int(meta.get("droppedComponents", 0)),
             "excludedPx": int(meta.get("excludedPx", 0)),
+            "keptComponents": [
+                {"x0": int(c["x0"]), "x1": int(c["x1"]), "y0": int(c["y0"]),
+                 "y1": int(c["y1"]), "size": int(c["size"])}
+                for c in (self._last_components or [])[:MAX_KEPT_COMPONENTS]
+            ],
         })
         lines = self._line_spans(mask, alpha, w, h)
         band_meta = self._last_band_meta or {}
@@ -935,37 +1385,82 @@ class EtaProcessor:
                 return self._fail_doc(now_ms, layout, "ocr_missing", self._checks_false(), roi_json,
                                       detail, "line_spans",
                                       self._diag_snapshot("line_spans", detail))
+
         scores = []
-        line_texts = []
-        for line in lines:
-            if not line["glyphs"]:
-                detail = "empty line y=%s..%s" % (line.get("y0"), line.get("y1"))
-                return self._fail_doc(now_ms, layout, "ocr_missing", self._checks_false(), roi_json,
-                                      detail, "ocr", self._diag_snapshot("ocr", detail))
-            text, err, detail = self._ocr_line(line)
-            matches = line.get("matches") or []
-            self._diag["glyphMatches"].extend(matches)
-            self._set_diag_lines(lines)
-            if err:
-                self.last_detail = str(detail)
-                detail_text = "low_confidence %s" % (detail,)
-                return self._fail_doc(now_ms, layout, "low_confidence", self._checks_false(), roi_json,
-                                      detail_text, "ocr",
-                                      self._diag_snapshot("ocr", detail_text))
-            for g in line["glyphs"]:
-                scores.append(g.get("score", 0.0))
-            line_texts.append(line)
+        first_err = None  # (reason, detail_text, stage)
         if layout == "full":
+            line_texts = []
+            for idx, line in enumerate(lines):
+                if not line["glyphs"]:
+                    if first_err is None:
+                        detail = "empty line y=%s..%s" % (line.get("y0"), line.get("y1"))
+                        first_err = ("ocr_missing", detail, "ocr")
+                    continue
+                subsets = (SUBSET_FULL_LINE1, SUBSET_FULL_LINE2)
+                text, err, detail = self._ocr_line(line, candidates=subsets[idx] if idx < 2 else None)
+                matches = line.get("matches") or []
+                self._diag["glyphMatches"].extend(matches)
+                self._diag["glyphMatches"] = self._diag["glyphMatches"][:MAX_GLYPH_MATCHES]
+                self._set_diag_lines(lines)
+                if err and first_err is None:
+                    self.last_detail = str(detail)
+                    first_err = ("low_confidence", "low_confidence %s" % (detail,), "ocr")
+                if not err:
+                    for g in line["glyphs"]:
+                        if "score" in g:
+                            scores.append(g.get("score", 0.0))
+                line_texts.append(line)
+            if first_err is not None:
+                reason, detail_text, stage = first_err
+                return self._fail_doc(now_ms, layout, reason, self._checks_false(), roi_json,
+                                      detail_text, stage, self._diag_snapshot(stage, detail_text))
             texts = ["".join(g.get("char", "") for g in ln["glyphs"]) for ln in line_texts]
             return self._check_and_doc(now_ms, layout, roi_px, dict(self.last_frame_info), texts, scores, nav)
-        # split: one line, split glyphs into three groups by large x gaps
-        glyphs = line_texts[0]["glyphs"]
-        groups = self._split_groups(glyphs)
-        if groups is None:
-            detail = "no 3 groups (glyphs=%d)" % len(glyphs)
+
+        # split: one line, locate the three groups by large x gaps, then match
+        # each group with its restricted character subset.
+        line = lines[0]
+        if not line["glyphs"]:
+            detail = "empty line y=%s..%s" % (line.get("y0"), line.get("y1"))
+            return self._fail_doc(now_ms, layout, "ocr_missing", self._checks_false(), roi_json,
+                                  detail, "ocr", self._diag_snapshot("ocr", detail))
+        ranges, gmeta = self._group_ranges(line["glyphs"])
+        self._diag["gaps"] = gmeta.get("gaps", [])
+        if ranges is None:
+            self._ocr_line(line, candidates=None)
+            self._diag["glyphMatches"].extend((line.get("matches") or [])[:MAX_GLYPH_MATCHES])
+            self._diag["glyphMatches"] = self._diag["glyphMatches"][:MAX_GLYPH_MATCHES]
+            self._set_diag_lines(lines)
+            detail = "no 3 groups (glyphs=%d reason=%s)" % (
+                len(line["glyphs"]), gmeta.get("reason", ""))
             return self._fail_doc(now_ms, layout, "ocr_missing", self._checks_false(), roi_json,
                                   detail, "split", self._diag_snapshot("split", detail))
-        return self._check_and_doc(now_ms, layout, roi_px, dict(self.last_frame_info), groups, scores, nav)
+        subsets = (SUBSET_KM, SUBSET_MIN, SUBSET_ARRIVE)
+        group_texts = []
+        for gi, (a, b) in enumerate(ranges):
+            sub = {"y0": line["y0"], "y1": line["y1"], "glyphs": line["glyphs"][a:b]}
+            text, err, detail = self._ocr_line(sub, candidates=subsets[gi])
+            self._diag["glyphMatches"].extend((sub.get("matches") or [])[:MAX_GLYPH_MATCHES])
+            self._diag["glyphMatches"] = self._diag["glyphMatches"][:MAX_GLYPH_MATCHES]
+            if err and first_err is None:
+                self.last_detail = str(detail)
+                first_err = ("low_confidence", "low_confidence %s" % (detail,), "ocr")
+            else:
+                for g in sub["glyphs"]:
+                    if "score" in g:
+                        scores.append(g.get("score", 0.0))
+            if not err:
+                group_texts.append(text)
+            else:
+                group_texts.append("".join(g.get("char", "") for g in sub["glyphs"] if "char" in g))
+        self._diag["groups"] = list(group_texts)
+        line["text"] = "".join(group_texts)
+        self._set_diag_lines(lines)
+        if first_err is not None:
+            reason, detail_text, stage = first_err
+            return self._fail_doc(now_ms, layout, reason, self._checks_false(), roi_json,
+                                  detail_text, stage, self._diag_snapshot(stage, detail_text))
+        return self._check_and_doc(now_ms, layout, roi_px, dict(self.last_frame_info), group_texts, scores, nav)
 
     def snapshot(self):
         return {

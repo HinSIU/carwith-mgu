@@ -31,6 +31,11 @@ FG_RATIO_MIN = 0.004
 FG_RATIO_MAX = 0.35
 RIM_WIDTH_FRAC = 0.32
 RIM_ROW_REJECT_FRAC = 0.30
+RIM_EXTREME_FRAC = 0.85
+RIM_STRIP_MIN_ROWS_FRAC = 0.15
+RIM_STRIP_MIN_ROWS_ABS = 8
+DUAL_BG_LUMA_DELTA = 20.0
+CLIP_SEAM_MARGIN = 8
 CELL_WIDTH_CV_MAX = 0.12
 BASELINE_DEV_MAX = 0.08
 MIN_BRIGHT_FG = 20
@@ -414,7 +419,11 @@ def border_stats(R, G, B, ring_idx, tol):
 
 def analyze_roi(frame, roi_px, opts=None):
     """Analyze one ROI rectangle (pixel coordinates). Returns candidate or reject."""
-    cfg = {"perimeterMin": PERIMETER_MIN, "perimeterTol": PERIMETER_TOL, "borderInset": BORDER_INSET}
+    cfg = {
+        "perimeterMin": PERIMETER_MIN, "perimeterTol": PERIMETER_TOL, "borderInset": BORDER_INSET,
+        "rimMode": "strip", "dualBg": True, "rimWidthFrac": RIM_WIDTH_FRAC,
+        "rimRowRejectFrac": RIM_ROW_REJECT_FRAC, "rimExtremeFrac": RIM_EXTREME_FRAC,
+    }
     if isinstance(opts, dict):
         v = opts.get("perimeterMin")
         if isinstance(v, (int, float)) and not isinstance(v, bool) and 0.0 < v <= 1.0:
@@ -425,6 +434,16 @@ def analyze_roi(frame, roi_px, opts=None):
         v = opts.get("borderInset")
         if isinstance(v, (int, float)) and not isinstance(v, bool) and 1 <= v <= 16:
             cfg["borderInset"] = int(v)
+        if opts.get("rimMode") in ("strip", "reject"):
+            cfg["rimMode"] = opts.get("rimMode")
+        if isinstance(opts.get("dualBg"), bool):
+            cfg["dualBg"] = opts.get("dualBg")
+        for key, lo, hi in (("rimWidthFrac", 0.05, 0.9),
+                            ("rimRowRejectFrac", 0.05, 1.0),
+                            ("rimExtremeFrac", 0.5, 1.0)):
+            v = opts.get(key)
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi:
+                cfg[key] = float(v)
     w, h = roi_px["w"], roi_px["h"]
     if w < 24 or h < 16:
         return _reject("geometry_reject", roi_px, stage="geometry",
@@ -474,60 +493,87 @@ def analyze_roi(frame, roi_px, opts=None):
             **base_metrics)
 
     # 3. flood-fill background-like pixels from the ROI border (4-neighbour)
+    #    dualBg: when the border ring is covered by two clearly different
+    #    colours (card + backdrop, top2 >= 0.80 and luma diff > 20), both are
+    #    accepted as background so the card interior is not taken as foreground.
     bgmask = bytearray(n)  # 1 = filled background
     dq = deque()
     tol = FLOOD_TOL
     mr, mg, mb = med
-
-    def is_bg(i):
-        return abs(R[i] - mr) + abs(G[i] - mg) + abs(B[i] - mb) <= tol
+    second = stats.get("secondColor")
+    dual_bg = False
+    sr = sg = sb = 0
+    if cfg["dualBg"] and second is not None and stats["borderTop2Coverage"] >= BORDER_TOP2_MIN:
+        l1 = luma(med[0], med[1], med[2])
+        l2 = luma(second[0], second[1], second[2])
+        if abs(l2 - l1) > DUAL_BG_LUMA_DELTA:
+            dual_bg = True
+            sr, sg, sb = second
+    dq_append = dq.append
+    dq_popleft = dq.popleft
+    Rl, Gl, Bl = R, G, B
+    if dual_bg:
+        def is_bg(i):
+            return (abs(Rl[i] - mr) + abs(Gl[i] - mg) + abs(Bl[i] - mb) <= tol or
+                    abs(Rl[i] - sr) + abs(Gl[i] - sg) + abs(Bl[i] - sb) <= tol)
+    else:
+        def is_bg(i):
+            return abs(Rl[i] - mr) + abs(Gl[i] - mg) + abs(Bl[i] - mb) <= tol
 
     for x in range(w):
-        for y in (0, h - 1):
-            i = y * w + x
-            if not bgmask[i] and is_bg(i):
-                bgmask[i] = 1
-                dq.append(i)
-    for y in range(h):
-        for x in (0, w - 1):
-            i = y * w + x
-            if not bgmask[i] and is_bg(i):
-                bgmask[i] = 1
-                dq.append(i)
+        i = (h - 1) * w + x
+        if not bgmask[i] and is_bg(i):
+            bgmask[i] = 1
+            dq_append(i)
+        if not bgmask[x] and is_bg(x):
+            bgmask[x] = 1
+            dq_append(x)
+    for y in range(1, h - 1):
+        base = y * w
+        i = base + w - 1
+        if not bgmask[i] and is_bg(i):
+            bgmask[i] = 1
+            dq_append(i)
+        if not bgmask[base] and is_bg(base):
+            bgmask[base] = 1
+            dq_append(base)
+    wm1 = w - 1
+    hm1 = h - 1
     while dq:
-        i = dq.popleft()
+        i = dq_popleft()
         y, x = divmod(i, w)
         if x > 0:
             j = i - 1
             if not bgmask[j] and is_bg(j):
                 bgmask[j] = 1
-                dq.append(j)
-        if x < w - 1:
+                dq_append(j)
+        if x < wm1:
             j = i + 1
             if not bgmask[j] and is_bg(j):
                 bgmask[j] = 1
-                dq.append(j)
+                dq_append(j)
         if y > 0:
             j = i - w
             if not bgmask[j] and is_bg(j):
                 bgmask[j] = 1
-                dq.append(j)
-        if y < h - 1:
+                dq_append(j)
+        if y < hm1:
             j = i + w
             if not bgmask[j] and is_bg(j):
                 bgmask[j] = 1
-                dq.append(j)
+                dq_append(j)
 
     fg = bytearray(n)
     for i in range(n):
         if not bgmask[i]:
             fg[i] = 1
 
-    # 4. remove long horizontal rim/separator rows
+    # 4. rim/separator rows: strip (default) then continue, or reject when the
+    #    remaining foreground is too thin or the frame is almost all rim rows.
     fg_rows = 0
     rim_rows = 0
     rim_flags = bytearray(h)
-    limit = RIM_WIDTH_FRAC * w
+    limit = cfg["rimWidthFrac"] * w
     for y in range(h):
         row = y * w
         longest = 0
@@ -546,6 +592,7 @@ def analyze_roi(frame, roi_px, opts=None):
             if longest > limit:
                 rim_rows += 1
                 rim_flags[y] = 1
+
     def rej(reason, stage, detail, quality=None, **kw):
         payload = dict(base_metrics)
         payload.update(kw)
@@ -553,22 +600,53 @@ def analyze_roi(frame, roi_px, opts=None):
             payload["quality"] = quality
         return _reject(reason, roi_px, stage=stage, detail=detail, **payload)
 
-    if rim_rows > RIM_ROW_REJECT_FRAC * max(1, fg_rows):
-        return rej("geometry_reject", "rim",
-                   "rim rows %d/%d > %.2f" % (rim_rows, fg_rows, RIM_ROW_REJECT_FRAC),
-                   quality={"geometryOk": False})
-    for y in range(h):
-        if rim_flags[y]:
-            row = y * w
-            for x in range(w):
-                fg[row + x] = 0
+    rim_removed = False
+    rim_extreme = bool(fg_rows > 0 and (rim_rows / float(fg_rows)) > cfg["rimExtremeFrac"])
+    rim_over = rim_rows > cfg["rimRowRejectFrac"] * max(1, fg_rows)
+    rim_quality = {
+        "geometryOk": False,
+        "rimRows": int(rim_rows),
+        "fgRows": int(fg_rows),
+        "rimRemoved": 0,
+        "rimExtreme": rim_extreme,
+        "dualBg": bool(dual_bg),
+    }
+    if rim_over:
+        base_detail = "rim rows %d/%d > %.2f" % (rim_rows, fg_rows, cfg["rimRowRejectFrac"])
+        if cfg["rimMode"] == "reject":
+            return rej("rim_dominated", "rim",
+                       base_detail + "; rimMode=reject after-strip=skipped extreme=%s" % rim_extreme,
+                       quality=rim_quality)
+        if rim_extreme:
+            return rej("rim_dominated", "rim",
+                       base_detail + "; after-strip=extreme rimRemoved=0 extreme=True",
+                       quality=rim_quality)
+        for y in range(h):
+            if rim_flags[y]:
+                row = y * w
+                for x in range(w):
+                    fg[row + x] = 0
+        rim_removed = True
+        remaining_rows = fg_rows - rim_rows
+        remaining_px = sum(fg)
+        min_rows = max(RIM_STRIP_MIN_ROWS_ABS, RIM_STRIP_MIN_ROWS_FRAC * fg_rows)
+        rim_quality["rimRemoved"] = 1
+        if remaining_rows < min_rows or (fg_rows < 20 and remaining_px <= 0):
+            rim_quality["remainingRows"] = int(remaining_rows)
+            rim_quality["remainingPx"] = int(remaining_px)
+            return rej("rim_dominated", "rim",
+                       base_detail + "; after-strip remaining rows=%d px=%d < min rows=%.1f" % (
+                           remaining_rows, remaining_px, min_rows),
+                       quality=rim_quality)
 
     # 5. foreground stats
     fg_idx = [i for i in range(n) if fg[i]]
     fg_count = len(fg_idx)
     if fg_count == 0:
+        rq = dict(rim_quality)
+        rq["rimRemoved"] = 1 if rim_removed else 0
         return rej("no_lanes", "flood", "no foreground pixels after flood fill",
-                   quality={"geometryOk": False})
+                   quality=rq)
     fg_ratio = fg_count / float(n)
     minx, maxx = w, -1
     miny, maxy = h, -1
@@ -898,6 +976,11 @@ def analyze_roi(frame, roi_px, opts=None):
         "cellWCV": round(cv, 3),
         "baselineDev": round(baseline_dev, 3),
         "highlightContrast": round(max_contrast, 3),
+        "rimRows": int(rim_rows),
+        "fgRows": int(fg_rows),
+        "rimRemoved": 1 if rim_removed else 0,
+        "rimExtreme": bool(rim_extreme),
+        "dualBg": bool(dual_bg),
     }
     return {
         "ok": True,
@@ -913,6 +996,11 @@ def analyze_roi(frame, roi_px, opts=None):
         "borderTop2Coverage": stats["borderTop2Coverage"],
         "borderUniformity": stats["borderUniformity"],
         "borderInset": inset,
+        "rimRows": int(rim_rows),
+        "fgRows": int(fg_rows),
+        "rimRemoved": 1 if rim_removed else 0,
+        "rimExtreme": bool(rim_extreme),
+        "dualBg": bool(dual_bg),
         "stage": "ok",
         "detail": "",
         "lanes": lanes,
@@ -952,9 +1040,12 @@ def quality_from_reject(rej):
         return q
     sub = rej.get("quality") if isinstance(rej.get("quality"), dict) else {}
     for key in ("geometryOk", "perimeterMatch", "fgRatio", "arrowCount", "brightRatio",
-                "cellWCV", "baselineDev", "highlightContrast", "borderTop2Coverage", "borderUniformity"):
+                "cellWCV", "baselineDev", "highlightContrast", "borderTop2Coverage", "borderUniformity",
+                "rimRows", "fgRows", "rimRemoved", "rimExtreme", "dualBg"):
         if key in sub:
             q[key] = sub[key]
+        elif key in rej:
+            q[key] = rej[key]
     for key in ("perimeterMatch", "fgRatio", "borderTop2Coverage", "borderUniformity"):
         if key in rej and key not in sub:
             q[key] = rej[key]
@@ -973,9 +1064,16 @@ class LaneRecognizer:
             "perimeterMin": lane_cfg.get("perimeterMin", PERIMETER_MIN),
             "perimeterTol": lane_cfg.get("perimeterTol", PERIMETER_TOL),
             "borderInset": lane_cfg.get("borderInset", BORDER_INSET),
+            "rimMode": lane_cfg.get("rimMode", "strip"),
+            "dualBg": lane_cfg.get("dualBg", True),
+            "clipToSeam": lane_cfg.get("clipToSeam", True),
+            "rimWidthFrac": lane_cfg.get("rimWidthFrac", RIM_WIDTH_FRAC),
+            "rimRowRejectFrac": lane_cfg.get("rimRowRejectFrac", RIM_ROW_REJECT_FRAC),
+            "rimExtremeFrac": lane_cfg.get("rimExtremeFrac", RIM_EXTREME_FRAC),
         }
         self.last_attempts = []
         self.last_reject = None
+        self.last_seam_x = None
         self.reset_state()
         self.last_frame_info = {"w": 0, "h": 0, "format": "", "seq": 0, "captureMs": 0}
         self.last_error_detail = ""
@@ -1003,10 +1101,10 @@ class LaneRecognizer:
         return info
 
     @staticmethod
-    def _attempt_entry(roi_name, px_roi, cand):
+    def _attempt_entry(roi_name, px_roi, cand, extra=None):
         ok = bool(cand.get("ok"))
         sub = cand.get("quality") if isinstance(cand.get("quality"), dict) else {}
-        return {
+        entry = {
             "roiName": roi_name,
             "roiPx": {"x": px_roi["x"], "y": px_roi["y"], "w": px_roi["w"], "h": px_roi["h"]},
             "reject": "" if ok else (cand.get("reject") or "geometry_reject"),
@@ -1020,8 +1118,25 @@ class LaneRecognizer:
             "fgRatio": cand.get("fgRatio", sub.get("fgRatio")),
             "detail": cand.get("detail", ""),
         }
+        if isinstance(extra, dict):
+            entry.update(extra)
+        return entry
 
-    def try_rois(self, frame, layout, state_confidence):
+    def _clip_to_seam(self, px_roi, layout, seam_x, clip_enabled):
+        clipped = False
+        if (clip_enabled and layout == "split" and isinstance(seam_x, (int, float))
+                and not isinstance(seam_x, bool) and 0 < seam_x < 100000):
+            limit = int(round(seam_x - CLIP_SEAM_MARGIN))
+            x2 = px_roi["x"] + px_roi["w"]
+            if x2 > limit:
+                new_w = limit - px_roi["x"]
+                if new_w < 1:
+                    new_w = 1
+                px_roi["w"] = int(new_w)
+                clipped = True
+        return px_roi, clipped
+
+    def try_rois(self, frame, layout, state_confidence, seam_x=None):
         candidates = rois_mod.rois_for_layout(self.rois, layout)
         if not candidates:
             self.last_attempts = []
@@ -1031,10 +1146,21 @@ class LaneRecognizer:
         first_roi = None
         first_info = None
         attempts = []
+        clip_enabled = self.analyze_opts.get("clipToSeam", True) is not False
         for roi in candidates:
-            px_roi = rois_mod.pct_rect_to_px(roi, frame.w, frame.h)
+            px_roi = rois_mod.pct_rect_to_px(roi, frame.w, frame.h, seam_x=seam_x)
+            pane = px_roi.get("pane") or ""
+            px_roi, clipped = self._clip_to_seam(px_roi, layout, seam_x, clip_enabled)
             cand = analyze_roi(frame, px_roi, self.analyze_opts)
-            attempts.append(self._attempt_entry(roi["name"], px_roi, cand))
+            extra = {
+                "clipped": bool(clipped),
+                "pane": pane,
+                "seamX": seam_x if isinstance(seam_x, (int, float)) and not isinstance(seam_x, bool) else None,
+                "roiPxFinal": {"x": px_roi["x"], "y": px_roi["y"], "w": px_roi["w"], "h": px_roi["h"]},
+            }
+            if pane:
+                extra["paneApplied"] = bool(px_roi.get("paneApplied", False))
+            attempts.append(self._attempt_entry(roi["name"], px_roi, cand, extra=extra))
             if cand.get("ok"):
                 self.last_attempts = attempts
                 self.last_reject = None
@@ -1101,6 +1227,7 @@ class LaneRecognizer:
             "frame": frame_info,
             "laneHeld": bool(lane_held),
             "reason": reason or "",
+            "seamX": getattr(self, "last_seam_x", None),
         }
 
     def _confirmed_doc(self, now_ms, layout, nav_active, state_confidence, frame_info, cand,
@@ -1128,8 +1255,10 @@ class LaneRecognizer:
         )
         return fi
 
-    def process(self, frame, now_ms, nav_active=True, layout="full", state_confidence=0.9):
+    def process(self, frame, now_ms, nav_active=True, layout="full", state_confidence=0.9,
+                seam_x=None):
         now_ms = int(now_ms)
+        self.last_seam_x = seam_x if isinstance(seam_x, (int, float)) and not isinstance(seam_x, bool) else None
         frame_info = self._frame_info(frame) if frame is not None else dict(self.last_frame_info)
         if frame is not None:
             self.last_frame_info = frame_info
@@ -1161,7 +1290,12 @@ class LaneRecognizer:
             )
 
         layout_changed = self.last_layout is not None and layout != self.last_layout
-        cand, reject, attempted_roi = self.try_rois(frame, layout, state_confidence)
+        try:
+            cand, reject, attempted_roi = self.try_rois(frame, layout, state_confidence,
+                                                        seam_x=self.last_seam_x)
+        except TypeError:
+            # tests may monkeypatch try_rois with the legacy 3-arg signature
+            cand, reject, attempted_roi = self.try_rois(frame, layout, state_confidence)
         attempts = list(self.last_attempts or [])
         reject_info = self.last_reject
         if cand is not None and cand["confidence"] < CONF_THRESHOLD:

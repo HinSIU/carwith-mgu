@@ -41,6 +41,7 @@ const Y_MIN = 600;
 const Y_MAX = 690;
 const ETA_MAX_AGE_MS = 15000;
 const NAV_MAX_AGE_MS = 7000;
+const NAV_HARD_MAX_AGE_MS = 120000;
 
 /* style v6 ("xview-v1") tokens and geometry (all in 400x40 layer pixels) */
 const C_WHITE = [242, 246, 251, 255];      // #F2F6FB value text
@@ -138,15 +139,33 @@ function parseDisplay(raw, fallbackY) {
     };
 }
 
+function navHeldInfo(nav, now) {
+    const out = { held: false, holdMode: '', holdUntil: 0, holdRemainingMs: 0 };
+    if (!nav || typeof nav !== 'object' || nav.active !== true || nav.held !== true) return out;
+    const ts = Number(nav.timestamp);
+    if (!isFinite(ts) || ts <= 0) return out;
+    const age = now - ts;
+    const holdUntil = Number(nav.holdUntil) || 0;
+    if (holdUntil <= now || age < 0 || age > NAV_HARD_MAX_AGE_MS) return out;
+    out.held = true;
+    out.holdMode = typeof nav.holdMode === 'string' ? nav.holdMode : '';
+    out.holdUntil = holdUntil;
+    out.holdRemainingMs = Math.max(0, holdUntil - now);
+    return out;
+}
+
 function navActiveNow(nav, now) {
     if (!nav || typeof nav !== 'object') return false;
-    if (nav.active !== true || nav.stale === true) return false;
+    if (nav.active !== true) return false;
     const man = nav.maneuver;
     if (!man || typeof man !== 'object') return false;
     if (man.actionCode !== 1 && man.actionCode !== 2) return false;
     const ts = Number(nav.timestamp);
     if (!isFinite(ts) || ts <= 0) return false;
     const age = now - ts;
+    const holdUntil = Number(nav.holdUntil) || 0;
+    if (nav.held === true && holdUntil > now && age >= 0 && age <= NAV_HARD_MAX_AGE_MS) return true;
+    if (nav.stale === true) return false;
     return age >= 0 && age <= NAV_MAX_AGE_MS;
 }
 
@@ -439,6 +458,7 @@ function createEtaController(options) {
     function writeDiag(now) {
         const eta = self.lastEta;
         const display = self.lastDisplay || parseDisplay(null, args.etaY);
+        const navHeld = navHeldInfo(self.lastNav, now);
         const doc = {
             version: 1,
             updatedAt: now,
@@ -458,6 +478,9 @@ function createEtaController(options) {
                 estimate: !!(eta && eta.estimate === true),
                 confidence: eta && typeof eta.confidence === 'number' ? eta.confidence : 0.0,
                 rejectReason: eta && typeof eta.rejectReason === 'string' ? eta.rejectReason : '',
+                navHeld: navHeld.held,
+                navHoldMode: navHeld.holdMode,
+                navHoldRemainingMs: navHeld.holdRemainingMs,
             },
             layer: {
                 created: !!self.layerRef,
@@ -518,6 +541,7 @@ function createEtaController(options) {
         const nav = readJsonCached(cache, 'nav', args.nav, fsImpl);
         self.lastDisplay = display;
         self.lastEta = eta;
+        self.lastNav = nav;
         const y = display.etaClusterY;
         const el = eligibility(eta, display, nav, now, args);
 
@@ -729,7 +753,9 @@ module.exports = {
     STYLE_REV: STYLE_REV,
     parseArgs: parseArgs,
     parseDisplay: parseDisplay,
+    NAV_HARD_MAX_AGE_MS: NAV_HARD_MAX_AGE_MS,
     navActiveNow: navActiveNow,
+    navHeldInfo: navHeldInfo,
     eligibility: eligibility,
     composeEtaRow: composeEtaRow,
     renderEtaRow: renderEtaRow,

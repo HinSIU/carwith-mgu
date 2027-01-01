@@ -21,6 +21,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shutil
 import struct
 import sys
 import time
@@ -156,8 +157,9 @@ def _lane_entry(roi, px_roi, cand):
     }
 
 
-def _eta_summary(proc, frame, roi, px_roi, now_ms):
-    layout = "split" if "split" in str(roi["name"]).lower() else "full"
+def _eta_summary(proc, frame, roi, px_roi, now_ms, layout=None):
+    if layout not in ("full", "split"):
+        layout = "split" if "split" in str(roi["name"]).lower() else "full"
     try:
         doc = proc.process(frame, now_ms, True, layout, 0.9, {}, None)
     except Exception as exc:  # never fail the calibration dump
@@ -186,6 +188,15 @@ def _eta_summary(proc, frame, roi, px_roi, now_ms):
         "bg": diag.get("bg"),
         "thr": diag.get("thr"),
         "bright": diag.get("bright"),
+        "keptComponents": diag.get("keptComponents", []),
+        "groups": diag.get("groups", []),
+        "gaps": diag.get("gaps", []),
+        "segmentMode": diag.get("segmentMode"),
+        "charGapMergePx": diag.get("charGapMergePx"),
+        "valleyRatio": diag.get("valleyRatio"),
+        "multiThreshold": diag.get("multiThreshold"),
+        "altThreshold": diag.get("altThreshold"),
+        "procMs": diag.get("procMs"),
         "templatesLoaded": diag.get("templatesLoaded", proc.templates is not None),
         "templatesSource": diag.get("templatesSource", proc.templates_source),
     }
@@ -198,6 +209,20 @@ def dump_calibration(frame, out_dir, opts=None):
     out_dir.mkdir(parents=True, exist_ok=True)
     lane_rois_path, eta_rois_path, templates_path, config_path = _default_paths(opts)
     now_ms = _gen_ms(opts)
+    processed_at_ms = opts.get("processed_at_ms")
+    if isinstance(processed_at_ms, bool) or not isinstance(processed_at_ms, (int, float)):
+        processed_at_ms = now_ms
+    proc_ms = opts.get("proc_ms")
+    if isinstance(proc_ms, bool) or not isinstance(proc_ms, (int, float)):
+        proc_ms = 0.0
+    seam_x = None
+    if isinstance(opts.get("seam"), dict) and isinstance(opts["seam"].get("x"), (int, float)):
+        seam_x = int(opts["seam"]["x"])
+    include_masks = opts.get("include_masks") is not False
+    include_full_thumb = opts.get("include_full_thumb")
+    if include_full_thumb is None:
+        include_full_thumb = not opts.get("no_full")
+    include_full_hd = bool(opts.get("include_full_hd"))
     files = {}
 
     def write_png(name, rgb, w, h):
@@ -245,31 +270,57 @@ def dump_calibration(frame, out_dir, opts=None):
             eta_proc = eta_ocr.EtaProcessor(eta_rois_path, templates_path,
                                             templates_override=opts.get("templates_override"),
                                             config_path=config_path)
+            if seam_x is not None:
+                eta_proc._seam_x = seam_x
             for item in getattr(eta_proc, "config_errors", []) or []:
                 if item not in config_errors:
                     config_errors.append(item)
             for roi in eta_proc.rois:
                 name = roi["name"]
-                px_roi = vision_rois.pct_rect_to_px(roi, frame.w, frame.h)
+                px_roi = vision_rois.pct_rect_to_px(roi, frame.w, frame.h, seam_x=seam_x)
                 cw, ch, rgb = crop_rgb(frame, px_roi["x"], px_roi["y"], px_roi["w"], px_roi["h"])
                 if cw and ch:
                     write_png("eta-%s.png" % name, rgb, cw, ch)
+                if include_masks:
+                    try:
+                        exclude_px = eta_proc._exclude_boxes(frame, px_roi)
+                        _a, mask, mw, mh, _bg, _thr = eta_proc._read_alpha(frame, px_roi, exclude_px=exclude_px)
+                        if mw and mh:
+                            mask_rgb = bytearray(mw * mh * 3)
+                            for idx, val in enumerate(mask):
+                                if val:
+                                    o = idx * 3
+                                    mask_rgb[o] = mask_rgb[o + 1] = mask_rgb[o + 2] = 255
+                            write_png("eta-mask-%s.png" % name, bytes(mask_rgb), mw, mh)
+                    except Exception:
+                        pass
                 eta[name] = _eta_summary(eta_proc, frame, roi, px_roi, now_ms)
         except Exception as exc:
             eta["error"] = str(exc)
 
     full_name = ""
-    if not opts.get("no_full"):
+    if include_full_thumb:
         ts = time.strftime("%Y%m%d-%H%M%S", time.gmtime(now_ms / 1000.0))
         full_name = "full-%s.png" % ts
         tw, th, rgb = thumbnail_rgb(frame)
         if tw and th:
             write_png(full_name, rgb, tw, th)
+    if include_full_hd:
+        fw, fh, frgb = crop_rgb(frame, 0, 0, frame.w, frame.h)
+        if fw and fh:
+            write_png("full-hd-%s.png" % time.strftime("%Y%m%d-%H%M%S", time.gmtime(now_ms / 1000.0)), frgb, fw, fh)
 
     doc = {
-        "version": 1,
+        "version": 2,
+        "trigger": str(opts.get("trigger") or "manual"),
+        "layout": str(opts.get("layout") or ""),
+        "seam": opts.get("seam"),
         "generatedAt": _iso(now_ms),
         "generatedAtMs": int(now_ms),
+        "processedAt": _iso(int(processed_at_ms)),
+        "processedAtMs": int(processed_at_ms),
+        "procMs": round(float(proc_ms), 2),
+        "nav": opts.get("nav") if isinstance(opts.get("nav"), dict) else None,
         "frame": {
             "w": int(frame.w),
             "h": int(frame.h),
@@ -297,6 +348,59 @@ def dump_calibration(frame, out_dir, opts=None):
     text = json.dumps(doc, ensure_ascii=False, indent=2)
     (out_dir / "calib.json").write_text(text + "\n", encoding="utf-8")
     return doc
+
+
+# ---------- retention (local rotation) ----------
+
+def dir_size_bytes(path):
+    total = 0
+    for root, _dirs, files in os.walk(str(path)):
+        for name in files:
+            try:
+                total += os.path.getsize(os.path.join(root, name))
+            except OSError:
+                pass
+    return total
+
+
+def rotate_calib_dirs(out_dir, max_entries=6, max_total_bytes=12582912):
+    """Keep the newest max_entries dump directories within max_total_bytes.
+
+    Deletes older `<ts>-<layout>-<reason>` subdirectories under out_dir and
+    returns the list of kept directory names.
+    """
+    out_dir = Path(out_dir)
+    try:
+        max_entries = max(1, int(max_entries))
+    except (TypeError, ValueError):
+        max_entries = 6
+    try:
+        max_total_bytes = max(1, int(max_total_bytes))
+    except (TypeError, ValueError):
+        max_total_bytes = 12582912
+    try:
+        entries = [p for p in out_dir.iterdir() if p.is_dir() and not p.is_symlink()]
+    except OSError:
+        return []
+    def mtime_of(p):
+        try:
+            return p.stat().st_mtime_ns
+        except OSError:
+            return 0
+    entries.sort(key=lambda p: (mtime_of(p), p.name), reverse=True)
+    kept = []
+    total = 0
+    for idx, entry in enumerate(entries):
+        size = dir_size_bytes(entry)
+        if idx < max_entries and total + size <= max_total_bytes:
+            kept.append(entry.name)
+            total += size
+            continue
+        try:
+            shutil.rmtree(str(entry), ignore_errors=True)
+        except OSError:
+            pass
+    return kept
 
 
 # ---------- CLI ----------
@@ -335,6 +439,9 @@ def main(argv=None):
         "eta_rois_path": args.eta_rois,
         "templates_path": args.templates,
         "no_full": bool(args.no_full),
+        "include_full_thumb": not bool(args.no_full),
+        "include_masks": True,
+        "trigger": "manual",
     }
     try:
         doc = dump_calibration(frame, args.out, opts)
