@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import sys
@@ -294,10 +295,15 @@ class RecognizerTemporalTests(unittest.TestCase):
         self.assertFalse(d2["laneHeld"])
         expected_keys = {"version", "profile", "source", "timestamp", "updatedAt", "ageMs", "stale",
                          "active", "state", "layout", "navActive", "displayable", "displayReason",
-                         "rejectReason", "stateConfidence", "confidence", "confidenceThreshold",
+                         "rejectReason", "rejectStage", "detail", "bgClass", "bgLuma", "perimeterMatch",
+                         "stateConfidence", "confidence", "confidenceThreshold",
                          "stableFrames", "highlightAdopted", "recommendedLaneIndex", "app", "side",
-                         "roi", "lanes", "quality", "mapContext", "frame", "laneHeld", "reason"}
+                         "roi", "lanes", "quality", "attempts", "mapContext", "frame", "laneHeld", "reason"}
         self.assertEqual(set(d2.keys()), expected_keys)
+        self.assertEqual(d2["rejectStage"], "")
+        self.assertEqual(d2["bgClass"], "dark")
+        self.assertEqual(d2["attempts"][-1]["reject"], "")
+        self.assertTrue(d2["attempts"][-1]["ok"])
         # unchanged confirmed frames refresh timestamp and grow stableFrames
         d3 = rec.process(fr, 5000, True, "full", 0.9)
         self.assertTrue(d3["active"])
@@ -429,7 +435,116 @@ class RecognizerTemporalTests(unittest.TestCase):
         d = rec.process(fr, 1000, True, "full", 0.9)
         self.assertFalse(d["active"])
         self.assertEqual(d["rejectReason"], "low_confidence")
+        self.assertEqual(d["rejectStage"], "classify")
+        self.assertIn("confidence", d["detail"])
         rec.try_rois = orig
+
+    def test_failure_doc_keeps_real_metrics_and_attempts(self):
+        rec = vision_lanes.LaneRecognizer(LANE_ROIS)
+        blank = F.build_lane_frame(blank_card=True)
+        d1 = rec.process(blank, 1000, True, "full", 0.9)
+        d2 = rec.process(blank, 3000, True, "full", 0.9)
+        self.assertFalse(d2["active"])
+        self.assertEqual(d2["rejectReason"], "no_lanes")
+        self.assertEqual(d2["rejectStage"], "flood")
+        self.assertTrue(d2["detail"])
+        self.assertIn("no foreground", d2["detail"])
+        # quality keeps the real perimeterMatch/bg metrics instead of all zeros
+        self.assertEqual(d2["bgClass"], "dark")
+        self.assertGreater(d2["bgLuma"], 10)
+        self.assertGreaterEqual(d2["perimeterMatch"], 0.58)
+        self.assertGreaterEqual(d2["quality"]["perimeterMatch"], 0.58)
+        self.assertIn("borderTop2Coverage", d2["quality"])
+        # attempts: one entry per candidate full-layout ROI
+        self.assertEqual([a["roiName"] for a in d2["attempts"]],
+                         ["laneFullCard", "laneFullCardFallback"])
+        for a in d2["attempts"]:
+            for key in ("roiName", "roiPx", "reject", "stage", "bgClass", "bgLuma",
+                        "perimeterMatch", "fgRatio", "detail"):
+                self.assertIn(key, a)
+            self.assertEqual(a["roiPx"]["w"] > 0, True)
+            self.assertEqual(a["reject"], "no_lanes")
+        self.assertEqual(d2["roi"]["name"], "laneFullCard")
+
+    def test_perimeter_border_spanning_card_and_backdrop_passes(self):
+        # Card fills the ROI except a strip of backdrop on the left border:
+        # old raw 2px border primary coverage would fail; inset ring + top-2
+        # cluster coverage should accept it as a uniform card.
+        b = F.FrameBuilder(1920, 720, "bgra32", (18, 22, 28))
+        roi = F.roi_px("laneFullCard")
+        b.fill_rect(roi["x"], roi["y"], roi["x"] + roi["w"], roi["y"] + roi["h"], (26, 30, 38))
+        b.fill_rect(roi["x"], roi["y"], roi["x"] + 40, roi["y"] + roi["h"], (18, 22, 28))
+        # lane strip inside the card (6 cells)
+        n = 6
+        cell_w = 64
+        sx0 = roi["x"] + (roi["w"] - n * cell_w) // 2
+        sy0 = roi["y"] + (roi["h"] - 56) // 2
+        for i in range(n + 1):
+            b.fill_vline(sx0 + i * cell_w - 1, sy0 - 6, sy0 + 56 + 6, 2, (95, 104, 116))
+        kinds = ["uturn_left", "left", "straight", "straight", "straight", "right"]
+        for i, kind in enumerate(kinds):
+            col = (242, 246, 251) if i == 2 else (142, 166, 191)
+            b.draw_template(kind, sx0 + i * cell_w + 7, sy0 + 4, sx0 + (i + 1) * cell_w - 7,
+                            sy0 + 52, col)
+        frame = b.frame()
+        stats = vision_lanes.analyze_roi(frame, roi, {"borderInset": 4})
+        self.assertTrue(stats.get("ok"), stats)
+        self.assertEqual(len(stats["lanes"]), 6)
+        self.assertGreaterEqual(stats["quality"]["perimeterMatch"], 0.58)
+        self.assertGreaterEqual(stats["quality"]["borderTop2Coverage"], 0.80)
+        # a raw outer-border (inset 1) primary fraction is lower but top-2 still covers
+        cand = vision_lanes.analyze_roi(frame, roi)
+        self.assertTrue(cand.get("ok"), cand)
+
+    def test_perimeter_rejects_noisy_border(self):
+        # High-contrast checkerboard border with no dominant colour pair: rejects
+        b = F.FrameBuilder(1920, 720, "bgra32", (18, 22, 28))
+        roi = F.roi_px("laneFullCard")
+        b.fill_rect(roi["x"], roi["y"], roi["x"] + roi["w"], roi["y"] + roi["h"], (26, 30, 38))
+        for yy in range(roi["y"], roi["y"] + 8):
+            for xx in range(roi["x"], roi["x"] + roi["w"]):
+                col = (250, 250, 250) if ((xx // 3 + yy // 3) % 2 == 0) else (5, 5, 5)
+                b.set_pixel(xx, yy, col)
+        for yy in range(roi["y"] + roi["h"] - 8, roi["y"] + roi["h"]):
+            for xx in range(roi["x"], roi["x"] + roi["w"]):
+                col = (250, 250, 250) if ((xx // 3 + yy // 3) % 2 == 0) else (5, 5, 5)
+                b.set_pixel(xx, yy, col)
+        frame = b.frame()
+        cand = vision_lanes.analyze_roi(frame, roi)
+        self.assertFalse(cand.get("ok"))
+        self.assertEqual(cand.get("reject"), "perimeter_mismatch")
+        self.assertEqual(cand.get("stage"), "perimeter")
+        self.assertIn("borderTop2Coverage", cand)
+
+    def test_lane_config_overrides_and_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "vision-config.json"
+            cfg.write_text(json.dumps({
+                "lane": {"perimeterMin": 0.9, "perimeterTol": 55, "borderInset": 6,
+                         "bogus": 1},
+                "eta": {"exclude": [{"x": 1, "y": 2, "w": 3, "h": 4}, {"x": -1}],
+                        "filterNoise": False, "nccMin": 0.80},
+            }), encoding="utf-8")
+            rec = vision_lanes.LaneRecognizer(LANE_ROIS, str(cfg))
+            self.assertEqual(rec.analyze_opts["perimeterMin"], 0.9)
+            self.assertEqual(rec.analyze_opts["perimeterTol"], 55.0)
+            self.assertEqual(rec.analyze_opts["borderInset"], 6)
+            self.assertTrue(rec.config_errors, "invalid exclude entry reported")
+            eff = rec.effective
+            self.assertEqual(eff["lane"]["borderInset"], 6)
+            self.assertEqual(eff["eta"]["exclude"][0]["x"], 1.0)
+            self.assertEqual(eff["eta"]["filterNoise"], False)
+            self.assertEqual(eff["eta"]["nccMin"], 0.80)
+            snap = rec.snapshot()
+            self.assertIn("configErrors", snap)
+            self.assertIn("effective", snap)
+            # invalid lane values are ignored (defaults kept)
+            cfg.write_text(json.dumps({"lane": {"perimeterMin": 5, "perimeterTol": -1,
+                                                "borderInset": 0}}), encoding="utf-8")
+            rec2 = vision_lanes.LaneRecognizer(LANE_ROIS, str(cfg))
+            self.assertEqual(rec2.analyze_opts["perimeterMin"], 0.58)
+            self.assertEqual(rec2.analyze_opts["borderInset"], 4)
+            self.assertEqual(len(rec2.config_errors), 3)
 
 
 if __name__ == "__main__":

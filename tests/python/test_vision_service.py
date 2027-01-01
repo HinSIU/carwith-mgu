@@ -97,7 +97,8 @@ class VisionServiceTests(unittest.TestCase):
             "etaOnCluster": etaOnCluster, "etaShowEstimate": etaShowEstimate, "etaClusterY": 668,
         }), encoding="utf-8")
 
-    def make_service(self, capture_fn=None, eta_processor=None, no_grab=False):
+    def make_service(self, capture_fn=None, eta_processor=None, no_grab=False, calib_dir=None,
+                     eta_rois_path=None, templates_path=None, config_path=None, eta_processor_override=None):
         if capture_fn is None:
             def capture_fn():
                 self.capture_calls.append(self.clock["now"])
@@ -110,10 +111,10 @@ class VisionServiceTests(unittest.TestCase):
         service = carwith_vision.VisionService(
             nav_path=str(self.nav), display_path=str(self.display),
             runtime_dir=str(self.runtime), shm_dir=str(self.shm),
-            lane_rois_path=LANE_ROIS, eta_rois_path=None, templates_path=None,
-            templates_override=None, config_path=None,
+            lane_rois_path=LANE_ROIS, eta_rois_path=eta_rois_path, templates_path=templates_path,
+            templates_override=None, config_path=config_path,
             capture_fn=capture_fn, clock=lambda: self.clock["now"],
-            eta_processor=eta_processor, no_grab=no_grab,
+            eta_processor=eta_processor, no_grab=no_grab, calib_dir=calib_dir,
         )
         return service
 
@@ -371,7 +372,8 @@ class VisionServiceTests(unittest.TestCase):
         vision = self.read_json("vision.json")
         self.assertEqual(vision["version"], 1)
         for key in ("version", "updatedAt", "lastError", "navActive", "captureMs", "frames",
-                    "captures", "failStreak", "backoffMs", "layout", "stateConfidence"):
+                    "captures", "failStreak", "backoffMs", "layout", "stateConfidence",
+                    "eta", "lane", "configErrors", "layoutSeam", "calib"):
             self.assertIn(key, vision)
         self.assertLessEqual(len(vision["lastError"]), 200)
         eta_doc = self.read_json("eta.json")
@@ -426,6 +428,68 @@ class VisionServiceTests(unittest.TestCase):
         svc.tick(self.clock["now"])
         self.assertEqual(len(self.capture_calls), n, "no capture when both consumers off")
         self.assertEqual(eta.disabled_calls, 1, "disabled written once")
+
+    def test_vision_json_diagnostics_eta_lane_config(self):
+        VISION_DIR = ROOT / "packages" / "receiver-tool" / "payload" / "vision"
+        self.write_display(hud=True, hudShowLanes=True, etaOnCluster=True)
+        # blank lane card, no ETA text -> failures with real detail/roiPx
+        blank = F.build_lane_frame(blank_card=True)
+        svc = self.make_service(
+            capture_fn=lambda: blank,
+            eta_rois_path=str(VISION_DIR / "eta_rois.json"),
+            templates_path=str(VISION_DIR / "eta_templates.json"),
+            config_path=None)
+        self.write_nav(active=True)
+        svc.tick(self.clock["now"])
+        self.clock["now"] += 2000
+        self.write_nav(active=True)
+        svc.tick(self.clock["now"])
+        v = self.read_json("vision.json")
+        self.assertEqual(v["configErrors"], [])
+        self.assertIsNone(v["layoutSeam"])
+        eta = v["eta"]
+        self.assertTrue(eta["templatesLoaded"])
+        self.assertEqual(eta["templatesError"], "")
+        self.assertTrue(eta["templatesSource"].endswith("eta_templates.json"))
+        self.assertIn("full lines=0", eta["lastDetail"])
+        self.assertIsInstance(eta["lastDiag"], dict)
+        self.assertEqual(eta["lastDiag"]["stage"], "line_spans")
+        self.assertIn("lines", eta["lastDiag"])
+        lane = v["lane"]
+        self.assertIn("no foreground", lane["lastDetail"])
+        self.assertEqual(lane["roiPx"], {"x": 115, "y": 112, "w": 691, "h": 108})
+        eta_doc = self.read_json("eta.json")
+        self.assertEqual(eta_doc["rejectReason"], "ocr_missing")
+        self.assertIn("detail", eta_doc)
+        self.assertIn("diagnostics", eta_doc)
+        self.assertEqual(eta_doc["diagnostics"]["stage"], "line_spans")
+
+    def test_calib_dir_writes_once_after_first_capture(self):
+        self.write_display(hud=True, hudShowLanes=True, etaOnCluster=True)
+        calib = self.root / "calib-out"
+        eta = DummyEta()
+        svc = self.make_service(eta_processor=eta, calib_dir=str(calib))
+        self.write_nav(active=True)
+        t0 = self.clock["now"]
+        svc.tick(t0)
+        self.assertEqual(len(self.capture_calls), 1)
+        self.assertTrue((calib / "calib.json").is_file())
+        self.assertTrue((calib / "lane-laneFullCard.png").is_file())
+        v = self.read_json("vision.json")
+        self.assertEqual(v["calib"]["lastRunAt"], t0)
+        self.assertIn("calib.json", v["calib"]["files"])
+        self.assertTrue(any(f.startswith("lane-") for f in v["calib"]["files"]))
+        calib_doc = json.loads((calib / "calib.json").read_text(encoding="utf-8"))
+        self.assertEqual(calib_doc["frame"]["w"], 1920)
+        self.assertIn("lane", calib_doc)
+        self.assertIn("eta", calib_doc)
+        # auto-off after the first successful capture
+        self.clock["now"] += 2000
+        self.write_nav(active=True)
+        svc.tick(self.clock["now"])
+        self.assertEqual(len(self.capture_calls), 2)
+        v2 = self.read_json("vision.json")
+        self.assertEqual(v2["calib"]["lastRunAt"], t0, "calib dump runs only once")
 
     def test_parse_display_and_nav_helper(self):
         self.assertEqual(carwith_vision.parse_display({"display": {"hud": True, "etaOnCluster": True}}),

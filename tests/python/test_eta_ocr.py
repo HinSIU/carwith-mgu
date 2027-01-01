@@ -412,6 +412,155 @@ class EtaOcrTests(unittest.TestCase):
         doc = proc.process(frame, now, True, "split", 0.9, {}, nav_doc())
         self.assertEqual(doc["rejectReason"], "format")
 
+    # ---------- diagnostics / noise filtering / vision-config eta options ----------
+
+    def _full_builder(self, line1="13分钟 8.6公里", line2="下午1:02到达"):
+        b = F.FrameBuilder(1920, 720, "bgra32", (18, 22, 28))
+        roi = F.eta_roi_px("F-full")
+        b.fill_rect(roi["x"], roi["y"], roi["x"] + roi["w"], roi["y"] + roi["h"], (26, 28, 34))
+        x0 = roi["x"] + 16
+        F.draw_eta_text(b, x0, roi["y"] + 14, line1, fg=(240, 244, 248), bg=(20, 22, 26))
+        F.draw_eta_text(b, x0, roi["y"] + 66, line2, fg=(240, 244, 248), bg=(20, 22, 26))
+        return b, roi
+
+    @staticmethod
+    def _px_rect_pct(x, y, w, h, fw=1920, fh=720):
+        return {"x": x * 100.0 / fw, "y": y * 100.0 / fh, "w": w * 100.0 / fw, "h": h * 100.0 / fh}
+
+    def test_failure_and_success_diagnostics(self):
+        proc = self.make_proc()
+        now = local_ms(2026, 12, 31, 12, 49)
+        doc = proc.process(F.build_eta_full_frame(), now, True, "full", 0.9, {}, nav_doc())
+        self.assertTrue(doc["active"], doc.get("detail"))
+        diag = doc["diagnostics"]
+        self.assertEqual(diag["stage"], "ok")
+        self.assertEqual(diag["lineCount"], 2)
+        self.assertEqual(len(diag["lines"]), 2)
+        self.assertIn("13分钟8.6公里", diag["lines"][0]["chars"])
+        self.assertGreater(diag["lines"][0]["avgScore"], 0.78)
+        self.assertTrue(diag["templatesLoaded"] is True)
+        self.assertTrue(diag["templatesSource"].endswith("eta_templates.json"))
+        self.assertIsNotNone(diag["roiPx"])
+        self.assertEqual(diag["roiPx"]["x"], F.eta_roi_px("F-full")["x"])
+        self.assertIsInstance(diag["bg"], (int, float))
+        self.assertIsInstance(diag["thr"], int)
+        self.assertIsInstance(diag["bright"], bool)
+        self.assertGreater(diag["maskPixels"], 0)
+        self.assertGreater(diag["componentsKept"], 0)
+        self.assertTrue(diag["glyphMatches"])
+        self.assertEqual(set(diag["glyphMatches"][0].keys()), {"char", "best", "second"})
+        self.assertEqual(doc["detail"], "")
+        # failure: hidden line 2 -> ocr_missing diagnostics with 1 band
+        proc2 = self.make_proc()
+        bad = proc2.process(F.build_eta_full_frame(hide_line2=True), now, True, "full", 0.9, {}, nav_doc())
+        self.assertFalse(bad["active"])
+        self.assertEqual(bad["rejectReason"], "ocr_missing")
+        self.assertIn("full lines=1", bad["detail"])
+        bd = bad["diagnostics"]
+        self.assertEqual(bd["stage"], "line_spans")
+        self.assertEqual(bd["lineCount"], 1)
+        self.assertEqual(bd["lines"][0]["glyphs"], 9)
+        self.assertEqual(bd["lines"][0]["chars"], "")
+        self.assertTrue(bd["templatesLoaded"])
+        self.assertIn("full lines=1", bd["detail"])
+        self.assertEqual(proc2.last_detail, bad["detail"])
+        # failure after OCR: cross check -> stage parse with recognized chars
+        proc3 = self.make_proc()
+        cross = proc3.process(F.build_eta_full_frame(), local_ms(2026, 12, 31, 12, 45),
+                              True, "full", 0.9, {}, nav_doc())
+        self.assertEqual(cross["rejectReason"], "cross")
+        self.assertEqual(cross["diagnostics"]["stage"], "parse")
+        self.assertIn("cross check failed", cross["detail"])
+        self.assertEqual(cross["diagnostics"]["lineCount"], 2)
+        self.assertEqual(len(cross["diagnostics"]["glyphMatches"]), 17)
+        self.assertTrue(cross["diagnostics"]["lines"][0]["chars"])
+
+    def test_filter_noise_drops_border_bar_and_tiny_row_band(self):
+        now = local_ms(2026, 12, 31, 12, 49)
+        b, roi = self._full_builder()
+        # drag bar touching the top ROI border (thin -> border component filter)
+        b.fill_rect(roi["x"] + 250, roi["y"], roi["x"] + 550, roi["y"] + 9, (190, 194, 200))
+        frame = b.frame()
+        proc = self.make_proc()
+        doc = proc.process(frame, now, True, "full", 0.9, {}, nav_doc())
+        self.assertTrue(doc["active"], doc.get("rejectReason") + " " + doc.get("detail", ""))
+        self.assertGreaterEqual(doc["diagnostics"]["droppedComponents"], 1)
+        # filterNoise=false via config keeps the bar -> 3 lines -> ocr_missing
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "vision-config.json"
+            cfg.write_text(json.dumps({"eta": {"filterNoise": False}}), encoding="utf-8")
+            off = eta_ocr.EtaProcessor(ETA_ROIS, TEMPLATES, config_path=str(cfg))
+            self.assertFalse(off.filter_noise)
+            doc2 = off.process(frame, now, True, "full", 0.9, {}, nav_doc())
+            self.assertFalse(doc2["active"])
+            self.assertEqual(doc2["rejectReason"], "ocr_missing")
+            self.assertIn("full lines=3", doc2["detail"])
+            self.assertEqual(doc2["diagnostics"]["stage"], "line_spans")
+            self.assertEqual(doc2["diagnostics"]["lineCount"], 3)
+        # tiny horizontal band in the middle (not border-touching): dropped by row band filter
+        b2, roi2 = self._full_builder()
+        b2.fill_rect(roi2["x"] + 300, roi2["y"] + 47, roi2["x"] + 520, roi2["y"] + 52, (230, 232, 236))
+        frame2 = b2.frame()
+        proc2 = self.make_proc()
+        doc3 = proc2.process(frame2, now, True, "full", 0.9, {}, nav_doc())
+        self.assertTrue(doc3["active"], doc3.get("rejectReason") + " " + doc3.get("detail", ""))
+        self.assertGreaterEqual(doc3["diagnostics"]["droppedBands"], 1)
+
+    def test_exclude_and_text_areas_config(self):
+        now = local_ms(2026, 12, 31, 12, 49)
+        b, roi = self._full_builder()
+        # control block inside the ROI bottom (not touching the border, tall
+        # enough to survive the row-band filter) -> extra band
+        cx, cy, cw, ch = roi["x"] + 330, roi["y"] + 104, 34, 20
+        b.fill_rect(cx, cy, cx + cw, cy + ch, (242, 246, 251))
+        frame = b.frame()
+        base = self.make_proc()
+        doc = base.process(frame, now, True, "full", 0.9, {}, nav_doc())
+        self.assertFalse(doc["active"])
+        self.assertEqual(doc["rejectReason"], "ocr_missing")
+        self.assertIn("full lines=3", doc["detail"])
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "vision-config.json"
+            # exclude the control block (full-frame percent rect)
+            ex_rect = self._px_rect_pct(cx - 4, cy - 4, cw + 8, ch + 8)
+            cfg.write_text(json.dumps({"eta": {"exclude": [ex_rect]}}), encoding="utf-8")
+            proc_ex = eta_ocr.EtaProcessor(ETA_ROIS, TEMPLATES, config_path=str(cfg))
+            doc_ex = proc_ex.process(frame, now, True, "full", 0.9, {}, nav_doc())
+            self.assertTrue(doc_ex["active"], doc_ex.get("rejectReason") + " " + doc_ex.get("detail", ""))
+            expected_px = eta_ocr.vision_rois.pct_rect_to_px(
+                {"name": "ex", "x": ex_rect["x"], "y": ex_rect["y"], "w": ex_rect["w"], "h": ex_rect["h"]},
+                1920, 720)
+            self.assertEqual(doc_ex["diagnostics"]["excludedPx"], expected_px["w"] * expected_px["h"])
+            self.assertEqual(doc_ex["diagnostics"]["lineCount"], 2)
+            # textAreas replaces the F-full crop: clip above the control block
+            cfg.write_text(json.dumps({"eta": {"textAreas": [
+                self._px_rect_pct(roi["x"], roi["y"], roi["w"], 100)]}}), encoding="utf-8")
+            proc_ta = eta_ocr.EtaProcessor(ETA_ROIS, TEMPLATES, config_path=str(cfg))
+            doc_ta = proc_ta.process(frame, now, True, "full", 0.9, {}, nav_doc())
+            self.assertTrue(doc_ta["active"], doc_ta.get("rejectReason") + " " + doc_ta.get("detail", ""))
+            self.assertEqual(doc_ta["roi"]["name"], "textArea")
+            self.assertEqual(doc_ta["diagnostics"]["roiPx"]["h"], 100)
+            # invalid config entries are ignored and reported
+            cfg.write_text(json.dumps({"eta": {"exclude": [{"x": -5, "y": 1, "w": 2, "h": 2}],
+                                                "nccMin": 2, "filterNoise": "yes"}}), encoding="utf-8")
+            proc_bad = eta_ocr.EtaProcessor(ETA_ROIS, TEMPLATES, config_path=str(cfg))
+            self.assertEqual(proc_bad.exclude_pct, [])
+            self.assertEqual(proc_bad.ncc_min, eta_ocr.NCC_MIN)
+            self.assertTrue(proc_bad.filter_noise)
+            self.assertEqual(len(proc_bad.config_errors), 3)
+
+    def test_ncc_min_config_override(self):
+        now = local_ms(2026, 12, 31, 12, 49)
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "vision-config.json"
+            cfg.write_text(json.dumps({"eta": {"nccMin": 0.99}}), encoding="utf-8")
+            proc = eta_ocr.EtaProcessor(ETA_ROIS, TEMPLATES, config_path=str(cfg))
+            self.assertEqual(proc.ncc_min, 0.99)
+            doc = proc.process(F.build_eta_full_frame(), now, True, "full", 0.9, {}, nav_doc())
+            self.assertFalse(doc["active"])
+            self.assertEqual(doc["rejectReason"], "low_confidence")
+            self.assertEqual(doc["diagnostics"]["stage"], "ocr")
+
     def test_inactive_and_layout_unknown(self):
         proc = self.make_proc()
         now = local_ms(2026, 12, 31, 12, 49)

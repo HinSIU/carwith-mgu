@@ -1,4 +1,4 @@
-# HUD 导航图标 / 底部 ETA 实现说明（v0.11.0-dev / v0.11.1-dev）
+# HUD 导航图标 / 底部 ETA 实现说明（v0.11.0-dev / v0.11.1-dev / v0.11.2-dev）
 
 本说明对应 `docs/hud-design-plan-v3.md`、`docs/hud-design-v5-icons-simple.svg`、`docs/hud-design-v5-icons-context.svg` 与 `docs/hud-design-plan.md`（v2.2）的实现落地。**仅实现导航态**：非导航状态一律隐藏（HUD 无 L-lane/hold 保留期），视觉服务非导航不抓帧，只在状态变化时写一次 inactive 结果；图纸与截图不作为仓库资产入库。
 
@@ -11,10 +11,10 @@
 | `packages/receiver-tool/payload/cluster/hud_maneuver_map.json` | kind 词表/中文标签/split 默认；`codes` 默认空（不预置 3/11 映射） |
 | `packages/receiver-tool/payload/cluster/hud_layout.js` | 世界 800×480 层与 full L1/L2/L3、half L1h/L2h/L3h 坐标；距离格式（999↔1000 滞回）与 1/64 进度 |
 | `packages/receiver-tool/payload/cluster/hud_stage.js` | 纯函数阶段机（T=18/MIN=300/MAX=800/fallback=500/滞回 50/dwell 150/transition 0/speedFresh 3000；可选 `/var/opt/carwith/hud-tuning.json`；`/var/opt/carwith/hud-maneuver-map.json` 白名单校验覆盖） |
-| `packages/receiver-tool/payload/cluster/hud_yield.js` | `status.txt` 宽松解析、`/dev/shm/mgu-hud` claim 读取、让出优先级（M1-H 固化格式） |
+| `packages/receiver-tool/payload/cluster/hud_yield.js` | `status.txt` 逐行结构化解析（v0.11.2 默认 `strict`，`hud-tuning.json.statusParse="legacy"` 回退旧全文 token 扫描；返回 `parseMode/matches/mentions`）、`/dev/shm/mgu-hud` claim 读取、让出优先级（M1-H 固化格式） |
 | `packages/receiver-tool/payload/cluster/hud_render.js` | 纯渲染（F-C/S-B 布局、banner、车道格、visualKey、部分脏矩形、PNG dump） |
 | `packages/receiver-tool/payload/cluster/hud_nav.js` | `carwith-hud` 服务：120 ms 轮询、2 次导航确认、`ClusterRender('carwith_hud')`、claim（2 s touch）、`/run/carwith/hud.json` v2（无任何 ETA 字段） |
-| `packages/receiver-tool/payload/vision/*` | Python 3.12 标准库视觉服务：共享抓帧（1 次/2 s）、S1/S3 车道、ETA OCR（26 字符模板） |
+| `packages/receiver-tool/payload/vision/*` | Python 3.12 标准库视觉服务：共享抓帧（1 次/2 s）、S1/S3 车道、ETA OCR（26 字符模板）；v0.11.2 新增 `vision_calib.py` 本地标定工具（`--grab/--frame/--out/--no-full/--config`）与 `carwith_vision.py --calib-dir` 一次性抓帧标定 |
 | `packages/receiver-tool/payload/vision/eta_templates.json` | 随包模板（16×24 8-bit base64，version 1，hash 固定），由 `tools/eta_templates_build.py` 从现有字体图集离线生成 |
 | `packages/receiver-tool/payload/cluster/cluster_eta.js` | `carwith-cluster-eta` 服务：`target panel`、z=22、`(470,etaClusterY,400,40)`，**v6 对齐 xView 样式（`STYLE_REV='xview-v1'`，`KEY_VERSION=2`）**，A→B→C 真实字宽回退（C 仅时间，修正旧旗帜错配），估算态全 `C_UNIT`，`/run/carwith/cluster-eta.json`（追加 `style/combo/width`） |
 | `packages/receiver-tool/units/carwith-{hud,vision,cluster-eta}.service` | 三个新 systemd unit（vision 使用 `/var/opt/mgu-python/current/bin/python3`，Nice=10） |
@@ -25,7 +25,7 @@
 
 - `display.hud=false`、`display.hudProfile="auto"`、`display.hudShowLanes=true`、`display.hudGoalHint=true`、`display.etaOnCluster=false`、`display.etaShowEstimate=false`、`display.etaClusterY=668`（600..690）；`etaY` 继续由 legacy 归一化丢弃，绝不复用。
 - UI 仅新增 5 个布尔开关（HUD 导航 / HUD 车道 / 目标预告 / 底部 ETA / ETA 估算）；`hudProfile`、`etaClusterY` 只通过配置文件或本地标定 JSON 修改。
-- 可选本地文件：`/var/opt/carwith/hud-tuning.json`（阶段阈值与 `requireStatus=false`）、`/var/opt/carwith/hud-maneuver-map.json`（`codes` 覆盖，非法整体忽略）、`/var/opt/carwith/vision-config.json`（ROI 百分比覆盖）、`/var/opt/carwith/eta-templates.json`（本车字模覆盖）。
+- 可选本地文件：`/var/opt/carwith/hud-tuning.json`（阶段阈值、`requireStatus=false` 与 v0.11.2 `statusParse:"strict"|"legacy"`）、`/var/opt/carwith/hud-maneuver-map.json`（`codes` 覆盖，非法整体忽略）、`/var/opt/carwith/vision-config.json`（ROI 百分比及 v0.11.2 `lane.{perimeterMin,perimeterTol,borderInset}`/`eta.{exclude,textAreas,filterNoise,nccMin}` 覆盖，非法项记 `configErrors`）、`/var/opt/carwith/eta-templates.json`（本车字模覆盖）。
 
 ## 3. 行为要点
 
@@ -105,3 +105,38 @@ node packages/receiver-tool/payload/cluster/cluster_eta.js --dump-dir /tmp/eta -
 - 等待 `ready` 或渲染层尺寸不可用等内部原因写入 `hud.json.rejectReason` 的字符串（如 `font_unavailable`、`target_transient_timeout`）为诊断扩展值，不改变外部让出优先级语义。
 - 估算态样式（`etaShowEstimate` + `estimate=true`）给各显示数值加 `~` 前缀，文字/图标（stroke·accent·hub）/分隔竖线全部使用 `C_UNIT #8EA6BF`，仍按宽度回退（基准自然落 B）；本期 OCR 恒输出 `estimate=false`，仅单测/离线 fixture 覆盖。
 - 底部 ETA v6 的 1px 八向 `#02060C@94%` 文字描边为**有意差异**：顶部 xView 代码用 `drawPlainText` 无描边；底部 ETA 叠在原厂状态行带，需保证深浅底均可读。图标不描边。
+
+## 8. v0.11.2-dev 修复（2027-01-01 调试包）
+
+详见 [v0.11.2-changes.md](v0.11.2-changes.md) 与 [debug-20270101-rootcause.md](debug-20270101-rootcause.md)。要点（`hud_yield.js` 结构化解析、`hud.json` 诊断、`vision-config.json` 扩展、`eta.json`/`lanes.json`/`vision.json` 诊断、`vision_calib.py` 标定与诊断包服务补齐）：
+
+- `hud_yield.js`：`status.txt` 改逐行结构化解析（默认 `strict`）；guidance 需同一行 `slot 0x3xx + content∈GUIDANCE_CODES + map 1..3 + state∈{1,2,shown,mapped,active}`；popup 需 `slot 0x3xx + active state + alert/content 0x321/0x322`；panelFallback 需同一行 `target panel` + 运行态 `fallback`/`0x01000400`，排除 `panel_fallback_scene|id|code` 键名；JSON 状态按字段扫描；无法识别文本 fail-open（`parseMode="unrecognized"`）并把原文记入 `mentions`。返回新增 `parseMode/matches/mentions/reason`。`hud-tuning.json` 新增 `statusParse:"strict"|"legacy"`（`legacy` 恢复旧全文件 token 扫描）。`parseStatus(text, modeOrOpts)` 第二参数可传 `'strict'|'legacy'` 或 `{statusParse}`。
+- `hud.json` 追加 `status:{path,present,bytes,mtimeMs,available,parseMode,guidance,popup,panelFallback,matches,mentions,statusUnavailableMs}`、`ready`、`targets`、`hudSize`、`fontLoaded`、`stageEvaluated`、`iconL0:{usable,sig,mtimeMs,navTs,bytes,decodedW,decodedH}`。
+- `vision-config.json` 扩展（全部可选，非法忽略并记入 `configErrors`；`lane` 段在 `lanes.json` 的 `attempts`/`bgClass/bgLuma/perimeterMatch/borderTop2Coverage/borderUniformity/detail` 与 `calib.json` 验证）：
+  ```json
+  {
+    "rois": {"laneFullCard": {"x": 6.0, "y": 15.5, "w": 36.0, "h": 15.0}},
+    "lane": {"perimeterMin": 0.58, "perimeterTol": 60, "borderInset": 4},
+    "eta": {
+      "exclude": [{"x": 82.0, "y": 79.0, "w": 6.0, "h": 4.0}],
+      "textAreas": [{"x": 6.8, "y": 78.0, "w": 35.9, "h": 12.0}],
+      "filterNoise": true,
+      "nccMin": 0.78
+    }
+  }
+  ```
+  `eta.exclude/textAreas` 为全帧百分比：`exclude` 在二值化前清空 mask/alpha（不计入阈值/边框统计）；`textAreas` 替代 F-full/F-split 文本裁剪区（full 用第一个，split 多个时用最后一个，`eta.json.roi.name="textArea"`）；`filterNoise` 默认 `true`（丢弃贴 ROI 边框 ≤2px 的细小/细长连通域与高度 < 期望行高 30% 的 row band）；`nccMin` 0.5..0.99（默认 0.78）。
+- `eta.json` 所有文档追加 `detail` 与 `diagnostics:{stage,detail,lineCount,lines:[{y0,y1,glyphs,chars,avgScore}],roiPx,bg,thr,bright,maskPixels,componentsKept,glyphMatches:[{char,best,second}],templatesLoaded,templatesSource,nccMin,filterNoise,excludedPx,droppedComponents,droppedBands}`（v1 既有字段不变；`cluster_eta.js` 未改且不含 `lanes`）。
+- `lanes.json` 追加 `attempts`、`rejectStage`、`detail`、`bgClass`、`bgLuma`、`perimeterMatch`；失败时 `quality` 保留真实 `perimeterMatch/fgRatio/...`；边框改内缩环（默认 inset 4）+ 主色/次色双簇（`borderTop2Coverage≥0.80` 视为统一卡片）。
+- `vision.json` 追加 `eta:{templatesLoaded,templatesError,templatesSource,lastDetail,lastDiag}`、`lane:{lastDetail,roiPx}`、`configErrors`、`layoutSeam`、`calib:{lastRunAt,files}`。
+- `vision_calib.py` 用法（只本地写盘，不联网、不入诊断包）：
+  ```sh
+  # 实车抓一帧并输出裁剪 PNG + calib.json（默认 /var/opt/carwith/calib）
+  python packages/receiver-tool/payload/vision/vision_calib.py --grab --out /var/opt/carwith/calib
+  # 或离线 raw 帧（字节数判定 1920x720 BGRA32/RGB24 等）
+  python packages/receiver-tool/payload/vision/vision_calib.py --frame frame.raw --out /tmp/calib --no-full
+  # carwith-vision 一次性抓帧标定：下一次成功捕获后写该目录一次并自动关闭
+  python packages/receiver-tool/payload/vision/carwith_vision.py --calib-dir /var/opt/carwith/calib --once
+  ```
+  输出：`lane-<roiName>.png`（每个 lane 候选 ROI）、`eta-F-full.png`/`eta-F-split.png`、可选 `full-<ts>.png`（≤960×540 缩略）、`calib.json`（`frame/configErrors/effective/lane:{attempts,processResult}/eta:{F-full,F-split}/files`）。
+- 诊断补齐：`collect_diag.py` 新增 `journal-hud/vision/cluster-eta/ui`、`systemctl-show-hud/vision/cluster-eta`、`systemctl-is-enabled`、`systemctl-list-unit-files`、`ls-mgu-hud`、`ls-cluster-render`、`systemctl-status` 覆盖 10 服务；采 `status.txt`（≤64KiB）、`vision-config.json`、`hud-tuning.json`、`hud-maneuver-map.json`、`/dev/shm/mgu-hud/*.json`（≤1KiB）、`eta-templates.summary.json`（sha256/字符数/loaded 摘要，不含模板数据）；`calib/`、原始帧、完整模板不入包。`ui_service.py` 服务清单补齐 10 个、`logs.txt` 按服务独立采集（每服务 `-b 0 -n ≤300`）、bundle commands 从 `DEFAULT_COMMANDS` 选取 16 条并加入 `status.txt`/`vision-config.json`/`hud-tuning.json`/`hud-maneuver-map.json`、`system.json.units`（`systemctl show` 摘要）、`status.json.services`、`DisplaySettings` 加 `RLock`、`display-set ok key=.. on=..` 日志；app `display-set` 超时 8000 ms。

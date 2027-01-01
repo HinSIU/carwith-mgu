@@ -834,6 +834,11 @@ class DebugApiTests(unittest.TestCase):
             "state": "running", "startedAt": 1700000000000,
         }), encoding="utf-8")
         (self.config / "media-config.json").write_text(json.dumps({"uniqueRowFallback": False}), encoding="utf-8")
+        (self.config / "vision-config.json").write_text(json.dumps({"lane": {"borderInset": 6}}), encoding="utf-8")
+        (self.config / "hud-tuning.json").write_text(json.dumps({"statusParse": "strict"}), encoding="utf-8")
+        (self.config / "hud-maneuver-map.json").write_text(json.dumps({"codes": {"5": "left"}}), encoding="utf-8")
+        status_txt = Path(self.tmp.name) / "status.txt"
+        status_txt.write_text("slot 0x323 state 1 content 0x01000201 map 2\n", encoding="utf-8")
         (self.config / "config.json").write_text(json.dumps({
             "version": 1, "mode": "phone_hotspot",
             "wifi": {"ssid": "PhoneAP", "psk": "secret"},
@@ -853,23 +858,42 @@ class DebugApiTests(unittest.TestCase):
 
         api = DebugApi(self.runtime, self.config, self.uplink, self.status,
                        log_provider=lambda lines: ["log-line"], firewall=self.firewall,
-                       command_runner=fake_runner, owner_runtime_dir=owner)
+                       command_runner=fake_runner, owner_runtime_dir=owner,
+                       status_path=status_txt)
         data, filename = api.make_bundle()
         self.assertIn("carwith-debug-", filename)
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
             names = set(archive.getnames())
             for name in ("commands/journal-mediasource.txt", "commands/systemctl-mediasource.txt",
-                         "commands/systemctl-show-mediasource.txt", "knob.json",
-                         "media-config.json", "config.json", "trace.log", "mediasource.json"):
+                         "commands/systemctl-show-mediasource.txt",
+                         "commands/journal-hud.txt", "commands/journal-vision.txt",
+                         "commands/journal-cluster-eta.txt", "commands/journal-ui.txt",
+                         "commands/systemctl-show-hud.txt", "commands/systemctl-show-vision.txt",
+                         "commands/systemctl-show-cluster-eta.txt", "commands/systemctl-is-enabled.txt",
+                         "commands/systemctl-list-unit-files.txt", "commands/systemctl-status.txt",
+                         "commands/systemctl-failed.txt", "commands/ls-mgu-hud.txt",
+                         "commands/ls-cluster-render.txt",
+                         "knob.json", "media-config.json", "config.json", "trace.log",
+                         "mediasource.json", "status.txt", "vision-config.json",
+                         "hud-tuning.json", "hud-maneuver-map.json"):
                 self.assertIn(name, names)
             journal = archive.extractfile("commands/journal-mediasource.txt").read().decode("utf-8")
             self.assertIn("--since @1699999880", journal)
             self.assertIn("-b 0", journal)
+            journal_hud = archive.extractfile("commands/journal-hud.txt").read().decode("utf-8")
+            self.assertIn("-u carwith-hud", journal_hud)
+            self.assertIn("--since @1699999880", journal_hud)
+            self.assertIn("-n 400", journal_hud)
             status_cmd = archive.extractfile("commands/systemctl-mediasource.txt").read().decode("utf-8")
             self.assertIn("systemctl status --no-pager carwith-mediasource", status_cmd)
             show_cmd = archive.extractfile("commands/systemctl-show-mediasource.txt").read().decode("utf-8")
             self.assertIn("-p ActiveState,SubState,NRestarts,ExecMainStartTimestamp,ExecMainStatus,Result,MainPID",
                           show_cmd)
+            show_hud = archive.extractfile("commands/systemctl-show-hud.txt").read().decode("utf-8")
+            self.assertIn("-p ActiveState,SubState,UnitFileState,LoadState,NRestarts", show_hud)
+            enabled_cmd = archive.extractfile("commands/systemctl-is-enabled.txt").read().decode("utf-8")
+            self.assertIn("carwith-vision", enabled_cmd)
+            self.assertIn("carwith-cluster-eta", enabled_cmd)
             config = json.loads(archive.extractfile("config.json").read().decode("utf-8"))
             self.assertEqual(config["mode"], "phone_hotspot")
             self.assertEqual(config["direct"]["phone"], "AA:BB:CC:DD:EE:FF")
@@ -878,13 +902,25 @@ class DebugApiTests(unittest.TestCase):
             self.assertNotIn("psk", config["direct"])
             self.assertEqual(json.loads(archive.extractfile("media-config.json").read().decode("utf-8")),
                              {"uniqueRowFallback": False})
+            self.assertEqual(json.loads(archive.extractfile("vision-config.json").read().decode("utf-8")),
+                             {"lane": {"borderInset": 6}})
+            self.assertEqual(json.loads(archive.extractfile("hud-tuning.json").read().decode("utf-8")),
+                             {"statusParse": "strict"})
+            self.assertEqual(json.loads(archive.extractfile("hud-maneuver-map.json").read().decode("utf-8")),
+                             {"codes": {"5": "left"}})
+            self.assertIn("slot 0x323", archive.extractfile("status.txt").read().decode("utf-8"))
             self.assertEqual(json.loads(archive.extractfile("knob.json").read().decode("utf-8"))["seq"], 3)
             media = json.loads(archive.extractfile("mediasource.json").read().decode("utf-8"))
             self.assertEqual(media["previousSessions"][0]["session"], "s0")
             trace = archive.extractfile("trace.log").read()
             self.assertTrue(trace.endswith(trace_tail))
             self.assertEqual(len(trace), 64 * 1024, "trace.log keeps only the tail")
-            self.assertEqual(len(calls), 3)
+            self.assertEqual(len(calls), 16)
+            self.assertIn("-u carwith-mediasource", " ".join(calls[0]))
+            readme = archive.extractfile("README.txt").read().decode("utf-8")
+            self.assertIn("status.txt", readme)
+            self.assertIn("vision-config.json", readme)
+            self.assertIn("hud-tuning.json", readme)
         # Without transport.startedAt the journal falls back to --since -800s.
         (self.runtime / "transport.json").unlink()
         calls.clear()
@@ -923,6 +959,137 @@ class DebugApiTests(unittest.TestCase):
         self.assertIn("--since", calls[0])
         since_value = calls[0][calls[0].index("--since") + 1]
         self.assertTrue(since_value.startswith("@"), since_value)
+        # journal is collected per service independently (no shared 300-line pool)
+        from ui.ui_service import LOG_SERVICES
+        self.assertEqual(len(calls), len(LOG_SERVICES))
+        seen_units = []
+        for cmd in calls:
+            self.assertIn("-u", cmd)
+            seen_units.append(cmd[cmd.index("-u") + 1])
+            self.assertEqual(cmd[cmd.index("-b") + 1], "0")
+            self.assertEqual(cmd[cmd.index("-n") + 1], "100")
+        self.assertEqual(len(set(seen_units)), len(LOG_SERVICES))
+        self.assertIn("carwith-hud.service", seen_units)
+        self.assertIn("carwith-vision.service", seen_units)
+        self.assertIn("carwith-cluster-eta.service", seen_units)
+        self.assertIn("carwith-ui.service", seen_units)
+
+    def test_display_settings_concurrent_set_keeps_all_keys(self):
+        import threading
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = Path(tmp) / "run"
+            config = Path(tmp) / "cfg"
+            runtime.mkdir()
+            config.mkdir()
+            settings = DisplaySettings(runtime, config)
+            keys = list(DisplaySettings.KEYS)
+            for target in (True, False, True):
+                barrier = threading.Barrier(len(keys))
+                errors = []
+
+                def worker(key, value, bar):
+                    try:
+                        bar.wait(timeout=5)
+                        for _ in range(5):
+                            res = settings.set(key, value)
+                            if not res.get("ok"):
+                                errors.append(res)
+                    except Exception as exc:  # pragma: no cover
+                        errors.append(str(exc))
+
+                threads = [threading.Thread(target=worker, args=(k, target, barrier)) for k in keys]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join(timeout=10)
+                self.assertEqual(errors, [])
+                disk = json.loads((config / "config.json").read_text(encoding="utf-8"))
+                for key in keys:
+                    self.assertIs(disk["display"][key], target, "lost update for " + key)
+                runtime_display = json.loads((runtime / "display.json").read_text(encoding="utf-8"))
+                for key in keys:
+                    self.assertIs(runtime_display[key], target, "runtime lost update for " + key)
+                self.assertEqual(settings.snapshot()["hudProfile"], "auto")
+
+    def test_display_set_success_logs_ok(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = Path(tmp) / "run"
+            config = Path(tmp) / "cfg"
+            runtime.mkdir()
+            config.mkdir()
+            service = UiService(runtime, config, uplink=FakeUplink("172.20.10.2"), transport=FakeTransport(),
+                                debug=FakeDebug(), version="0.11.2")
+            with mock.patch("ui.ui_service.log") as log_fn:
+                res = service.handle({"cmd": "display-set", "key": "hud", "on": True})
+                self.assertTrue(res["ok"])
+                logged = [str(c.args[0]) for c in log_fn.call_args_list]
+                self.assertIn("display-set ok key=hud on=true", logged)
+            with mock.patch("ui.ui_service.log") as log_fn:
+                res = service.handle({"cmd": "display-set", "key": "weather", "on": True})
+                self.assertFalse(res["ok"])
+                logged = [str(c.args[0]) for c in log_fn.call_args_list]
+                self.assertFalse(any("display-set ok" in line for line in logged))
+
+    def test_service_names_and_services_status_summary(self):
+        import ui.ui_service as ui_mod
+        for unit in ("carwith-ui", "carwith-hud", "carwith-vision", "carwith-cluster-eta",
+                     "carwith-netd", "carwith-navd", "carwith-transport", "carwith-mediasource",
+                     "carwith-cluster", "carwith-vehicle"):
+            self.assertIn(unit, ui_mod.SERVICE_NAMES)
+            self.assertIn(unit + ".service", ui_mod.LOG_SERVICES)
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = Path(tmp) / "run"
+            runtime.mkdir()
+            (runtime / "hud.json").write_text(json.dumps({"updatedAt": 1000000}), encoding="utf-8")
+            (runtime / "lanes.json").write_text(json.dumps({"updatedAt": 1000500}), encoding="utf-8")
+            (runtime / "protocol.json").write_text(json.dumps({"updatedAt": 1000100}), encoding="utf-8")
+            summary = ui_mod.collect_services_status(runtime, now_ms=1001000)
+            self.assertEqual(summary["carwith-hud"]["hud.json"]["ageMs"], 1000)
+            self.assertEqual(summary["carwith-hud"]["hud.json"]["updatedAt"], 1000000)
+            self.assertTrue(summary["carwith-hud"]["hud.json"]["present"])
+            self.assertEqual(summary["carwith-vision"]["lanes.json"]["ageMs"], 500)
+            self.assertFalse(summary["carwith-vision"]["eta.json"]["present"])
+            self.assertFalse(summary["carwith-cluster-eta"]["cluster-eta.json"]["present"])
+            self.assertFalse(summary["carwith-cluster"]["cluster.json"]["present"])
+            # status.json (netd) age uses updatedAt when present
+            (runtime / "status.json").write_text(json.dumps({"updatedAt": 1000900}), encoding="utf-8")
+            summary = ui_mod.collect_services_status(runtime, now_ms=1001000)
+            self.assertEqual(summary["carwith-netd"]["status.json"]["ageMs"], 100)
+            # failing summary returns a dict (never raises)
+            self.assertIsInstance(ui_mod.collect_services_status(Path(tmp) / "missing", now_ms=1), dict)
+
+    def test_boot_diagnostics_units_and_parser(self):
+        import ui.ui_service as ui_mod
+        text = (
+            "Id=carwith-hud.service\nActiveState=active\nSubState=running\nUnitFileState=enabled\n"
+            "LoadState=loaded\nNRestarts=0\nExecMainStatus=0\nResult=success\nMainPID=123\n\n"
+            "Id=carwith-vision.service\nActiveState=failed\nSubState=failed\nUnitFileState=enabled\n"
+            "LoadState=loaded\nNRestarts=3\nExecMainStatus=1\nResult=exit-code\nMainPID=0\n"
+        )
+        units = ui_mod.parse_systemctl_show(text)
+        self.assertEqual(units["carwith-hud"]["activeState"], "active")
+        self.assertEqual(units["carwith-hud"]["subState"], "running")
+        self.assertEqual(units["carwith-hud"]["unitFileState"], "enabled")
+        self.assertEqual(units["carwith-hud"]["loadState"], "loaded")
+        self.assertEqual(units["carwith-hud"]["mainPid"], 123)
+        self.assertEqual(units["carwith-vision"]["activeState"], "failed")
+        self.assertEqual(units["carwith-vision"]["nRestarts"], 3)
+        self.assertEqual(units["carwith-vision"]["result"], "exit-code")
+
+        def fake_run(args, timeout=2.0, limit=65536):
+            if args[:2] == ["systemctl", "show"]:
+                for unit in ("carwith-netd", "carwith-navd", "carwith-transport", "carwith-mediasource",
+                             "carwith-cluster", "carwith-vehicle", "carwith-ui", "carwith-hud",
+                             "carwith-vision", "carwith-cluster-eta"):
+                    self.assertIn(unit, args)
+                return text
+            return None
+
+        with mock.patch("ui.ui_service._run_bounded", side_effect=fake_run):
+            info = ui_mod.boot_diagnostics()
+        self.assertEqual(info["units"]["carwith-hud"]["activeState"], "active")
+        self.assertEqual(info["units"]["carwith-vision"]["unitFileState"], "enabled")
+        self.assertIn("collectedAt", info)
 
     def test_auto_start_waits_for_hotspot_and_user_can_turn_it_off(self):
         self.uplink.ip = None

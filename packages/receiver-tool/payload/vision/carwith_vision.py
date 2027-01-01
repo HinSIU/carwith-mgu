@@ -24,6 +24,11 @@ try:  # phase 4 module; optional so lanes still work without it
 except Exception:  # pragma: no cover - optional during phase 3
     eta_ocr = None
 
+try:  # local calibration dump (optional)
+    import vision_calib  # type: ignore
+except Exception:  # pragma: no cover
+    vision_calib = None
+
 DEFAULT_RUNTIME = "/run/carwith"
 DEFAULT_NAV = "/run/carwith/nav.json"
 DEFAULT_DISPLAY = "/run/carwith/display.json"
@@ -122,6 +127,8 @@ def lanes_disabled_doc(now, reason="disabled", layout="unknown", frame_info=None
         "mapContext": None,
         "frame": frame_info or {"w": 0, "h": 0, "format": "", "seq": 0, "captureMs": 0},
         "laneHeld": False, "reason": "",
+        "rejectStage": "", "detail": "", "bgClass": "", "bgLuma": None,
+        "perimeterMatch": None, "attempts": [],
     }
     return doc
 
@@ -145,6 +152,13 @@ class VisionService:
             "checks": {"present": False, "format": False, "range": False, "continuity": False, "cross": False},
             "rejectReason": reason or "templates_missing",
             "frame": frame_info or {"w": 0, "h": 0, "seq": 0, "captureMs": 0},
+            "detail": reason or "templates_missing",
+            "diagnostics": {
+                "stage": "fallback", "detail": reason or "templates_missing", "lineCount": 0,
+                "lines": [], "roiPx": None, "bg": None, "thr": None, "bright": None,
+                "maskPixels": 0, "componentsKept": 0, "glyphMatches": [],
+                "templatesLoaded": False, "templatesSource": "",
+            },
         }
 
     def __init__(self, nav_path, display_path, runtime_dir, shm_dir,
@@ -152,7 +166,7 @@ class VisionService:
                  templates_override=None, config_path=None, grabber=DEFAULT_GRABBER,
                  no_grab=False, capture_fn=None, clock=now_ms,
                  eta_processor=None, recognizer=None, detector=None, frame_src=None,
-                 capture_interval_ms=CAPTURE_INTERVAL_MS):
+                 capture_interval_ms=CAPTURE_INTERVAL_MS, calib_dir=None):
         self.nav_path = Path(nav_path)
         self.display_path = Path(display_path)
         self.runtime_dir = Path(runtime_dir)
@@ -204,7 +218,29 @@ class VisionService:
             "framesSkipped": 0,
             "shouldCapture": False,
             "counters": {},
+            "eta": {
+                "templatesLoaded": False,
+                "templatesError": "",
+                "templatesSource": "",
+                "lastDetail": "",
+                "lastDiag": None,
+            },
+            "lane": {"lastDetail": "", "roiPx": None},
+            "configErrors": [],
+            "layoutSeam": None,
+            "calib": {"lastRunAt": 0, "files": []},
         }
+        self.calib_dir = Path(calib_dir) if calib_dir else None
+        self.calib_done = False
+        errors = []
+        for source in (getattr(self.recognizer, "config_errors", None),
+                       getattr(self.eta, "config_errors", None)):
+            if isinstance(source, list):
+                for item in source:
+                    if item not in errors:
+                        errors.append(item)
+        self.state["configErrors"] = errors
+        self._refresh_eta_meta()
         self.last_nav_active = None
         self.last_capture_ms = None
         self.last_vision_write_ms = 0
@@ -252,15 +288,104 @@ class VisionService:
         self.state["lastError"] = (str(code) + ((": " + str(message)) if message else ""))[:200]
         self.state["grabberAlive"] = self.state["lastError"].startswith("capture_failed") or not self.state["lastError"]
 
+    # ---- diagnostic state mirrors (vision.json) ----
+    def _eta_snapshot(self):
+        if self.eta is not None and hasattr(self.eta, "snapshot"):
+            try:
+                snap = self.eta.snapshot()
+                return snap if isinstance(snap, dict) else {}
+            except Exception:
+                return {}
+        return {}
+
+    def _refresh_eta_meta(self):
+        snap = self._eta_snapshot()
+        cur = dict(self.state.get("eta") or {})
+        cur["templatesLoaded"] = bool(snap.get("templatesLoaded", cur.get("templatesLoaded", False)))
+        cur["templatesError"] = str(snap.get("templatesError", cur.get("templatesError", "")) or "")
+        cur["templatesSource"] = str(snap.get("templatesSource", cur.get("templatesSource", "")) or "")
+        self.state["eta"] = cur
+
+    def _update_lane_state(self, doc):
+        if not isinstance(doc, dict):
+            return
+        attempts = doc.get("attempts") if isinstance(doc.get("attempts"), list) else []
+        roi_px = None
+        for item in attempts:
+            if isinstance(item, dict) and isinstance(item.get("roiPx"), dict):
+                roi_px = dict(item["roiPx"])
+                break
+        self.state["lane"] = {
+            "lastDetail": str(doc.get("detail", "") or "")[:240],
+            "roiPx": roi_px,
+        }
+
+    def _update_eta_state(self, doc):
+        snap = self._eta_snapshot()
+        diag = doc.get("diagnostics") if isinstance(doc, dict) and isinstance(doc.get("diagnostics"), dict) else {}
+        loaded = diag.get("templatesLoaded", snap.get("templatesLoaded", False))
+        source = diag.get("templatesSource", snap.get("templatesSource", ""))
+        err = str(snap.get("templatesError", "") or "")
+        if not err and not loaded and isinstance(doc, dict):
+            reason = doc.get("rejectReason")
+            if reason in ("templates_missing", "templates_invalid"):
+                err = reason
+        last_detail = (doc.get("detail", "") if isinstance(doc, dict) else "") or snap.get("lastDetail", "")
+        last_diag = diag if diag else snap.get("lastDiag")
+        self.state["eta"] = {
+            "templatesLoaded": bool(loaded),
+            "templatesError": err,
+            "templatesSource": str(source or ""),
+            "lastDetail": str(last_detail or "")[:240],
+            "lastDiag": last_diag,
+        }
+
+    def _refresh_detector_meta(self):
+        if hasattr(self.detector, "snapshot"):
+            try:
+                snap = self.detector.snapshot()
+                if isinstance(snap, dict):
+                    self.state["layoutSeam"] = snap.get("seam")
+            except Exception:
+                self.state["layoutSeam"] = None
+
+    def _maybe_dump_calibration(self, frame, now):
+        if not self.calib_dir or self.calib_done:
+            return
+        self.calib_done = True
+        if vision_calib is None:
+            log("calibration dump unavailable (vision_calib missing)")
+            self.state["calib"] = {"lastRunAt": int(now), "files": []}
+            return
+        opts = {
+            "config_path": self.config_path,
+            "lane_rois_path": self.lane_rois_path,
+            "eta_rois_path": self.eta_rois_path,
+            "templates_path": self.templates_path,
+            "templates_override": self.templates_override,
+        }
+        try:
+            doc = vision_calib.dump_calibration(frame, str(self.calib_dir), opts)
+            files = doc.get("files") if isinstance(doc, dict) else {}
+            names = sorted(files.keys()) if isinstance(files, dict) else []
+            self.state["calib"] = {"lastRunAt": int(now), "files": names}
+            log("calibration dumped: %d files -> %s" % (len(names), self.calib_dir))
+        except Exception as exc:
+            log("calibration dump failed: " + str(exc))
+            self.state["calib"] = {"lastRunAt": int(now), "files": []}
+
     def _inactive_outputs(self, now, layout):
         # lanes inactive doc
         doc = self.recognizer.process(None, now, nav_active=False, layout=layout, state_confidence=0.0)
         # process(None,...) does not touch the frame; inactive_doc uses last frame info
         self._write_lanes(doc, now)
+        self._update_lane_state(doc)
         if self.eta is not None:
-            self._write_eta(self.eta.inactive_doc(now, layout), now)
+            eta_doc = self.eta.inactive_doc(now, layout)
         else:
-            self._write_eta(self._fallback_eta_doc(now, "nav_inactive", layout, self.last_frame_info), now)
+            eta_doc = self._fallback_eta_doc(now, "nav_inactive", layout, self.last_frame_info)
+        self._write_eta(eta_doc, now)
+        self._update_eta_state(eta_doc)
 
     def tick(self, now=None):
         now = int(now if now is not None else self.clock())
@@ -284,6 +409,7 @@ class VisionService:
             self.last_eta_enabled = False
             self.state["layout"] = self.detector.layout
             self.state["stateConfidence"] = round(self.detector.state_confidence(), 3)
+            self._refresh_detector_meta()
             self._write_vision(now)
             return
 
@@ -291,12 +417,16 @@ class VisionService:
 
         # Consumer disabled while navigating: one inactive "disabled" document.
         if not lanes_enabled and self.last_lanes_enabled is True:
-            self._write_lanes(lanes_disabled_doc(now, "disabled", self.detector.layout, self.last_frame_info), now)
+            doc = lanes_disabled_doc(now, "disabled", self.detector.layout, self.last_frame_info)
+            self._write_lanes(doc, now)
+            self._update_lane_state(doc)
         if not eta_enabled and self.last_eta_enabled is True:
             if self.eta is not None:
-                self._write_eta(self.eta.disabled_doc(now, self.detector.layout), now)
+                eta_doc = self.eta.disabled_doc(now, self.detector.layout)
             else:
-                self._write_eta(self._fallback_eta_doc(now, "disabled", self.detector.layout, self.last_frame_info), now)
+                eta_doc = self._fallback_eta_doc(now, "disabled", self.detector.layout, self.last_frame_info)
+            self._write_eta(eta_doc, now)
+            self._update_eta_state(eta_doc)
         self.last_lanes_enabled = bool(lanes_enabled)
         self.last_eta_enabled = bool(eta_enabled)
 
@@ -326,12 +456,16 @@ class VisionService:
             layout = self.detector.layout
             sc = self.detector.state_confidence()
             if lanes_enabled:
-                self._write_lanes(lanes_capture_fail_doc(now, exc.code, layout, sc, self.last_frame_info), now)
+                doc = lanes_capture_fail_doc(now, exc.code, layout, sc, self.last_frame_info)
+                self._write_lanes(doc, now)
+                self._update_lane_state(doc)
             if eta_enabled:
                 if self.eta is not None:
-                    self._write_eta(self.eta.failure_doc(now, exc.code, layout, self.last_frame_info), now)
+                    eta_doc = self.eta.failure_doc(now, exc.code, layout, self.last_frame_info)
                 else:
-                    self._write_eta(self._fallback_eta_doc(now, "stale", layout, self.last_frame_info), now)
+                    eta_doc = self._fallback_eta_doc(now, "stale", layout, self.last_frame_info)
+                self._write_eta(eta_doc, now)
+                self._update_eta_state(eta_doc)
             self._write_vision(now)
             return
 
@@ -353,11 +487,13 @@ class VisionService:
         state_conf = self.detector.state_confidence()
         self.state["layout"] = layout
         self.state["stateConfidence"] = round(state_conf, 3)
+        self._refresh_detector_meta()
 
         if lanes_enabled:
             doc = self.recognizer.process(frame, now, nav_active=True, layout=layout,
                                           state_confidence=state_conf)
             self._write_lanes(doc, now)
+            self._update_lane_state(doc)
             self.state["laneRuns"] += 1
         if eta_enabled:
             if self.eta is not None:
@@ -366,7 +502,11 @@ class VisionService:
             else:
                 eta_doc = self._fallback_eta_doc(now, "templates_missing", layout, self.last_frame_info)
             self._write_eta(eta_doc, now)
+            self._update_eta_state(eta_doc)
             self.state["etaRuns"] += 1
+        if self.calib_dir and not self.calib_done:
+            self._maybe_dump_calibration(frame, now)
+        self._refresh_eta_meta()
         self._write_vision(now)
         return
 
@@ -403,6 +543,8 @@ def parse_args(argv=None):
     parser.add_argument("--grabber", default=DEFAULT_GRABBER)
     parser.add_argument("--no-grab", action="store_true")
     parser.add_argument("--once", action="store_true")
+    parser.add_argument("--calib-dir", "--calib-once", dest="calib_dir", default="",
+                        help="write calibration crops + calib.json once after the next successful capture")
     return parser.parse_args(argv)
 
 
@@ -418,6 +560,7 @@ def main(argv=None):
         lane_rois_path=lane_rois, eta_rois_path=eta_rois,
         templates_path=templates, templates_override=args.templates_override,
         config_path=args.config, grabber=args.grabber, no_grab=args.no_grab,
+        calib_dir=args.calib_dir or None,
     )
     if args.once:
         service.run_once()

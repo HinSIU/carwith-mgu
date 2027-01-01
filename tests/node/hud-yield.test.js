@@ -10,43 +10,218 @@ const path = require('path');
 const CLUSTER = path.join(__dirname, '..', '..', 'packages', 'receiver-tool', 'payload', 'cluster');
 const y = require(path.join(CLUSTER, 'hud_yield.js'));
 
-/* ---------- parseStatus ---------- */
+/* ---------- parseStatus (strict default) ---------- */
+// Real guidance positives: slot + state + content + map on the same line.
 for (const code of ['0x01000200', '0x01000201', '0x01000210', '0x01000211', '01000201']) {
     const r = y.parseStatus('slot 0x323 state 1 content ' + code + ' map 2\n');
     assert.strictEqual(r.available, true);
+    assert.strictEqual(r.parseMode, 'strict');
     assert.strictEqual(r.guidance, true, code + ' guidance');
     assert.strictEqual(r.popup, false);
     assert.strictEqual(r.panelFallback, false);
+    assert.strictEqual(r.matches.guidance.length, 1);
+    const m = r.matches.guidance[0];
+    assert.strictEqual(m.slot, '0x323');
+    assert.strictEqual(m.state, '1');
+    assert.strictEqual(m.map, 2);
+    assert.ok(m.content.length > 2);
+    assert.ok(m.raw.length <= 160);
+    assert.strictEqual(r.reason, 'stock_guidance');
 }
+// Active state variants and state 2.
+for (const state of ['2', 'shown', 'mapped', 'active']) {
+    const r = y.parseStatus('slot 0x310 state ' + state + ' content 0x01000210 map 1');
+    assert.strictEqual(r.guidance, true, 'state ' + state);
+}
+for (const mapv of [1, 2, 3]) {
+    const r = y.parseStatus('slot 0x323 state 1 content 0x01000201 map ' + mapv);
+    assert.strictEqual(r.guidance, true, 'map ' + mapv);
+}
+// False positives: bare code / non-active state / map 0 / missing context.
+{
+    const r = y.parseStatus('scene list: 0x01000200 parked\n');
+    assert.strictEqual(r.guidance, false, 'parked scene list must not yield');
+    assert.strictEqual(r.parseMode, 'strict');
+    assert.ok(r.mentions.length >= 1, 'code without context recorded in mentions');
+}
+{
+    const r = y.parseStatus('content 0x01000200 map 0 state 0\n');
+    assert.strictEqual(r.guidance, false, 'map 0 / state 0 must not yield');
+    assert.ok(r.mentions.length >= 1);
+}
+for (const bad of [
+    'slot 0x323 state parked content 0x01000200 map 2',
+    'slot 0x323 state idle content 0x01000200 map 2',
+    'slot 0x323 state hidden content 0x01000200 map 2',
+    'slot 0x323 state free content 0x01000200 map 2',
+    'slot 0x323 state 3 content 0x01000200 map 2',
+    'slot 0x323 state 1 content 0x01000200 map 0',
+    'slot 0x323 state 1 content 0x01000200 map 4',
+    'slot 0x323 state 1 content 0x01000200',
+    'content 0x01000200 state 1 map 2',
+    'scene list: 0x01000200 state shown',
+]) {
+    const r = y.parseStatus(bad);
+    assert.strictEqual(r.guidance, false, bad);
+    assert.ok(r.mentions.length >= 1, 'mention for ' + bad);
+}
+// Popup strict: slot + active state + alert/content popup code.
 for (const code of ['0x321', '0x322', '0x00000321']) {
-    const r = y.parseStatus('target hud alert ' + code + ' lock\n');
+    const r = y.parseStatus('slot 0x323 state 1 alert ' + code + '\n');
     assert.strictEqual(r.popup, true, code + ' popup');
     assert.strictEqual(r.guidance, false);
+    assert.strictEqual(r.matches.popup.length, 1);
+    assert.strictEqual(r.matches.popup[0].slot, '0x323');
 }
+{
+    const r = y.parseStatus('slot 0x323 state shown content 0x322');
+    assert.strictEqual(r.popup, true, 'content popup code with slot/state');
+}
+{
+    const r = y.parseStatus('target hud alert 0x321 lock\n');
+    assert.strictEqual(r.popup, false, 'bare alert without slot/state does not yield in strict mode');
+    assert.ok(r.mentions.length >= 1);
+}
+{
+    const r = y.parseStatus('slot 0x323 state parked alert 0x321');
+    assert.strictEqual(r.popup, false, 'parked popup does not yield');
+}
+// Panel fallback strict.
 {
     const r = y.parseStatus('target panel fallback to 0x01000400');
     assert.strictEqual(r.panelFallback, true);
     assert.strictEqual(r.guidance, false);
     assert.strictEqual(r.popup, false);
+    assert.strictEqual(r.reason, 'panel_fallback');
+}
+{
+    const r = y.parseStatus('target panel state shown fallback 0x01000400');
+    assert.strictEqual(r.panelFallback, true, 'running-state target panel fallback');
 }
 {
     const r = y.parseStatus('target panel: fallback scene');
     assert.strictEqual(r.panelFallback, true, 'panel fallback keyword');
 }
 {
-    const r = y.parseStatus('target hud state=shown holder=carwith_hud size=800x480');
-    assert.strictEqual(r.available, true);
+    const r = y.parseStatus('panel_fallback_scene_id=0x01000400');
+    assert.strictEqual(r.panelFallback, false, 'config key must not trigger panel fallback');
     assert.strictEqual(r.guidance, false);
-    assert.strictEqual(r.popup, false);
+    assert.ok(r.mentions.length >= 1);
+}
+{
+    const r = y.parseStatus('panel-fallback-id=0x01000400\npanelFallbackSceneId=0x01000400');
     assert.strictEqual(r.panelFallback, false);
 }
 {
-    const r = y.parseStatus('some 0x01000300 and 0xdeadbeef and 12345678');
+    const r = y.parseStatus('target panel state=shown');
+    assert.strictEqual(r.panelFallback, false);
+}
+{
+    const r = y.parseStatus('target panel state=shown fallback=0x01000400');
+    assert.strictEqual(r.panelFallback, true, 'target panel with fallback code');
+}
+{
+    // Mixed file: only the structured line triggers, the parked mention stays harmless.
+    const r = y.parseStatus('scene list: 0x01000200 parked\npanel_fallback_scene_id=0x01000400\nslot 0x323 state 1 content 0x01000201 map 2\n');
+    assert.strictEqual(r.guidance, true);
+    assert.strictEqual(r.panelFallback, false);
+    assert.ok(r.mentions.length >= 2);
+}
+{
+    const r = y.parseStatus('target hud state=shown holder=carwith_hud size=800x480');
+    assert.strictEqual(r.available, true);
+    assert.strictEqual(r.parseMode, 'strict');
     assert.strictEqual(r.guidance, false);
     assert.strictEqual(r.popup, false);
     assert.strictEqual(r.panelFallback, false);
 }
+// Unrecognized text: fail-open, mentions/raw recorded.
+{
+    const r = y.parseStatus('some 0x01000300 and 0xdeadbeef and 12345678');
+    assert.strictEqual(r.available, true);
+    assert.strictEqual(r.parseMode, 'unrecognized');
+    assert.strictEqual(r.guidance, false);
+    assert.strictEqual(r.popup, false);
+    assert.strictEqual(r.panelFallback, false);
+    assert.ok(r.mentions.length >= 1);
+    assert.strictEqual(r.reason, 'unrecognized');
+}
+// raw is truncated to <= 160 chars in mentions.
+{
+    const long = 'scene list: 0x01000200 ' + 'x'.repeat(500);
+    const r = y.parseStatus(long);
+    assert.strictEqual(r.guidance, false);
+    assert.ok(r.mentions[0].raw.length <= 160);
+}
+// legacy mode restores the old whole-file token scan.
+{
+    const r = y.parseStatus('scene list: 0x01000200 parked', 'legacy');
+    assert.strictEqual(r.parseMode, 'legacy');
+    assert.strictEqual(r.guidance, true, 'legacy token scan');
+}
+{
+    const r = y.parseStatus('target hud alert 0x321 lock\n', { statusParse: 'legacy' });
+    assert.strictEqual(r.popup, true, 'legacy popup token');
+}
+{
+    const r = y.parseStatus('panel_fallback_scene_id=0x01000400', { statusParse: 'legacy' });
+    assert.strictEqual(r.panelFallback, true, 'legacy panel fallback token false positive');
+}
+{
+    const r = y.parseStatus('slot 0x323 state 1 content 0x01000201 map 2\n', 'legacy');
+    assert.strictEqual(r.guidance, true);
+    assert.strictEqual(r.matches.guidance[0].content, '0x01000201');
+}
+// Invalid statusParse falls back to strict.
+{
+    const r = y.parseStatus('scene list: 0x01000200 parked', { statusParse: 'weird' });
+    assert.strictEqual(r.parseMode, 'strict');
+    assert.strictEqual(r.guidance, false);
+}
+assert.strictEqual(y.normalizeStatusParse('legacy'), 'legacy');
+assert.strictEqual(y.normalizeStatusParse('strict'), 'strict');
+assert.strictEqual(y.normalizeStatusParse(undefined), 'strict');
+// JSON status documents.
+{
+    const r = y.parseStatus(JSON.stringify({ slot: '0x323', state: 1, content: '0x01000200', map: 2 }));
+    assert.strictEqual(r.parseMode, 'json');
+    assert.strictEqual(r.guidance, true);
+    assert.strictEqual(r.matches.guidance[0].slot, '0x323');
+    assert.strictEqual(r.matches.guidance[0].map, 2);
+}
+{
+    const r = y.parseStatus(JSON.stringify({ slot: '0x323', state: 'active', content: '0x01000201', map: 1 }));
+    assert.strictEqual(r.parseMode, 'json');
+    assert.strictEqual(r.guidance, true);
+}
+{
+    const r = y.parseStatus(JSON.stringify({ content: '0x01000200', map: 0, state: 0 }));
+    assert.strictEqual(r.parseMode, 'json');
+    assert.strictEqual(r.guidance, false);
+}
+{
+    const r = y.parseStatus(JSON.stringify({ target: 'panel', state: 'shown', fallback: '0x01000400' }));
+    assert.strictEqual(r.parseMode, 'json');
+    assert.strictEqual(r.panelFallback, true);
+}
+{
+    const r = y.parseStatus(JSON.stringify({ slot: 0x323, state: 1, alert: '0x321' }));
+    assert.strictEqual(r.parseMode, 'json');
+    assert.strictEqual(r.popup, true);
+}
+{
+    const r = y.parseStatus(JSON.stringify({ lines: ['slot 0x323 state 1 content 0x01000201 map 2'] }));
+    assert.strictEqual(r.parseMode, 'json');
+    assert.strictEqual(r.guidance, true);
+}
+{
+    // JSON parse failure falls back to text parsing.
+    const r = y.parseStatus('{"slot": "0x323", content 0x01000201 map 2 state 1');
+    assert.strictEqual(r.parseMode, 'strict');
+    assert.strictEqual(r.guidance, true);
+}
 assert.strictEqual(y.parseStatus('').available, false);
+assert.strictEqual(y.parseStatus('').parseMode, 'unrecognized');
 assert.strictEqual(y.parseStatus(null).available, false);
 assert.strictEqual(y.parseStatus(undefined).available, false);
 

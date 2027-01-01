@@ -7,6 +7,7 @@ the collector itself never raises because one source failed.
 import argparse
 from datetime import datetime, timezone
 import gzip
+import hashlib
 import io
 import json
 import os
@@ -24,7 +25,29 @@ DEFAULT_TOOL_DIR = Path("/var/opt/carwith-receiver/current")
 MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_CAPTURE_TOTAL = 6 * 1024 * 1024
 MAX_COMMAND_OUTPUT = 512 * 1024
+STATUS_TXT_MAX_BYTES = 64 * 1024
+SMALL_JSON_MAX_BYTES = 1024
+JOURNAL_FALLBACK_LINES = "3000"
+JOURNAL_SINCE_FALLBACK_LINES = "600"
 P2P_PROBE = [sys.executable, str(Path(__file__).resolve().parents[1] / "direct" / "p2p_probe.py")]
+
+CARWITH_UNITS = (
+    "carwith-netd", "carwith-navd", "carwith-transport", "carwith-mediasource",
+    "carwith-cluster", "carwith-vehicle", "carwith-ui", "carwith-hud",
+    "carwith-vision", "carwith-cluster-eta",
+)
+SHOW_PROPERTIES = ("ActiveState,SubState,UnitFileState,LoadState,NRestarts,"
+                   "ExecMainStartTimestamp,ExecMainStatus,Result,MainPID")
+
+
+def _journal_service_command(unit):
+    return ["journalctl", "-u", unit, "-b", "0", "__SINCE__", "-n", "400",
+            "--no-pager", "-o", "short-iso"]
+
+
+def _show_command(unit):
+    return ["systemctl", "show", "--no-pager", "-p", SHOW_PROPERTIES, unit]
+
 
 DEFAULT_COMMANDS = (
     ("uname", ["uname", "-a"]),
@@ -42,11 +65,12 @@ DEFAULT_COMMANDS = (
                        "--timeout=2", "--no-pager", "list"]),
     ("nft-mgu-uplink", ["nft", "list", "table", "inet", "mgu_uplink"]),
     ("nft-filter-output", ["nft", "-a", "list", "chain", "ip", "filter", "output"]),
-    ("systemctl-status", ["systemctl", "status", "--no-pager", "carwith-netd", "carwith-navd", "carwith-transport", "carwith-mediasource", "carwith-cluster", "carwith-vehicle", "carwith-ui"]),
+    ("systemctl-status", ["systemctl", "status", "--no-pager"] + list(CARWITH_UNITS)),
     ("systemctl-status-carlife", ["systemctl", "status", "--no-pager", "carlife.service"]),
     ("journal-carwith", ["journalctl", "-u", "carwith-netd", "-u", "carwith-navd", "-u", "carwith-transport",
                          "-u", "carwith-mediasource", "-u", "carwith-cluster", "-u", "carwith-vehicle",
-                         "-u", "carwith-ui", "__SINCE__", "--no-pager", "-o", "short-iso"]),
+                         "-u", "carwith-ui", "-u", "carwith-hud", "-u", "carwith-vision",
+                         "-u", "carwith-cluster-eta", "__SINCE__", "--no-pager", "-o", "short-iso"]),
     ("journal-mediasource", ["journalctl", "-u", "carwith-mediasource", "-b", "0", "__SINCE__",
                              "--no-pager", "-o", "short-iso"]),
     ("journal-mediasource-boot", ["journalctl", "-u", "carwith-mediasource", "-b", "0", "-n", "800",
@@ -55,6 +79,17 @@ DEFAULT_COMMANDS = (
     ("systemctl-show-mediasource", ["systemctl", "show", "--no-pager", "-p",
                                     "ActiveState,SubState,NRestarts,ExecMainStartTimestamp,ExecMainStatus,Result,MainPID",
                                     "carwith-mediasource"]),
+    ("journal-hud", _journal_service_command("carwith-hud")),
+    ("journal-vision", _journal_service_command("carwith-vision")),
+    ("journal-cluster-eta", _journal_service_command("carwith-cluster-eta")),
+    ("journal-ui", _journal_service_command("carwith-ui")),
+    ("systemctl-show-hud", _show_command("carwith-hud")),
+    ("systemctl-show-vision", _show_command("carwith-vision")),
+    ("systemctl-show-cluster-eta", _show_command("carwith-cluster-eta")),
+    ("systemctl-is-enabled", ["systemctl", "is-enabled", "carwith-hud", "carwith-vision", "carwith-cluster-eta"]),
+    ("systemctl-list-unit-files", ["systemctl", "list-unit-files", "carwith-*", "--no-pager"]),
+    ("ls-mgu-hud", ["ls", "-la", "/dev/shm/mgu-hud"]),
+    ("ls-cluster-render", ["ls", "-la", "/run/cluster-render"]),
     ("journal-carlife", ["journalctl", "-u", "carlife.service", "-n", "300", "--no-pager", "-o", "short-iso"]),
     ("journal-uplink", ["journalctl", "-u", "mgu-uplink", "-n", "200", "--no-pager", "-o", "short-iso"]),
     ("journal-boots", ["journalctl", "--list-boots", "--no-pager"]),
@@ -220,6 +255,9 @@ class DiagCollector:
             self.runtime_dir / "cluster-eta.json",
             self.runtime_dir / "someip" / "generator.json",
             self.config_dir / "display-state.json",
+            self.config_dir / "vision-config.json",
+            self.config_dir / "hud-tuning.json",
+            self.config_dir / "hud-maneuver-map.json",
             Path("/etc/systemd/system/carlife.service.d/99-carwith-display.conf"),
             Path("/run/owner-carlife-wireless/trace.log"),
             Path("/run/mgu-uplink/status.json"),
@@ -230,8 +268,12 @@ class DiagCollector:
         ]
         for item in single:
             self._add_file(item)
+        self._add_file(Path("/run/cluster-render/status.txt"),
+                       max_bytes=STATUS_TXT_MAX_BYTES, truncate=True)
         self._add_glob(self.runtime_dir / "discovery", "*.json")
         self._add_glob(self.runtime_dir, "*.log")
+        self._add_glob(Path("/dev/shm/mgu-hud"), "*.json", max_bytes=SMALL_JSON_MAX_BYTES)
+        self._add_eta_templates_summary()
         self._add_glob(Path("/var/opt/mgu-uplink/uids.d"), "*", max_bytes=4096)
         captures = self._resolve(self.config_dir / "captures")
         if captures.is_dir():
@@ -249,12 +291,59 @@ class DiagCollector:
                 self._add_file(logical, max_bytes=MAX_FILE_BYTES, truncate=True)
                 total += min(size, MAX_FILE_BYTES)
 
+    def _add_eta_templates_summary(self):
+        """Summary of eta-templates.json only (never the template data)."""
+        logical = self.config_dir / "eta-templates.json"
+        path = self._resolve(logical)
+        summary = {"path": str(logical), "present": False, "note": "template data not collected"}
+        try:
+            info = path.lstat()
+            if os.path.isfile(str(path)) and not os.path.islink(str(path)) and info.st_size <= 4 * 1024 * 1024:
+                raw = path.read_bytes()
+                summary["present"] = True
+                summary["bytes"] = len(raw)
+                summary["sha256"] = hashlib.sha256(raw).hexdigest()
+                try:
+                    doc = json.loads(raw.decode("utf-8"))
+                except ValueError:
+                    doc = None
+                if isinstance(doc, dict):
+                    chars = doc.get("chars")
+                    templates = doc.get("templates")
+                    summary["version"] = doc.get("version")
+                    summary["width"] = doc.get("width")
+                    summary["height"] = doc.get("height")
+                    summary["charsCount"] = len(chars) if isinstance(chars, list) else 0
+                    summary["templatesCount"] = len(templates) if isinstance(templates, dict) else 0
+                    summary["docHash"] = doc.get("hash") if isinstance(doc.get("hash"), str) else ""
+                else:
+                    summary["parseError"] = "invalid json"
+            else:
+                summary["skipped"] = "missing, symlink or too large"
+        except OSError:
+            summary["skipped"] = "missing"
+        vision_path = self._resolve(self.runtime_dir / "vision.json")
+        try:
+            vision = json.loads(vision_path.read_text(encoding="utf-8"))
+            eta = vision.get("eta") if isinstance(vision, dict) and isinstance(vision.get("eta"), dict) else {}
+            summary["runtime"] = {
+                "templatesLoaded": bool(eta.get("templatesLoaded")),
+                "templatesSource": str(eta.get("templatesSource") or ""),
+                "templatesError": str(eta.get("templatesError") or ""),
+                "lastDetail": str(eta.get("lastDetail") or "")[:160],
+            }
+        except (OSError, ValueError):
+            summary["runtime"] = None
+        arcname = "files/" + str(self.config_dir / "eta-templates.summary.json").replace("\\", "/").lstrip("/")
+        self._add_bytes(arcname, (json.dumps(summary, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+
     def _journal_since(self):
         """Prefer the current CarWith session start, then a relative window.
 
         journalctl's --since @epoch is far cheaper than dumping thousands of
         boot-time lines, but old journalctl versions may reject it, so the
-        caller retries with -n 3000 when needed.
+        caller retries with -n 3000 (or 600 when the command already limits
+        lines with -n 400).
         """
         return journal_since_for_file(self._resolve(self.runtime_dir / "transport.json"))
 
@@ -279,7 +368,14 @@ class DiagCollector:
                         skip = True
                         continue
                     fallback.append(arg)
-                fallback.extend(["-n", "3000"])
+                if "-n" in fallback:
+                    idx = fallback.index("-n")
+                    if idx + 1 < len(fallback):
+                        fallback[idx + 1] = JOURNAL_SINCE_FALLBACK_LINES
+                    else:
+                        fallback.append(JOURNAL_SINCE_FALLBACK_LINES)
+                else:
+                    fallback.extend(["-n", JOURNAL_FALLBACK_LINES])
                 code, fallback_text = self.runner(fallback)
                 text = text + "\n$ " + " ".join(fallback) + "\n[exit {}]\n{}\n".format(code, fallback_text)
             body = "$ {}\n[exit {}]\n{}\n".format(" ".join(run_args), code, text)
@@ -311,7 +407,10 @@ class DiagCollector:
         readme = (
             "CarWith diagnostics bundle\n"
             "Contents: config/status/nav/protocol/discovery/media/vehicle files, network/firewall/systemd output and logs.\n"
-            "Also includes hud.json/lanes.json/eta.json/vision.json/cluster-eta.json diagnostics; raw screen frames and OCR templates are not collected.\n"
+            "Also includes hud.json/lanes.json/eta.json/vision.json/cluster-eta.json diagnostics, "
+            "cluster-render status.txt, vision-config.json, hud-tuning.json, hud-maneuver-map.json, "
+            "/dev/shm/mgu-hud claim files and an eta-templates.json summary (sha256/chars/loaded only).\n"
+            "Raw screen frames, calibration crops (calib/) and full OCR template data are not collected.\n"
             "May contain road names, media metadata, device addresses or MAC addresses.\n"
             "Treat as private and delete after debugging.\n"
         )

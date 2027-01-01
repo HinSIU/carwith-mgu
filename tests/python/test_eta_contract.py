@@ -20,7 +20,11 @@ TEMPLATES = str(VISION_DIR / "eta_templates.json")
 ETA_KEYS = {
     "version", "source", "timestamp", "updatedAt", "active", "stale", "ageMs", "layout", "state",
     "roi", "remainingMinutes", "remainingKm", "etaEpochSecond", "etaText", "estimate", "confidence",
-    "checks", "rejectReason", "frame",
+    "checks", "rejectReason", "frame", "detail", "diagnostics",
+}
+DIAG_KEYS = {
+    "stage", "detail", "lineCount", "lines", "roiPx", "bg", "thr", "bright", "maskPixels",
+    "componentsKept", "glyphMatches", "templatesLoaded", "templatesSource",
 }
 CHECK_KEYS = {"present", "format", "range", "continuity", "cross"}
 
@@ -60,6 +64,18 @@ class EtaContractTests(unittest.TestCase):
         self.assertNotIn("mapContext", doc)
         self.assertNotIn("raw", doc)
         self.assertNotIn("text", doc)
+        self.assertIsInstance(doc["detail"], str)
+        self.assertIsInstance(doc["diagnostics"], dict)
+        for key in DIAG_KEYS:
+            self.assertIn(key, doc["diagnostics"])
+        self.assertIsInstance(doc["diagnostics"]["templatesLoaded"], bool)
+        self.assertIsInstance(doc["diagnostics"]["templatesSource"], str)
+        self.assertIsInstance(doc["diagnostics"]["lines"], list)
+        self.assertIsInstance(doc["diagnostics"]["glyphMatches"], list)
+        for line in doc["diagnostics"]["lines"]:
+            self.assertEqual(set(line.keys()), {"y0", "y1", "glyphs", "chars", "avgScore"})
+        for gm in doc["diagnostics"]["glyphMatches"]:
+            self.assertEqual(set(gm.keys()), {"char", "best", "second"})
         return doc
 
     def test_success_schema_and_types(self):

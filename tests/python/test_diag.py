@@ -146,6 +146,133 @@ class DiagCollectorTests(unittest.TestCase):
             "ActiveState,SubState,NRestarts,ExecMainStartTimestamp,ExecMainStatus,Result,MainPID",
         )
 
+    def test_default_new_service_commands_and_files(self):
+        commands = {name: list(args) for name, args in DEFAULT_COMMANDS}
+        status = commands["systemctl-status"]
+        for unit in ("carwith-netd", "carwith-navd", "carwith-transport", "carwith-mediasource",
+                     "carwith-cluster", "carwith-vehicle", "carwith-ui", "carwith-hud",
+                     "carwith-vision", "carwith-cluster-eta"):
+            self.assertIn(unit, status)
+        show_props = ("ActiveState,SubState,UnitFileState,LoadState,NRestarts,"
+                      "ExecMainStartTimestamp,ExecMainStatus,Result,MainPID")
+        for name, unit in (("systemctl-show-hud", "carwith-hud"),
+                           ("systemctl-show-vision", "carwith-vision"),
+                           ("systemctl-show-cluster-eta", "carwith-cluster-eta")):
+            args = commands[name]
+            self.assertIn("show", args)
+            self.assertEqual(args[args.index("-p") + 1], show_props)
+            self.assertEqual(args[-1], unit)
+        for name, unit in (("journal-hud", "carwith-hud"), ("journal-vision", "carwith-vision"),
+                           ("journal-cluster-eta", "carwith-cluster-eta"), ("journal-ui", "carwith-ui")):
+            args = commands[name]
+            self.assertEqual(args[args.index("-u") + 1], unit)
+            self.assertEqual(args[args.index("-b") + 1], "0")
+            self.assertIn("__SINCE__", args)
+            self.assertEqual(args[args.index("-n") + 1], "400")
+            self.assertIn("--no-pager", args)
+        enabled = commands["systemctl-is-enabled"]
+        for unit in ("carwith-hud", "carwith-vision", "carwith-cluster-eta"):
+            self.assertIn(unit, enabled)
+        self.assertIn("carwith-*", commands["systemctl-list-unit-files"])
+        self.assertEqual(commands["ls-mgu-hud"][-1], "/dev/shm/mgu-hud")
+        self.assertEqual(commands["ls-cluster-render"][-1], "/run/cluster-render")
+        # old command names stay available for compatibility
+        for old in ("journal-mediasource", "journal-mediasource-boot", "systemctl-mediasource",
+                    "systemctl-show-mediasource", "journal-carwith", "systemctl-status-carlife"):
+            self.assertIn(old, commands)
+
+    def test_journal_limited_command_falls_back_to_600(self):
+        commands = {name: list(args) for name, args in DEFAULT_COMMANDS}
+        calls = []
+
+        def runner(args):
+            calls.append(list(args))
+            if "--since" in args:
+                return 1, "unknown option"
+            return 0, "fallback log"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            collector = DiagCollector(
+                root=Path(tmp) / "target",
+                output=Path(tmp) / "out/diag.tgz",
+                commands=(("journal-hud", commands["journal-hud"]),),
+                runner=runner,
+            )
+            output = collector.collect()
+            self.assertTrue(output.is_file())
+            fallback = calls[1]
+            self.assertNotIn("--since", fallback)
+            self.assertEqual(fallback[fallback.index("-n") + 1], "600")
+            self.assertEqual(fallback.count("-n"), 1)
+
+    def test_collects_vision_files_claims_status_and_eta_summary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "target"
+            cfg = root / "var/opt/carwith"
+            cfg.mkdir(parents=True)
+            (cfg / "vision-config.json").write_text('{"lane":{"borderInset":6}}\n', encoding="utf-8")
+            (cfg / "hud-tuning.json").write_text('{"statusParse":"strict"}\n', encoding="utf-8")
+            (cfg / "hud-maneuver-map.json").write_text('{"codes":{"5":"left"}}\n', encoding="utf-8")
+            # calib crops and raw frames must never be bundled
+            (cfg / "calib").mkdir()
+            (cfg / "calib" / "lane-laneFullCard.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+            raw_frame = root / "run/carwith/vision/center.rgb"
+            raw_frame.parent.mkdir(parents=True)
+            raw_frame.write_bytes(b"\x00" * 2048)
+            # cluster-render status.txt (large -> truncated to <= 64 KiB)
+            status_txt = root / "run/cluster-render/status.txt"
+            status_txt.parent.mkdir(parents=True)
+            status_txt.write_text("slot 0x323 state 1 content 0x01000201 map 2\n" + "x" * 70000, encoding="utf-8")
+            # /dev/shm/mgu-hud claims (<= 1 KiB each)
+            shm = root / "dev/shm/mgu-hud"
+            shm.mkdir(parents=True)
+            (shm / "carwith_hud.json").write_text('{"held":true}\n', encoding="utf-8")
+            (shm / "big.json").write_text('{"held":true,"pad":"' + "y" * 2000 + '"}', encoding="utf-8")
+            (shm / "radio.standing").write_text('{"on":true}\n', encoding="utf-8")
+            # eta templates summary (data must not be collected)
+            import hashlib
+            templates_raw = ('{"version":1,"width":16,"height":24,"chars":["0","1"],'
+                             '"templates":{"0":"SECRET0","1":"SECRET1"},"hash":"abc"}').encode("utf-8")
+            (cfg / "eta-templates.json").write_bytes(templates_raw)
+            vision = root / "run/carwith/vision.json"
+            vision.parent.mkdir(parents=True, exist_ok=True)
+            vision.write_text(json.dumps({"eta": {"templatesLoaded": True,
+                                                 "templatesSource": "/var/opt/carwith/eta-templates.json",
+                                                 "templatesError": "", "lastDetail": "full lines=0"}}),
+                              encoding="utf-8")
+            output = base / "out/diag.tgz"
+            collector = DiagCollector(root=root, output=output, commands=())
+            collector.collect()
+            with tarfile.open(output) as archive:
+                names = set(archive.getnames())
+                self.assertIn("files/var/opt/carwith/vision-config.json", names)
+                self.assertIn("files/var/opt/carwith/hud-tuning.json", names)
+                self.assertIn("files/var/opt/carwith/hud-maneuver-map.json", names)
+                self.assertIn("files/run/cluster-render/status.txt", names)
+                self.assertIn("files/dev/shm/mgu-hud/carwith_hud.json", names)
+                self.assertNotIn("files/dev/shm/mgu-hud/big.json", names)
+                self.assertFalse(any("calib" in name for name in names), "calibration crops not bundled")
+                self.assertFalse(any("lane-laneFullCard.png" in name for name in names))
+                self.assertFalse(any(name.endswith("center.rgb") for name in names))
+                status_data = archive.extractfile("files/run/cluster-render/status.txt").read()
+                self.assertTrue(status_data.startswith(b"slot 0x323"))
+                self.assertIn(b"[truncated]", status_data)
+                self.assertLessEqual(len(status_data), 64 * 1024 + 32)
+                summary_name = "files/var/opt/carwith/eta-templates.summary.json"
+                self.assertIn(summary_name, names)
+                summary_raw = archive.extractfile(summary_name).read().decode("utf-8")
+                self.assertNotIn("SECRET0", summary_raw)
+                self.assertNotIn("SECRET1", summary_raw)
+                summary = json.loads(summary_raw)
+                self.assertTrue(summary["present"])
+                self.assertEqual(summary["sha256"], hashlib.sha256(templates_raw).hexdigest())
+                self.assertEqual(summary["charsCount"], 2)
+                self.assertEqual(summary["templatesCount"], 2)
+                self.assertEqual(summary["runtime"]["templatesLoaded"], True)
+                self.assertEqual(len(summary["sha256"]), 64)
+                self.assertEqual(summary["note"], "template data not collected")
+
     def test_journal_without_transport_uses_relative_window(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

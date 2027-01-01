@@ -249,6 +249,29 @@ async function main() {
         assert.deepStrictEqual(ctx.claim(), { held: true, at: now });
         assert.ok(h.renderedKey.length > 10);
         assert.strictEqual(hasEtaField(h), '');
+        // Diagnostics fields: status block, ready/targets/hudSize/fontLoaded/stageEvaluated/iconL0.
+        assert.ok(h.status && typeof h.status === 'object');
+        assert.strictEqual(h.status.path, files.status);
+        assert.strictEqual(h.status.present, true);
+        assert.ok(h.status.bytes > 0);
+        assert.ok(h.status.mtimeMs > 0);
+        assert.strictEqual(h.status.available, true);
+        assert.strictEqual(h.status.parseMode, 'strict');
+        assert.strictEqual(h.status.guidance, false);
+        assert.strictEqual(h.status.popup, false);
+        assert.strictEqual(h.status.panelFallback, false);
+        assert.ok(h.status.matches && Array.isArray(h.status.matches.guidance));
+        assert.ok(Array.isArray(h.status.mentions));
+        assert.strictEqual(h.status.statusUnavailableMs, 0);
+        assert.strictEqual(h.ready, true);
+        assert.strictEqual(h.targets, 'hud');
+        assert.strictEqual(typeof h.hudSize, 'string');
+        assert.strictEqual(h.fontLoaded, true);
+        assert.strictEqual(h.stageEvaluated, true);
+        assert.ok(h.iconL0 && typeof h.iconL0 === 'object');
+        for (const k of ['usable', 'sig', 'mtimeMs', 'navTs', 'bytes', 'decodedW', 'decodedH']) {
+            assert.ok(Object.prototype.hasOwnProperty.call(h.iconL0, k), 'iconL0.' + k);
+        }
 
         // D. valid lanes -> L1, full upload because lanesSig changes
         refreshLanes();
@@ -300,6 +323,14 @@ async function main() {
         assert.strictEqual(h.rejectReason, 'stock_guidance');
         assert.strictEqual(h.visible, false);
         assert.strictEqual(ctx.claim().held, false);
+        assert.strictEqual(h.status.guidance, true);
+        assert.strictEqual(h.status.parseMode, 'strict');
+        assert.strictEqual(h.status.matches.guidance.length, 1);
+        assert.strictEqual(h.status.matches.guidance[0].slot, '0x323');
+        assert.strictEqual(h.status.matches.guidance[0].state, '1');
+        assert.strictEqual(h.status.matches.guidance[0].map, 2);
+        assert.strictEqual(h.status.matches.guidance[0].content, '0x01000201');
+        assert.strictEqual(h.stageEvaluated, false, 'yield path does not run the stage machine');
         for (const l of cr.layers.values()) assert.strictEqual(l.visible, false, 'all layers hidden on yield');
         // multiple hides do not rewrite claim every poll
         const claimAt = ctx.claim().at;
@@ -316,9 +347,27 @@ async function main() {
         assert.strictEqual(h.visible, true);
         assert.strictEqual(ctx.claim().held, true);
         assert.strictEqual(h.yieldReason, '');
+        assert.strictEqual(h.status.guidance, false);
         for (const l of cr.layers.values()) assert.strictEqual(l.visible, true);
-        // popup
-        writeText(files.status, 'target hud alert 0x321\n');
+        // H2. false-positive status lines must NOT hide the HUD (real status.txt case)
+        writeText(files.status, 'scene list: 0x01000200 parked\npanel_fallback_scene_id=0x01000400\ncontent 0x01000200 map 0 state 0\n');
+        advance(120);
+        refreshNav();
+        controller.step(now);
+        h = hud();
+        assert.strictEqual(h.mode, 'nav', 'false-positive status must keep HUD visible');
+        assert.strictEqual(h.yieldReason, '');
+        assert.strictEqual(h.status.guidance, false);
+        assert.strictEqual(h.status.popup, false);
+        assert.strictEqual(h.status.panelFallback, false);
+        assert.strictEqual(h.status.parseMode, 'strict');
+        assert.ok(h.status.mentions.length >= 2, 'mentions record code-only lines');
+        writeText(files.status, 'target hud state=shown\n');
+        advance(120);
+        refreshNav();
+        controller.step(now);
+        // popup (structured strict form)
+        writeText(files.status, 'slot 0x323 state 1 alert 0x321\n');
         advance(120);
         refreshNav();
         controller.step(now);
@@ -356,6 +405,9 @@ async function main() {
         h = hud();
         assert.strictEqual(h.mode, 'hidden');
         assert.strictEqual(h.rejectReason, 'status_unavailable');
+        assert.strictEqual(h.status.present, false);
+        assert.strictEqual(h.status.available, false);
+        assert.ok(h.status.statusUnavailableMs > 5000, 'statusUnavailableMs exposed');
         writeJson(files.tuning, { requireStatus: false });
         advance(120);
         refreshNav();
@@ -364,6 +416,32 @@ async function main() {
         assert.strictEqual(hud().mode, 'nav', 'requireStatus=false from hud-tuning.json');
         fs.unlinkSync(files.tuning);
         writeText(files.status, 'target hud state=shown\n');
+        // J2. hud-tuning.json statusParse=legacy restores the old token scan
+        writeJson(files.tuning, { statusParse: 'legacy' });
+        writeText(files.status, 'scene list: 0x01000200 parked\n');
+        advance(120);
+        refreshNav();
+        refreshLanes();
+        controller.step(now);
+        h = hud();
+        assert.strictEqual(h.mode, 'hidden', 'legacy scan yields on bare guidance token');
+        assert.strictEqual(h.rejectReason, 'stock_guidance');
+        assert.strictEqual(h.status.parseMode, 'legacy');
+        writeJson(files.tuning, { statusParse: 'strict' });
+        advance(120);
+        refreshNav();
+        refreshLanes();
+        controller.step(now);
+        h = hud();
+        assert.strictEqual(h.mode, 'nav', 'strict scan ignores the parked scene list');
+        assert.strictEqual(h.status.parseMode, 'strict');
+        assert.strictEqual(h.status.guidance, false);
+        fs.unlinkSync(files.tuning);
+        writeText(files.status, 'target hud state=shown\n');
+        advance(120);
+        refreshNav();
+        refreshLanes();
+        controller.step(now);
 
         // K. non-nav: actionCode=3 hides on the next poll, releases claim, no hold
         advance(120);

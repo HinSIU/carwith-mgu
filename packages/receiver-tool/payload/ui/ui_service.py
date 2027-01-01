@@ -59,8 +59,33 @@ MAX_REQUEST = 8192
 MAX_SSID = 64
 MAX_PSK = 128
 SERVICE_NAMES = ["carwith-netd", "carwith-navd", "carwith-transport",
-                 "carwith-mediasource", "carwith-cluster", "carwith-vehicle"]
+                 "carwith-mediasource", "carwith-cluster", "carwith-vehicle",
+                 "carwith-ui", "carwith-hud", "carwith-vision", "carwith-cluster-eta"]
 LOG_SERVICES = [name + ".service" for name in SERVICE_NAMES]
+DEFAULT_STATUS_TXT = "/run/cluster-render/status.txt"
+SHOW_PROPERTIES = ("Id,ActiveState,SubState,UnitFileState,LoadState,NRestarts,"
+                   "ExecMainStartTimestamp,ExecMainStatus,Result,MainPID")
+# Service state files mirrored in /run/carwith for the status.json summary.
+SERVICE_STATUS_FILES = (
+    ("carwith-netd", ("status.json",)),
+    ("carwith-navd", ("nav.json",)),
+    ("carwith-transport", ("transport.json",)),
+    ("carwith-mediasource", ("mediasource.json",)),
+    ("carwith-cluster", ("cluster.json",)),
+    ("carwith-vehicle", ("vehicle.json",)),
+    ("carwith-ui", ("display.json", "debug-api.json")),
+    ("carwith-hud", ("hud.json",)),
+    ("carwith-vision", ("vision.json", "lanes.json", "eta.json")),
+    ("carwith-cluster-eta", ("cluster-eta.json",)),
+)
+# Commands selected from collect_diag.DEFAULT_COMMANDS for the debug bundle.
+BUNDLE_COMMANDS = (
+    "journal-mediasource", "systemctl-mediasource", "systemctl-show-mediasource",
+    "journal-hud", "journal-vision", "journal-cluster-eta", "journal-ui",
+    "systemctl-show-hud", "systemctl-show-vision", "systemctl-show-cluster-eta",
+    "systemctl-is-enabled", "systemctl-list-unit-files",
+    "systemctl-status", "systemctl-failed", "ls-mgu-hud", "ls-cluster-render",
+)
 
 
 def log(message):
@@ -287,6 +312,7 @@ class DisplaySettings:
     def __init__(self, runtime_dir, config_dir):
         self.runtime_path = Path(runtime_dir) / "display.json"
         self.config_path = Path(config_dir) / "config.json"
+        self._lock = threading.RLock()
         self.state = {
             "media": True,
             "panel": True,
@@ -309,50 +335,53 @@ class DisplaySettings:
         return value if low <= value <= high else default
 
     def load(self):
-        cfg = read_json(self.config_path) or {}
-        raw = cfg.get("display") if isinstance(cfg.get("display"), dict) else {}
-        media = raw.get("media") is not False
-        if "panel" in raw:
-            panel = raw.get("panel") is not False
-        elif "top" in raw or "bc" in raw:
-            panel = raw.get("top", True) is not False and raw.get("bc", True) is not False
-        else:
-            panel = True
-        hud_profile = raw.get("hudProfile")
-        if not isinstance(hud_profile, str) or hud_profile not in self.HUD_PROFILES:
-            hud_profile = "auto"
-        self.state = {
-            "media": media,
-            "panel": panel,
-            "xviewY": self._position_value(raw.get("xviewY"), self.XVIEW_Y_MIN,
-                                             self.XVIEW_Y_MAX, self.XVIEW_Y_DEFAULT),
-            "hud": raw.get("hud") is True,
-            "hudProfile": hud_profile,
-            "hudShowLanes": raw.get("hudShowLanes") is not False,
-            "hudGoalHint": raw.get("hudGoalHint") is not False,
-            "etaOnCluster": raw.get("etaOnCluster") is True,
-            "etaShowEstimate": raw.get("etaShowEstimate") is True,
-            "etaClusterY": self._position_value(raw.get("etaClusterY"), self.ETA_CLUSTER_Y_MIN,
-                                                self.ETA_CLUSTER_Y_MAX, self.ETA_CLUSTER_Y_DEFAULT),
-        }
+        with self._lock:
+            cfg = read_json(self.config_path) or {}
+            raw = cfg.get("display") if isinstance(cfg.get("display"), dict) else {}
+            media = raw.get("media") is not False
+            if "panel" in raw:
+                panel = raw.get("panel") is not False
+            elif "top" in raw or "bc" in raw:
+                panel = raw.get("top", True) is not False and raw.get("bc", True) is not False
+            else:
+                panel = True
+            hud_profile = raw.get("hudProfile")
+            if not isinstance(hud_profile, str) or hud_profile not in self.HUD_PROFILES:
+                hud_profile = "auto"
+            self.state = {
+                "media": media,
+                "panel": panel,
+                "xviewY": self._position_value(raw.get("xviewY"), self.XVIEW_Y_MIN,
+                                                 self.XVIEW_Y_MAX, self.XVIEW_Y_DEFAULT),
+                "hud": raw.get("hud") is True,
+                "hudProfile": hud_profile,
+                "hudShowLanes": raw.get("hudShowLanes") is not False,
+                "hudGoalHint": raw.get("hudGoalHint") is not False,
+                "etaOnCluster": raw.get("etaOnCluster") is True,
+                "etaShowEstimate": raw.get("etaShowEstimate") is True,
+                "etaClusterY": self._position_value(raw.get("etaClusterY"), self.ETA_CLUSTER_Y_MIN,
+                                                    self.ETA_CLUSTER_Y_MAX, self.ETA_CLUSTER_Y_DEFAULT),
+            }
 
     def snapshot(self):
-        return dict(self.state)
+        with self._lock:
+            return dict(self.state)
 
     def write_runtime(self):
-        try:
-            payload = {"version": 1}
-            payload.update(self.state)
-            payload["updatedAt"] = int(time.time() * 1000)
-            write_json_atomic(self.runtime_path, payload, mode=0o644)
-        except OSError as exc:
-            log("display settings runtime write failed: " + str(exc))
+        with self._lock:
+            try:
+                payload = {"version": 1}
+                payload.update(self.state)
+                payload["updatedAt"] = int(time.time() * 1000)
+                write_json_atomic(self.runtime_path, payload, mode=0o644)
+            except OSError as exc:
+                log("display settings runtime write failed: " + str(exc))
 
-    def _save(self):
+    def _save_locked(self):
         cfg = read_json(self.config_path)
         if not isinstance(cfg, dict):
             cfg = {"version": 1}
-        cfg["display"] = self.snapshot()
+        cfg["display"] = dict(self.state)
         try:
             write_json_atomic(self.config_path, cfg, mode=0o600)
         except OSError as exc:
@@ -361,26 +390,32 @@ class DisplaySettings:
         self.write_runtime()
         return True
 
+    def _save(self):
+        with self._lock:
+            return self._save_locked()
+
     def set(self, key, on):
         # Accept old app builds that still send top/bc; both map to panel.
         if key in ("top", "bc"):
             key = "panel"
         if key not in self.KEYS:
             return {"ok": False, "error": "未知显示项目"}
-        self.state[key] = bool(on)
-        if not self._save():
-            return {"ok": False, "error": "显示设置保存失败，请稍后重试"}
-        return {"ok": True, "display": self.snapshot()}
+        with self._lock:
+            self.state[key] = bool(on)
+            if not self._save_locked():
+                return {"ok": False, "error": "显示设置保存失败，请稍后重试"}
+            return {"ok": True, "display": dict(self.state)}
 
     def set_xview_y(self, value):
         if isinstance(value, bool) or not isinstance(value, int):
             return {"ok": False, "error": "垂直位置应为整数"}
         if not (self.XVIEW_Y_MIN <= value <= self.XVIEW_Y_MAX):
             return {"ok": False, "error": "垂直位置范围应为 %d-%d" % (self.XVIEW_Y_MIN, self.XVIEW_Y_MAX)}
-        self.state["xviewY"] = value
-        if not self._save():
-            return {"ok": False, "error": "显示设置保存失败，请稍后重试"}
-        return {"ok": True, "display": self.snapshot()}
+        with self._lock:
+            self.state["xviewY"] = value
+            if not self._save_locked():
+                return {"ok": False, "error": "显示设置保存失败，请稍后重试"}
+            return {"ok": True, "display": dict(self.state)}
 
 
 class XviewKnobAdjuster:
@@ -826,6 +861,48 @@ def read_tail_bytes(path, limit):
         return None
 
 
+def parse_systemctl_show(text):
+    """Parse `systemctl show` property blocks into {unit: summary}."""
+    blocks = []
+    cur = {}
+
+    def flush():
+        if cur and cur.get("Id"):
+            uid = str(cur["Id"])
+            blocks.append((uid, dict(cur)))
+
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if not line:
+            flush()
+            cur = {}
+            continue
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        if key == "Id" and "Id" in cur:
+            flush()
+            cur = {}
+        cur[key] = value.strip()
+    flush()
+    units = {}
+    for uid, props in blocks:
+        short = uid[:-len(".service")] if uid.endswith(".service") else uid
+        units[short] = {
+            "id": uid,
+            "activeState": props.get("ActiveState", ""),
+            "subState": props.get("SubState", ""),
+            "unitFileState": props.get("UnitFileState", ""),
+            "loadState": props.get("LoadState", ""),
+            "nRestarts": int_or(props.get("NRestarts"), 0),
+            "execMainStartTimestamp": props.get("ExecMainStartTimestamp", ""),
+            "execMainStatus": props.get("ExecMainStatus", ""),
+            "result": props.get("Result", ""),
+            "mainPid": int_or(props.get("MainPID"), 0),
+        }
+    return units
+
+
 def boot_diagnostics():
     """Best-effort reboot diagnostics for the debug bundle.
 
@@ -860,16 +937,55 @@ def boot_diagnostics():
         output = _run_bounded(command)
         if output:
             info[key] = output
+    # Per-service state summary beyond `systemctl --failed`.
+    show = _run_bounded(["systemctl", "show", "--no-pager", "-p", SHOW_PROPERTIES] + SERVICE_NAMES,
+                        timeout=4.0, limit=131072)
+    info["units"] = parse_systemctl_show(show or "")
     return info
 
 
+def collect_services_status(runtime_dir=DEFAULT_RUNTIME_DIR, now_ms=None):
+    """updatedAt/ageMs summary of /run/carwith status files per service."""
+    now = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    out = {}
+    try:
+        base = Path(runtime_dir)
+        for service, names in SERVICE_STATUS_FILES:
+            entry = {}
+            for name in names:
+                path = base / name
+                try:
+                    st = path.stat()
+                except OSError:
+                    entry[name] = {"present": False}
+                    continue
+                value = read_json(path)
+                updated = None
+                if isinstance(value, dict) and isinstance(value.get("updatedAt"), (int, float)) \
+                        and not isinstance(value.get("updatedAt"), bool):
+                    updated = int(value["updatedAt"])
+                if updated is None:
+                    updated = int(st.st_mtime * 1000)
+                entry[name] = {
+                    "present": True,
+                    "updatedAt": updated,
+                    "ageMs": max(0, now - updated),
+                    "bytes": int(st.st_size),
+                }
+            out[service] = entry
+        return out
+    except Exception:
+        return {}
+
+
 def default_logs_provider(lines, runtime_dir=DEFAULT_RUNTIME_DIR):
-    base = ["journalctl"]
-    for service in LOG_SERVICES:
-        base.extend(["-u", service])
-    tail = ["-n", str(lines), "--no-pager", "-o", "short-iso"]
+    try:
+        limit = int(lines)
+    except (TypeError, ValueError):
+        limit = 100
+    per_service = min(300, max(20, limit))
     since = journal_since_for_file(Path(runtime_dir) / "transport.json")
-    app_logs = carwith_app_logs(min(120, max(20, int(lines))),
+    app_logs = carwith_app_logs(min(120, max(20, limit)),
                                 since_epoch=app_log_cutoff(runtime_dir))
 
     def run_journal(command):
@@ -883,9 +999,15 @@ def default_logs_provider(lines, runtime_dir=DEFAULT_RUNTIME_DIR):
         rows = [line for line in result.stdout.splitlines() if line]
         return rows or None
 
-    rows = run_journal(base + ["--since", since] + tail)
-    if rows is None:
-        rows = run_journal(base + tail)
+    rows = []
+    for service in LOG_SERVICES:
+        tail = ["-b", "0", "-n", str(per_service), "--no-pager", "-o", "short-iso"]
+        base = ["journalctl", "-u", service]
+        got = run_journal(base + ["--since", since] + tail)
+        if got is None:
+            got = run_journal(base + tail)
+        if got:
+            rows.extend(got)
     if not rows:
         return app_logs or None
     return rows + app_logs
@@ -1034,7 +1156,7 @@ class DebugApi:
     """Opt-in read-only HTTP API on the phone-hotspot address only."""
 
     def __init__(self, runtime_dir, config_dir, uplink, status_provider, log_provider=None, firewall=None,
-                 command_runner=None, owner_runtime_dir=None):
+                 command_runner=None, owner_runtime_dir=None, status_path=None):
         self.runtime_dir = Path(runtime_dir)
         self.config_dir = Path(config_dir)
         self.uplink = uplink
@@ -1042,6 +1164,7 @@ class DebugApi:
         self.log_provider = log_provider or (lambda lines: default_logs_provider(lines, self.runtime_dir))
         self.command_runner = command_runner or _run_bundle_command
         self.owner_runtime_dir = Path(owner_runtime_dir or DEFAULT_OWNER_RUNTIME_DIR)
+        self.status_path = Path(status_path or DEFAULT_STATUS_TXT)
         self.page_path = Path(__file__).with_name("debug_page.html")
         self.firewall = firewall if firewall is not None else NftFirewall()
         self.firewall_state = ""
@@ -1179,10 +1302,14 @@ class DebugApi:
             add_bytes("README.txt", (
                 "CarWith 调试数据包\n"
                 "包含当前状态、transport/nav/media/vehicle/protocol 快照、媒体封面与导航图标（如有）、\n"
-                "应用日志、最近日志，以及 system.json（开机时长、内核/内存摘要、上电与上次启动的 systemd/内核告警，用于分析重启）。\n"
+                "应用日志、最近日志，以及 system.json（开机时长、内核/内存摘要、上电与上次启动的 systemd/内核告警，\n"
+                "以及各 carwith 服务的 systemctl show 状态摘要 units，用于分析重启）。\n"
                 "protocol.json 记录当前会话收到的各控制服务计数、最近一次 JSON 安全 protobuf 字段摘要与短 hex 预览；\n"
-                "另有 commands/ 下的 mediasource journal/systemctl 输出，knob.json、media-config.json、脱敏 config.json 与 trace.log 尾部；\n"
-                "以及 hud.json / lanes.json / eta.json / vision.json / cluster-eta.json（不含原始抓帧与 OCR 模板）。\n"
+                "另有 commands/ 下按服务独立的 journal/systemctl 输出（mediasource/hud/vision/cluster-eta/ui）、\n"
+                "status.txt（cluster-render 状态，<=64KiB）、vision-config.json、hud-tuning.json、hud-maneuver-map.json、\n"
+                "knob.json、media-config.json、脱敏 config.json 与 trace.log 尾部；\n"
+                "以及 hud.json / lanes.json / eta.json / vision.json / cluster-eta.json 诊断信息。\n"
+                "不含原始抓帧、标定裁剪（calib/）与完整 OCR 模板数据。\n"
                 "可能包含路名、媒体信息、设备地址等隐私数据，调试结束后请删除。\n"
             ).encode("utf-8"))
             try:
@@ -1213,11 +1340,18 @@ class DebugApi:
             media_config = read_json(self.config_dir / "media-config.json")
             if media_config is not None:
                 add_bytes("media-config.json", (json.dumps(media_config, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+            for config_name in ("vision-config.json", "hud-tuning.json", "hud-maneuver-map.json"):
+                value = read_json(self.config_dir / config_name)
+                if value is not None:
+                    add_bytes(config_name, (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+            status_tail = read_tail_bytes(self.status_path, 64 * 1024)
+            if status_tail:
+                add_bytes("status.txt", status_tail)
             trace_tail = read_tail_bytes(self.owner_runtime_dir / "trace.log", 64 * 1024)
             if trace_tail:
                 add_bytes("trace.log", trace_tail)
             since = journal_since_for_file(self.runtime_dir / "transport.json")
-            for command_name in ("journal-mediasource", "systemctl-mediasource", "systemctl-show-mediasource"):
+            for command_name in BUNDLE_COMMANDS:
                 args = _diag_command(command_name)
                 if not args:
                     continue
@@ -1482,6 +1616,7 @@ class UiService:
             "transport": self.transport.snapshot(),
             "debug": self.debug.snapshot(),
             "display": display,
+            "services": collect_services_status(self.runtime_dir),
         }
 
     def tick(self):
@@ -1548,7 +1683,10 @@ class UiService:
             return result
         if cmd == "display-set":
             key = clean_text(request.get("key"), 16)
-            result = self.display.set(key, is_true(request.get("on")))
+            on = is_true(request.get("on"))
+            result = self.display.set(key, on)
+            if result.get("ok"):
+                log("display-set ok key=%s on=%s" % (key, "true" if on else "false"))
             result["status"] = self.collect_status()
             return result
         if cmd == "xview-y":

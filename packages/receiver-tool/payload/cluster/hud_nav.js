@@ -99,6 +99,23 @@ function readJsonCached(cache, key, file, fsImpl) {
     return value;
 }
 
+function emptyStatusDiag(statusPath) {
+    return {
+        path: String(statusPath || ''),
+        present: false,
+        bytes: 0,
+        mtimeMs: 0,
+        available: false,
+        parseMode: 'unrecognized',
+        guidance: false,
+        popup: false,
+        panelFallback: false,
+        matches: { guidance: [], popup: [], panelFallback: [] },
+        mentions: [],
+        statusUnavailableMs: 0,
+    };
+}
+
 function readTextCached(cache, key, file, fsImpl) {
     const impl = fsImpl || fs;
     const fk = fileKey(file, impl);
@@ -329,7 +346,11 @@ function createHudController(options) {
         iconKey: '',
         navIcon: null,
         iconL0Sig: '',
+        iconL0: { usable: false, sig: '', mtimeMs: 0, navTs: 0, bytes: 0, decodedW: 0, decodedH: 0 },
         font: opts.font || null,
+        fontLoaded: !!opts.font,
+        stageEvaluated: false,
+        statusDiag: null,
         upload: { bytesTotal: 0, lastFrameBytes: 0, frames: 0 },
         errors: [],
         lastHudJson: '',
@@ -369,12 +390,14 @@ function createHudController(options) {
     }
 
     function getFont() {
-        if (self.font) return self.font;
+        if (self.font) { self.fontLoaded = true; return self.font; }
         try {
             self.font = mediaMod.loadFont(__dirname);
+            self.fontLoaded = !!self.font;
         } catch (e) {
             pushError('font load failed: ' + (e && e.message || e));
             self.font = null;
+            self.fontLoaded = false;
         }
         return self.font;
     }
@@ -490,22 +513,32 @@ function createHudController(options) {
         }
     }
 
+    function resetIconL0(nav, extra) {
+        const navTs = nav ? Number(nav.timestamp) || 0 : 0;
+        self.navIcon = null;
+        self.iconL0Sig = '';
+        self.iconL0 = Object.assign({
+            usable: false, sig: '', mtimeMs: 0, navTs: navTs, bytes: 0, decodedW: 0, decodedH: 0,
+        }, extra || {});
+    }
+
     function refreshIcon(nav, now) {
-        if (!nav || nav.maneuver === null || nav.maneuver === undefined) { self.navIcon = null; self.iconL0Sig = ''; return; }
+        if (!nav || nav.maneuver === null || nav.maneuver === undefined) { resetIconL0(nav); return; }
         const j = nav.junctionImage;
-        if (!j || typeof j !== 'object' || !(Number(j.bytes) > 0)) { self.navIcon = null; self.iconL0Sig = ''; return; }
+        if (!j || typeof j !== 'object' || !(Number(j.bytes) > 0)) { resetIconL0(nav); return; }
         let file = args.icon;
         if (j.mime === 'image/jpeg') file = args.iconJpg;
         else if (j.mime === 'image/png') file = args.icon;
-        else { self.navIcon = null; self.iconL0Sig = ''; return; }
+        else { resetIconL0(nav, { bytes: Number(j.bytes) || 0 }); return; }
         const fk = fileKey(file, fsImpl);
-        if (!fk) { self.navIcon = null; self.iconL0Sig = ''; return; }
+        if (!fk) { resetIconL0(nav, { bytes: Number(j.bytes) || 0 }); return; }
         let st;
-        try { st = fsImpl.statSync(file); } catch (e) { self.navIcon = null; self.iconL0Sig = ''; return; }
+        try { st = fsImpl.statSync(file); } catch (e) { resetIconL0(nav, { bytes: Number(j.bytes) || 0 }); return; }
         const mtime = st.mtime ? new Date(st.mtime).getTime() : 0;
         const navTs = Number(nav.timestamp) || 0;
+        const bytes = Number(st.size) || Number(j.bytes) || 0;
         const fresh = mtime >= navTs - 1500 && mtime <= now + 1000;
-        if (!fresh) { self.navIcon = null; self.iconL0Sig = ''; return; }
+        if (!fresh) { resetIconL0(nav, { mtimeMs: mtime, bytes: bytes }); return; }
         if (self.iconKey !== fk) {
             self.iconKey = fk;
             let decoded = null;
@@ -517,6 +550,15 @@ function createHudController(options) {
         }
         if (self.navIcon) self.iconL0Sig = 'L0:' + fk;
         else self.iconL0Sig = '';
+        self.iconL0 = {
+            usable: !!self.navIcon,
+            sig: self.iconL0Sig,
+            mtimeMs: mtime,
+            navTs: navTs,
+            bytes: bytes,
+            decodedW: self.navIcon ? self.navIcon.w : 0,
+            decodedH: self.navIcon ? self.navIcon.h : 0,
+        };
     }
 
     function writeHudJson(now, extra) {
@@ -638,6 +680,21 @@ function createHudController(options) {
                 size: self.hudSize ? (self.hudSize.w + 'x' + self.hudSize.h) : '',
                 quarantine: self.crQuarantine || '',
             },
+            status: self.statusDiag || emptyStatusDiag(args.status),
+            ready: !!self.ready,
+            targets: String(self.targets || (cr && cr.targets) || ''),
+            hudSize: self.hudSize ? (self.hudSize.w + 'x' + self.hudSize.h) : '',
+            fontLoaded: !!self.fontLoaded || !!self.font,
+            stageEvaluated: !!self.stageEvaluated,
+            iconL0: {
+                usable: !!(self.iconL0 && self.iconL0.usable),
+                sig: (self.iconL0 && self.iconL0.sig) || '',
+                mtimeMs: (self.iconL0 && self.iconL0.mtimeMs) || 0,
+                navTs: (self.iconL0 && self.iconL0.navTs) || 0,
+                bytes: (self.iconL0 && self.iconL0.bytes) || 0,
+                decodedW: (self.iconL0 && self.iconL0.decodedW) || 0,
+                decodedH: (self.iconL0 && self.iconL0.decodedH) || 0,
+            },
             errors: self.errors.slice(0, 8),
         };
         if (extra) Object.assign(doc, extra);
@@ -682,6 +739,7 @@ function createHudController(options) {
     function stepInner(now) {
         const args2 = args;
         self.errors = [];
+        self.stageEvaluated = false;
         // 1. files
         const displayRaw = readJsonCached(cache, 'display', args2.displaySettings, fsImpl);
         const settings = parseDisplay(displayRaw);
@@ -694,8 +752,9 @@ function createHudController(options) {
         const map = readMap();
         const tuningRaw = readTuningRaw();
         const requireStatus = !(tuningRaw && tuningRaw.requireStatus === false);
+        const statusParse = yieldMod.normalizeStatusParse(tuningRaw && tuningRaw.statusParse);
         const statusText = readTextCached(cache, 'status', args2.status, fsImpl);
-        const status = yieldMod.parseStatus(statusText);
+        const status = yieldMod.parseStatus(statusText, statusParse);
         self.lastNavInfo = { nav: nav, check: navActiveCheck(nav, now) };
         const navCheck = self.lastNavInfo.check;
         self.lanesInfo = { file: lanes || null, check: lanesValidCheck(lanes, now, navCheck.valid, settings) };
@@ -714,6 +773,21 @@ function createHudController(options) {
         if (status.available) { self.lastStatusOkAt = now; self.statusMissingSince = 0; }
         else if (!self.lastStatusOkAt) { if (!self.statusMissingSince) self.statusMissingSince = now; }
         const statusUnavailableMs = status.available ? 0 : (self.lastStatusOkAt ? now - self.lastStatusOkAt : now - (self.statusMissingSince || now));
+        let statusStat = null;
+        try { statusStat = fsImpl.statSync(args2.status); } catch (e) { statusStat = null; }
+        self.statusDiag = Object.assign(emptyStatusDiag(args2.status), {
+            present: !!statusStat,
+            bytes: statusStat ? (Number(statusStat.size) || 0) : 0,
+            mtimeMs: statusStat && statusStat.mtime ? new Date(statusStat.mtime).getTime() : 0,
+            available: status.available === true,
+            parseMode: status.parseMode || 'unrecognized',
+            guidance: status.guidance === true,
+            popup: status.popup === true,
+            panelFallback: status.panelFallback === true,
+            matches: status.matches || { guidance: [], popup: [], panelFallback: [] },
+            mentions: status.mentions || [],
+            statusUnavailableMs: statusUnavailableMs,
+        });
         const claims = yieldMod.readClaims(args2.claims, SELF_CLAIM, now, fsImpl);
         self.claimFailed = claims.failed;
         self.claimNames = claims.names;
@@ -796,6 +870,7 @@ function createHudController(options) {
             return writeHudJson(now);
         }
         refreshIcon(nav, now);
+        self.stageEvaluated = true;
         const built = buildRenderState({
             nav: nav, vehicle: vehicle, settings: settings, lanes: lanes, stageState: self.stageState,
             map: map, tuning: tuningRaw, navIcon: self.navIcon, iconL0Sig: self.iconL0Sig, now: now,

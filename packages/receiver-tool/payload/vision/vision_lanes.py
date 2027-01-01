@@ -23,6 +23,9 @@ BG_LIGHT_MIN = 176.0
 BG_COLOR_S_MIN = 0.35
 PERIMETER_MIN = 0.58
 PERIMETER_TOL = 60.0
+BORDER_INSET = 4
+BORDER_RING = 2
+BORDER_TOP2_MIN = 0.80
 FLOOD_TOL = 48.0
 FG_RATIO_MIN = 0.004
 FG_RATIO_MAX = 0.35
@@ -339,50 +342,136 @@ def _extract_roi(frame, roi_px):
     return R, G, B, L, w, h
 
 
-def _reject(reason, roi_px, **kw):
-    out = {"ok": False, "reject": reason, "roi": roi_px}
+def _reject(reason, roi_px, stage="", detail="", **kw):
+    out = {"ok": False, "reject": reason, "roi": roi_px, "stage": stage, "detail": detail}
     out.update(kw)
     return out
 
 
-def analyze_roi(frame, roi_px):
+def _border_ring_indices(w, h, inset, ring=BORDER_RING):
+    """Indices of an inset border ring (keeps rounded corners/edges out)."""
+    max_inset = max(0, (min(w, h) - 2 * ring - 2) // 2)
+    inset = max(0, min(int(inset), max_inset))
+    x0, x1 = inset, w - inset
+    y0, y1 = inset, h - inset
+    if x1 - x0 < 2 * ring or y1 - y0 < 2 * ring or inset == 0:
+        # fallback to the old outermost 2px border
+        inset = 0
+        x0, x1 = 0, w
+        y0, y1 = 0, h
+    idx = []
+    for y in range(y0, y1):
+        base = y * w
+        edge_y = (y < y0 + ring) or (y >= y1 - ring)
+        for x in range(x0, x1):
+            if edge_y or x < x0 + ring or x >= x1 - ring:
+                idx.append(base + x)
+    return idx, inset
+
+
+def border_stats(R, G, B, ring_idx, tol):
+    """Primary/secondary colour coverage of the border ring (L1 tolerance)."""
+    total = len(ring_idx)
+    if total <= 0:
+        return {"bgColor": (0, 0, 0), "perimeterMatch": 0.0, "borderTop2Coverage": 0.0,
+                "borderUniformity": 0.0, "borderTop1": 0.0, "borderTop2": 0.0}
+    br = [float(R[i]) for i in ring_idx]
+    bg = [float(G[i]) for i in ring_idx]
+    bb = [float(B[i]) for i in ring_idx]
+    med = (int(round(_median(br))), int(round(_median(bg))), int(round(_median(bb))))
+    close = 0
+    residual = []
+    for i in ring_idx:
+        if abs(R[i] - med[0]) + abs(G[i] - med[1]) + abs(B[i] - med[2]) <= tol:
+            close += 1
+        else:
+            residual.append(i)
+    primary = close / float(total)
+    top2 = primary
+    second = None
+    if residual:
+        sr = [float(R[i]) for i in residual]
+        sg = [float(G[i]) for i in residual]
+        sb = [float(B[i]) for i in residual]
+        sec = (int(round(_median(sr))), int(round(_median(sg))), int(round(_median(sb))))
+        sec_close = 0
+        for i in residual:
+            if abs(R[i] - sec[0]) + abs(G[i] - sec[1]) + abs(B[i] - sec[2]) <= tol:
+                sec_close += 1
+        if sec_close > 0:
+            second = sec
+            top2 = (close + sec_close) / float(total)
+    return {
+        "bgColor": med,
+        "secondColor": second,
+        "perimeterMatch": round(primary, 3),
+        "borderTop2Coverage": round(top2, 3),
+        "borderUniformity": round(top2, 3),
+        "borderTop1": round(primary, 3),
+        "borderTop2": round(top2, 3),
+    }
+
+
+def analyze_roi(frame, roi_px, opts=None):
     """Analyze one ROI rectangle (pixel coordinates). Returns candidate or reject."""
+    cfg = {"perimeterMin": PERIMETER_MIN, "perimeterTol": PERIMETER_TOL, "borderInset": BORDER_INSET}
+    if isinstance(opts, dict):
+        v = opts.get("perimeterMin")
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and 0.0 < v <= 1.0:
+            cfg["perimeterMin"] = float(v)
+        v = opts.get("perimeterTol")
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and 0.0 <= v <= 255.0:
+            cfg["perimeterTol"] = float(v)
+        v = opts.get("borderInset")
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and 1 <= v <= 16:
+            cfg["borderInset"] = int(v)
     w, h = roi_px["w"], roi_px["h"]
     if w < 24 or h < 16:
-        return _reject("geometry_reject", roi_px)
+        return _reject("geometry_reject", roi_px, stage="geometry",
+                       detail="roi too small: %dx%d < 24x16" % (w, h))
     R, G, B, L, w, h = _extract_roi(frame, roi_px)
     n = w * h
 
-    # 1. background median from the 2px border
-    br, bgc, bb = [], [], []
-    for y in range(h):
-        for x in range(w):
-            if y < 2 or y >= h - 2 or x < 2 or x >= w - 2:
-                i = y * w + x
-                br.append(R[i]); bgc.append(G[i]); bb.append(B[i])
-    med = (int(round(_median([float(v) for v in br]))),
-           int(round(_median([float(v) for v in bgc]))),
-           int(round(_median([float(v) for v in bb]))))
+    # 1. background median from an inset border ring (robust against rounded
+    #    corners / card edges crossing the ROI boundary)
+    ring_idx, inset = _border_ring_indices(w, h, cfg["borderInset"])
+    if len(ring_idx) < 8:
+        return _reject("geometry_reject", roi_px, stage="geometry",
+                       detail="roi border ring too small (%d px)" % len(ring_idx))
+    stats = border_stats(R, G, B, ring_idx, cfg["perimeterTol"])
+    med = stats["bgColor"]
     bg_info = classify_background(med)
     bg_luma = bg_info["luma"]
     bg_class = bg_info["class"]
+    perimeter_pass = (stats["perimeterMatch"] >= cfg["perimeterMin"]) or (stats["borderTop2Coverage"] >= BORDER_TOP2_MIN)
+    base_metrics = {
+        "bgClass": bg_class,
+        "bgLuma": round(bg_luma, 2),
+        "bgColor": [med[0], med[1], med[2]],
+        "perimeterMatch": stats["perimeterMatch"],
+        "perimeterPass": bool(perimeter_pass),
+        "borderTop1": stats["borderTop1"],
+        "borderTop2": stats["borderTop2"],
+        "borderTop2Coverage": stats["borderTop2Coverage"],
+        "borderUniformity": stats["borderUniformity"],
+        "borderInset": inset,
+        "borderPixels": len(ring_idx),
+    }
     if bg_class == "unknown":
-        return _reject("geometry_reject", roi_px, bgClass=bg_class, bgLuma=round(bg_luma, 2))
+        return _reject("geometry_reject", roi_px, stage="bg",
+                       detail="background class unknown luma=%.1f sat=%.2f" % (bg_luma, bg_info["sat"]),
+                       **base_metrics)
 
-    # 2. perimeter match
-    close = 0
-    total = 0
-    for y in range(h):
-        for x in range(w):
-            if y < 2 or y >= h - 2 or x < 2 or x >= w - 2:
-                i = y * w + x
-                total += 1
-                if abs(R[i] - med[0]) + abs(G[i] - med[1]) + abs(B[i] - med[2]) <= PERIMETER_TOL:
-                    close += 1
-    perimeter = close / float(max(1, total))
-    if perimeter < PERIMETER_MIN:
-        return _reject("perimeter_mismatch", roi_px, bgClass=bg_class, bgLuma=round(bg_luma, 2),
-                       perimeterMatch=round(perimeter, 3))
+    # 2. perimeter match: primary colour coverage OR top-2 cluster coverage
+    #    (border spanning card + backdrop / rounded corner / gradient).
+    perimeter = stats["perimeterMatch"]
+    top2 = stats["borderTop2Coverage"]
+    if not perimeter_pass:
+        return _reject(
+            "perimeter_mismatch", roi_px, stage="perimeter",
+            detail="perimeter %.2f top2 %.2f < %.2f/%.2f (inset %d)" % (
+                perimeter, top2, BORDER_TOP2_MIN, cfg["perimeterMin"], inset),
+            **base_metrics)
 
     # 3. flood-fill background-like pixels from the ROI border (4-neighbour)
     bgmask = bytearray(n)  # 1 = filled background
@@ -457,9 +546,17 @@ def analyze_roi(frame, roi_px):
             if longest > limit:
                 rim_rows += 1
                 rim_flags[y] = 1
+    def rej(reason, stage, detail, quality=None, **kw):
+        payload = dict(base_metrics)
+        payload.update(kw)
+        if quality is not None:
+            payload["quality"] = quality
+        return _reject(reason, roi_px, stage=stage, detail=detail, **payload)
+
     if rim_rows > RIM_ROW_REJECT_FRAC * max(1, fg_rows):
-        return _reject("geometry_reject", roi_px, bgClass=bg_class, bgLuma=round(bg_luma, 2),
-                       perimeterMatch=round(perimeter, 3), quality={"geometryOk": False})
+        return rej("geometry_reject", "rim",
+                   "rim rows %d/%d > %.2f" % (rim_rows, fg_rows, RIM_ROW_REJECT_FRAC),
+                   quality={"geometryOk": False})
     for y in range(h):
         if rim_flags[y]:
             row = y * w
@@ -470,8 +567,8 @@ def analyze_roi(frame, roi_px):
     fg_idx = [i for i in range(n) if fg[i]]
     fg_count = len(fg_idx)
     if fg_count == 0:
-        return _reject("no_lanes", roi_px, bgClass=bg_class, bgLuma=round(bg_luma, 2),
-                       perimeterMatch=round(perimeter, 3), quality={"geometryOk": False})
+        return rej("no_lanes", "flood", "no foreground pixels after flood fill",
+                   quality={"geometryOk": False})
     fg_ratio = fg_count / float(n)
     minx, maxx = w, -1
     miny, maxy = h, -1
@@ -502,10 +599,12 @@ def analyze_roi(frame, roi_px):
     if bright < MIN_BRIGHT_FG:
         geometry_ok = False
     if not geometry_ok:
-        return _reject("geometry_reject", roi_px, bgClass=bg_class, bgLuma=round(bg_luma, 2),
-                       perimeterMatch=round(perimeter, 3), fgRatio=round(fg_ratio, 4),
-                       quality={"geometryOk": False, "fgRatio": round(fg_ratio, 4),
-                                "perimeterMatch": round(perimeter, 3)})
+        return rej("geometry_reject", "geom",
+                   "fg guard failed ratio=%.4f centerOffset=%.1f colored=%d bright=%d" % (
+                       fg_ratio, abs(center_x - w / 2.0), colored, bright),
+                   fgRatio=round(fg_ratio, 4),
+                   quality={"geometryOk": False, "fgRatio": round(fg_ratio, 4),
+                            "perimeterMatch": round(perimeter, 3)})
 
     # 6. column profile -> separators and cells
     col_count = [0] * w
@@ -569,15 +668,14 @@ def analyze_roi(frame, roi_px):
         seps_sorted = sorted(seps)
         pitch = (seps_sorted[-1] - seps_sorted[0]) / (sep_count - 1)
         if pitch <= 4:
-            return _reject("geometry_reject", roi_px, bgClass=bg_class, bgLuma=round(bg_luma, 2),
-                           perimeterMatch=round(perimeter, 3), fgRatio=round(fg_ratio, 4),
-                           quality={"geometryOk": False})
+            return rej("geometry_reject", "geom", "separator pitch %.2f <= 4" % pitch,
+                       fgRatio=round(fg_ratio, 4), quality={"geometryOk": False})
         for idx, s in enumerate(seps_sorted):
             expect = seps_sorted[0] + idx * pitch
             if abs(s - expect) > 0.15 * pitch:
-                return _reject("geometry_reject", roi_px, bgClass=bg_class, bgLuma=round(bg_luma, 2),
-                               perimeterMatch=round(perimeter, 3), fgRatio=round(fg_ratio, 4),
-                               quality={"geometryOk": False})
+                return rej("geometry_reject", "geom",
+                           "separator spacing irregular: %.1f vs %.1f" % (s, expect),
+                           fgRatio=round(fg_ratio, 4), quality={"geometryOk": False})
         bounds = [seps_sorted[0] - pitch] + seps_sorted + [seps_sorted[-1] + pitch]
         for i in range(len(bounds) - 1):
             a = int(max(0, round(bounds[i])))
@@ -597,9 +695,8 @@ def analyze_roi(frame, roi_px):
         left = [i for i in fg_idx if (i % w) < s]
         right = [i for i in fg_idx if (i % w) >= s]
         if not left or not right:
-            return _reject("geometry_reject", roi_px, bgClass=bg_class, bgLuma=round(bg_luma, 2),
-                           perimeterMatch=round(perimeter, 3), fgRatio=round(fg_ratio, 4),
-                           quality={"geometryOk": False})
+            return rej("geometry_reject", "geom", "single separator with empty side",
+                       fgRatio=round(fg_ratio, 4), quality={"geometryOk": False})
         lx0 = min(i % w for i in left)
         lx1 = max(i % w for i in left) + 1
         rx0 = min(i % w for i in right)
@@ -612,22 +709,21 @@ def analyze_roi(frame, roi_px):
             if (b - a + 1) >= 6:
                 cell_ranges.append((a, b + 1, float(b - a + 1)))
         if "Wide" in roi_px["name"] and len(cell_ranges) < 2:
-            return _reject("geometry_reject", roi_px, bgClass=bg_class, bgLuma=round(bg_luma, 2),
-                           perimeterMatch=round(perimeter, 3), fgRatio=round(fg_ratio, 4),
-                           quality={"geometryOk": False})
+            return rej("geometry_reject", "geom",
+                       "wide ROI cells=%d < 2" % len(cell_ranges),
+                       fgRatio=round(fg_ratio, 4), quality={"geometryOk": False})
 
     if len(cell_ranges) < MIN_CELLS or len(cell_ranges) > MAX_CELLS:
-        return _reject("geometry_reject" if cell_ranges else "no_lanes", roi_px, bgClass=bg_class,
-                       bgLuma=round(bg_luma, 2), perimeterMatch=round(perimeter, 3),
-                       fgRatio=round(fg_ratio, 4), quality={"geometryOk": False})
+        return rej("geometry_reject" if cell_ranges else "no_lanes", "geom",
+                   "cells=%d out of range %d..%d" % (len(cell_ranges), MIN_CELLS, MAX_CELLS),
+                   fgRatio=round(fg_ratio, 4), quality={"geometryOk": False})
 
     cells = []
     for (x0, x1, grid_w) in cell_ranges:
         idxs = [i for i in fg_idx if x0 <= (i % w) < x1]
         if not idxs:
-            return _reject("geometry_reject", roi_px, bgClass=bg_class, bgLuma=round(bg_luma, 2),
-                           perimeterMatch=round(perimeter, 3), fgRatio=round(fg_ratio, 4),
-                           quality={"geometryOk": False})
+            return rej("geometry_reject", "geom", "empty cell range %d..%d" % (x0, x1),
+                       fgRatio=round(fg_ratio, 4), quality={"geometryOk": False})
         cx0 = min(i % w for i in idxs)
         cx1 = max(i % w for i in idxs) + 1
         cy0 = min(i // w for i in idxs)
@@ -644,9 +740,9 @@ def analyze_roi(frame, roi_px):
     var_w = sum((v - mean_w) ** 2 for v in widths) / len(widths)
     cv = (math.sqrt(var_w) / mean_w) if mean_w > 0 else 1.0
     if cv > CELL_WIDTH_CV_MAX:
-        return _reject("geometry_reject", roi_px, bgClass=bg_class, bgLuma=round(bg_luma, 2),
-                       perimeterMatch=round(perimeter, 3), fgRatio=round(fg_ratio, 4),
-                       quality={"geometryOk": False, "cellWCV": round(cv, 3)})
+        return rej("geometry_reject", "geom", "cell width CV %.3f > %.2f" % (cv, CELL_WIDTH_CV_MAX),
+                   fgRatio=round(fg_ratio, 4),
+                   quality={"geometryOk": False, "cellWCV": round(cv, 3)})
 
     # 7. classify each cell
     def resample_cell(cell):
@@ -735,10 +831,10 @@ def analyze_roi(frame, roi_px):
         best_kind, best_score = scores[0]
         second = scores[1][1] if len(scores) > 1 else 0.0
         if best_score < TEMPLATE_SCORE_MIN:
-            return _reject("low_confidence", roi_px, bgClass=bg_class, bgLuma=round(bg_luma, 2),
-                           perimeterMatch=round(perimeter, 3), fgRatio=round(fg_ratio, 4),
-                           quality={"geometryOk": True, "cellWCV": round(cv, 3)},
-                           detail="cell template score %.2f < %.2f" % (best_score, TEMPLATE_SCORE_MIN))
+            return rej("low_confidence", "classify",
+                       "cell template score %.2f < %.2f" % (best_score, TEMPLATE_SCORE_MIN),
+                       fgRatio=round(fg_ratio, 4),
+                       quality={"geometryOk": True, "cellWCV": round(cv, 3)})
         # cell luminance stats
         lums = sorted(L[i] for i in idxs)
         p95 = lums[int(round(0.95 * (len(lums) - 1)))]
@@ -773,9 +869,11 @@ def analyze_roi(frame, roi_px):
     else:
         baseline_dev = 0.0
     if baseline_dev > BASELINE_DEV_MAX:
-        return _reject("geometry_reject", roi_px, bgClass=bg_class, bgLuma=round(bg_luma, 2),
-                       perimeterMatch=round(perimeter, 3), fgRatio=round(fg_ratio, 4),
-                       quality={"geometryOk": False, "cellWCV": round(cv, 3), "baselineDev": round(baseline_dev, 3)})
+        return rej("geometry_reject", "geom",
+                   "baseline deviation %.3f > %.2f" % (baseline_dev, BASELINE_DEV_MAX),
+                   fgRatio=round(fg_ratio, 4),
+                   quality={"geometryOk": False, "cellWCV": round(cv, 3),
+                            "baselineDev": round(baseline_dev, 3)})
 
     # 8. confidence composition
     avg_t = (sum(tmpl_scores) / len(tmpl_scores)) if tmpl_scores else 1.0
@@ -790,6 +888,8 @@ def analyze_roi(frame, roi_px):
     max_bright_ratio = max([c["brightRatio"] for c in cell_results] + [0.0])
     quality = {
         "perimeterMatch": round(perimeter, 3),
+        "borderTop2Coverage": stats["borderTop2Coverage"],
+        "borderUniformity": stats["borderUniformity"],
         "fgRatio": round(fg_ratio, 4),
         "arrowCount": sum(1 for c in cell_results if c["info"] == "NONE"),
         "cellCount": len(cell_results),
@@ -805,6 +905,16 @@ def analyze_roi(frame, roi_px):
         "roi_name": roi_px["name"],
         "bgClass": bg_class,
         "bgLuma": round(bg_luma, 2),
+        "bgColor": [med[0], med[1], med[2]],
+        "perimeterMatch": round(perimeter, 3),
+        "perimeterPass": True,
+        "borderTop1": stats["borderTop1"],
+        "borderTop2": stats["borderTop2"],
+        "borderTop2Coverage": stats["borderTop2Coverage"],
+        "borderUniformity": stats["borderUniformity"],
+        "borderInset": inset,
+        "stage": "ok",
+        "detail": "",
         "lanes": lanes,
         "cells": cell_results,
         "confidence": round(confidence, 3),
@@ -825,10 +935,47 @@ def make_signature(roi_name, lanes):
 
 # ---------- recognizer / temporal filter ----------
 
+DEFAULT_QUALITY_KEYS = ("geometryOk", "perimeterMatch", "fgRatio", "arrowCount", "brightRatio",
+                        "frameStable", "cellWCV", "baselineDev", "highlightContrast")
+
+
+def _empty_quality():
+    return {"geometryOk": False, "perimeterMatch": 0.0, "fgRatio": 0.0, "arrowCount": 0,
+            "brightRatio": 0.0, "frameStable": 0, "cellWCV": 0.0, "baselineDev": 0.0,
+            "highlightContrast": 0.0}
+
+
+def quality_from_reject(rej):
+    """Build a failure quality dict preserving real metrics from a reject."""
+    q = _empty_quality()
+    if not isinstance(rej, dict):
+        return q
+    sub = rej.get("quality") if isinstance(rej.get("quality"), dict) else {}
+    for key in ("geometryOk", "perimeterMatch", "fgRatio", "arrowCount", "brightRatio",
+                "cellWCV", "baselineDev", "highlightContrast", "borderTop2Coverage", "borderUniformity"):
+        if key in sub:
+            q[key] = sub[key]
+    for key in ("perimeterMatch", "fgRatio", "borderTop2Coverage", "borderUniformity"):
+        if key in rej and key not in sub:
+            q[key] = rej[key]
+    return q
+
+
 class LaneRecognizer:
     def __init__(self, lane_rois_path, config_path=None):
         self.rois_data = rois_mod.load_rois(lane_rois_path, config_path)
         self.rois = self.rois_data["rois"]
+        effective = self.rois_data.get("effective") or {}
+        self.config_errors = list(self.rois_data.get("configErrors") or [])
+        self.effective = effective
+        lane_cfg = effective.get("lane") or {}
+        self.analyze_opts = {
+            "perimeterMin": lane_cfg.get("perimeterMin", PERIMETER_MIN),
+            "perimeterTol": lane_cfg.get("perimeterTol", PERIMETER_TOL),
+            "borderInset": lane_cfg.get("borderInset", BORDER_INSET),
+        }
+        self.last_attempts = []
+        self.last_reject = None
         self.reset_state()
         self.last_frame_info = {"w": 0, "h": 0, "format": "", "seq": 0, "captureMs": 0}
         self.last_error_detail = ""
@@ -855,29 +1002,57 @@ class LaneRecognizer:
         }
         return info
 
+    @staticmethod
+    def _attempt_entry(roi_name, px_roi, cand):
+        ok = bool(cand.get("ok"))
+        sub = cand.get("quality") if isinstance(cand.get("quality"), dict) else {}
+        return {
+            "roiName": roi_name,
+            "roiPx": {"x": px_roi["x"], "y": px_roi["y"], "w": px_roi["w"], "h": px_roi["h"]},
+            "reject": "" if ok else (cand.get("reject") or "geometry_reject"),
+            "stage": cand.get("stage") or "",
+            "ok": ok,
+            "bgClass": cand.get("bgClass", ""),
+            "bgLuma": cand.get("bgLuma"),
+            "perimeterMatch": cand.get("perimeterMatch", sub.get("perimeterMatch")),
+            "borderTop2Coverage": cand.get("borderTop2Coverage", sub.get("borderTop2Coverage")),
+            "borderUniformity": cand.get("borderUniformity", sub.get("borderUniformity")),
+            "fgRatio": cand.get("fgRatio", sub.get("fgRatio")),
+            "detail": cand.get("detail", ""),
+        }
+
     def try_rois(self, frame, layout, state_confidence):
         candidates = rois_mod.rois_for_layout(self.rois, layout)
         if not candidates:
+            self.last_attempts = []
+            self.last_reject = None
             return None, "roi_missing", None
         first_reject = None
         first_roi = None
+        first_info = None
+        attempts = []
         for roi in candidates:
             px_roi = rois_mod.pct_rect_to_px(roi, frame.w, frame.h)
-            cand = analyze_roi(frame, px_roi)
+            cand = analyze_roi(frame, px_roi, self.analyze_opts)
+            attempts.append(self._attempt_entry(roi["name"], px_roi, cand))
             if cand.get("ok"):
+                self.last_attempts = attempts
+                self.last_reject = None
                 return cand, "", px_roi
             if first_reject is None:
                 first_reject = cand.get("reject", "geometry_reject")
                 first_roi = px_roi
-            # try next candidate when geometry/no_lanes failed
-            if first_reject in ("low_confidence",) and cand.get("reject") not in ("low_confidence",):
-                continue
+                first_info = cand
+        self.last_attempts = attempts
+        self.last_reject = first_info
         return None, first_reject or "no_lanes", first_roi
 
     def _doc(self, now_ms, layout, nav_active, state_confidence, frame_info,
              active, displayable, reject, lanes, roi_pct, confidence, quality,
              stable_frames, highlight_adopted, recommended,
-             timestamp=None, lane_held=False, reason="", confidence_override=None):
+             timestamp=None, lane_held=False, reason="", confidence_override=None,
+             attempts=None, reject_stage="", bg_class="", bg_luma=None,
+             perimeter_match=None, detail=""):
         state = None
         if nav_active:
             if layout == "full":
@@ -901,6 +1076,11 @@ class LaneRecognizer:
             "displayable": bool(displayable),
             "displayReason": "nav_lane" if displayable else "",
             "rejectReason": reject or "",
+            "rejectStage": reject_stage or "",
+            "detail": detail or "",
+            "bgClass": bg_class or "",
+            "bgLuma": bg_luma,
+            "perimeterMatch": perimeter_match,
             "stateConfidence": round(float(state_confidence), 3),
             "confidence": round(float(confidence_override if confidence_override is not None else confidence), 3),
             "confidenceThreshold": CONF_THRESHOLD,
@@ -916,6 +1096,7 @@ class LaneRecognizer:
             },
             "lanes": lanes if displayable else [],
             "quality": quality,
+            "attempts": attempts if isinstance(attempts, list) else [],
             "mapContext": None,
             "frame": frame_info,
             "laneHeld": bool(lane_held),
@@ -923,7 +1104,8 @@ class LaneRecognizer:
         }
 
     def _confirmed_doc(self, now_ms, layout, nav_active, state_confidence, frame_info, cand,
-                       timestamp, lane_held, reason, stable_frames, reject=""):
+                       timestamp, lane_held, reason, stable_frames, reject="", attempts=None):
+        sub = cand.get("quality") if isinstance(cand.get("quality"), dict) else {}
         return self._doc(
             now_ms, layout, nav_active, state_confidence, frame_info,
             active=True, displayable=True, reject=reject, lanes=cand["lanes"],
@@ -931,15 +1113,16 @@ class LaneRecognizer:
             stable_frames=stable_frames, highlight_adopted=cand["highlightAdopted"],
             recommended=cand["recommendedLaneIndex"], timestamp=timestamp,
             lane_held=lane_held, reason=reason,
+            attempts=attempts if attempts is not None else [],
+            bg_class=cand.get("bgClass", ""), bg_luma=cand.get("bgLuma"),
+            perimeter_match=cand.get("perimeterMatch", sub.get("perimeterMatch")),
         )
 
     def inactive_doc(self, now_ms, layout="unknown"):
         fi = self._doc(
             now_ms, layout, False, 0.0, self.last_frame_info,
             active=False, displayable=False, reject="nav_inactive", lanes=[], roi_pct=None,
-            confidence=0.0, quality={"geometryOk": False, "perimeterMatch": 0.0, "fgRatio": 0.0,
-                                     "arrowCount": 0, "brightRatio": 0.0, "frameStable": 0,
-                                     "cellWCV": 0.0, "baselineDev": 0.0, "highlightContrast": 0.0},
+            confidence=0.0, quality=_empty_quality(), attempts=[],
             stable_frames=0, highlight_adopted=False, recommended=None, timestamp=now_ms,
             lane_held=False, reason="",
         )
@@ -961,8 +1144,7 @@ class LaneRecognizer:
                 now_ms, layout, True, 0.0, frame_info,
                 active=False, displayable=False, reject="layout_unknown", lanes=[],
                 roi_pct=None, confidence=0.0,
-                quality={"geometryOk": False, "perimeterMatch": 0.0, "fgRatio": 0.0, "arrowCount": 0,
-                         "brightRatio": 0.0, "cellWCV": 0.0, "baselineDev": 0.0, "highlightContrast": 0.0},
+                quality=_empty_quality(), attempts=[],
                 stable_frames=0, highlight_adopted=False, recommended=None,
                 timestamp=now_ms, lane_held=False, reason="",
             )
@@ -973,15 +1155,32 @@ class LaneRecognizer:
                 now_ms, layout, True, state_confidence, frame_info,
                 active=False, displayable=False, reject="low_state_confidence", lanes=[],
                 roi_pct=None, confidence=0.0,
-                quality={"geometryOk": False, "perimeterMatch": 0.0, "fgRatio": 0.0, "arrowCount": 0,
-                         "brightRatio": 0.0, "cellWCV": 0.0, "baselineDev": 0.0, "highlightContrast": 0.0},
+                quality=_empty_quality(), attempts=[],
                 stable_frames=0, highlight_adopted=False, recommended=None,
                 timestamp=now_ms, lane_held=False, reason="",
             )
 
         layout_changed = self.last_layout is not None and layout != self.last_layout
         cand, reject, attempted_roi = self.try_rois(frame, layout, state_confidence)
+        attempts = list(self.last_attempts or [])
+        reject_info = self.last_reject
         if cand is not None and cand["confidence"] < CONF_THRESHOLD:
+            cand_quality = cand.get("quality") if isinstance(cand.get("quality"), dict) else {}
+            reject_info = {
+                "reject": "low_confidence", "stage": "classify",
+                "detail": "confidence %.3f < %.2f" % (cand["confidence"], CONF_THRESHOLD),
+                "bgClass": cand.get("bgClass", ""), "bgLuma": cand.get("bgLuma"),
+                "perimeterMatch": cand.get("perimeterMatch", cand_quality.get("perimeterMatch")),
+                "fgRatio": cand_quality.get("fgRatio"),
+                "quality": cand_quality,
+            }
+            for entry in reversed(attempts):
+                if entry.get("ok"):
+                    entry["ok"] = False
+                    entry["reject"] = "low_confidence"
+                    entry["stage"] = "classify"
+                    entry["detail"] = reject_info["detail"]
+                    break
             cand = None
             reject = "low_confidence"
         roi_changed = cand is not None and self.last_roi_name is not None and cand["roi_name"] != self.last_roi_name
@@ -1016,6 +1215,10 @@ class LaneRecognizer:
                     lanes=[], roi_pct=cand["roi"], confidence=cand["confidence"],
                     quality=cand["quality"], stable_frames=1, highlight_adopted=False,
                     recommended=None, timestamp=now_ms, lane_held=False, reason="",
+                    attempts=attempts,
+                    bg_class=cand.get("bgClass", ""), bg_luma=cand.get("bgLuma"),
+                    perimeter_match=cand.get("perimeterMatch",
+                                             (cand.get("quality") or {}).get("perimeterMatch")),
                 )
 
             if self.confirmed_sig == sig and self.confirmed is not None:
@@ -1025,7 +1228,7 @@ class LaneRecognizer:
                 self.missing_count = 0
                 self.lane_held = False
                 return self._confirmed_doc(now_ms, layout, True, state_confidence, frame_info, cand,
-                                           now_ms, False, "", self.stable_frames)
+                                           now_ms, False, "", self.stable_frames, attempts=attempts)
 
             if self.pending_count >= STABLE_FRAMES:
                 self.confirmed_sig = sig
@@ -1036,7 +1239,7 @@ class LaneRecognizer:
                 self.missing_count = 0
                 self.lane_held = False
                 return self._confirmed_doc(now_ms, layout, True, state_confidence, frame_info, cand,
-                                           now_ms, False, "", self.stable_frames)
+                                           now_ms, False, "", self.stable_frames, attempts=attempts)
 
             # first frame of a new signature not yet confirmed
             if self.confirmed is not None:
@@ -1057,6 +1260,9 @@ class LaneRecognizer:
                 roi_pct=cand["roi"], confidence=cand["confidence"], quality=cand["quality"],
                 stable_frames=1, highlight_adopted=False, recommended=None,
                 timestamp=now_ms, lane_held=False, reason="",
+                attempts=attempts,
+                bg_class=cand.get("bgClass", ""), bg_luma=cand.get("bgLuma"),
+                perimeter_match=cand.get("perimeterMatch", (cand.get("quality") or {}).get("perimeterMatch")),
             )
 
         # no valid candidate this frame
@@ -1077,9 +1283,8 @@ class LaneRecognizer:
         self.stable_frames = 0
         self.lane_held = False
         self.last_roi_name = None
-        quality = {"geometryOk": False, "perimeterMatch": 0.0, "fgRatio": 0.0, "arrowCount": 0,
-                   "brightRatio": 0.0, "frameStable": 0, "cellWCV": 0.0, "baselineDev": 0.0,
-                   "highlightContrast": 0.0}
+        ri = reject_info if isinstance(reject_info, dict) else {}
+        quality = quality_from_reject(ri)
         roi_pct = None
         if attempted_roi is not None:
             roi_pct = {
@@ -1092,6 +1297,12 @@ class LaneRecognizer:
             roi_pct=roi_pct, confidence=0.0, quality=quality, stable_frames=0,
             highlight_adopted=False, recommended=None, timestamp=now_ms,
             lane_held=False, reason="",
+            attempts=attempts,
+            reject_stage=ri.get("stage", ""),
+            bg_class=ri.get("bgClass", ""),
+            bg_luma=ri.get("bgLuma"),
+            perimeter_match=ri.get("perimeterMatch"),
+            detail=ri.get("detail", ""),
         )
 
     def snapshot(self):
@@ -1099,11 +1310,14 @@ class LaneRecognizer:
             "profile": "nav-only",
             "rois": [r["name"] for r in self.rois],
             "configError": self.rois_data.get("configError", ""),
+            "configErrors": list(self.config_errors),
+            "effective": self.effective,
             "confirmed": self.confirmed_sig,
             "pending": self.pending_sig,
             "pendingCount": self.pending_count,
             "stableFrames": self.stable_frames,
             "lastLayout": self.last_layout,
             "lastRoi": self.last_roi_name,
+            "lastAttempts": list(self.last_attempts or []),
             "laneHeld": self.lane_held,
         }

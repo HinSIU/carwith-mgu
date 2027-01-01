@@ -1,7 +1,7 @@
-# CarWith MGU Bridge — 项目计划（v0.11.1-dev 基线）
+# CarWith MGU Bridge — 项目计划（v0.11.2-dev 基线）
 
-- 更新日期：2026-12-31
-- 当前基线：`v0.11.1-dev`（导航态 HUD 图标 / 中控视觉车道 / 仪表盘底部 ETA v6 对齐 xView；最近正式发布 `v0.10.7`）
+- 更新日期：2027-01-01
+- 当前基线：`v0.11.2-dev`（导航态 HUD 图标 / 中控视觉车道 / 仪表盘底部 ETA v6 对齐 xView；修复 HUD `stock_guidance` 误让出、补齐车道/ETA 诊断与标定工具、完善实车调试包；最近正式发布 `v0.10.7`）
 - 目标车型：2023 BMW G32 630GT，MGU / iDrive 7，带 HUD
 - 固件基线：`P18_23w44.2-1-3`
 - 手机基线：小米 CarWith `4.0.25-20261125`，CarLife+ `8.8.5`
@@ -24,6 +24,7 @@
 - v0.10.7 首次开机无声修复/原生路由诊断：[v0.10.7-changes.md](v0.10.7-changes.md)
 - v0.11.0-dev 导航态 HUD 图标/中控视觉车道/仪表盘底部 ETA：[v0.11.0-changes.md](v0.11.0-changes.md)、[hud-implementation-notes.md](hud-implementation-notes.md)、[v0.11.0-vehicle-verify.md](v0.11.0-vehicle-verify.md)、[hud-design-plan-v3.md](hud-design-plan-v3.md)
 - v0.11.1-dev 底部 ETA 视觉对齐顶部 xView（v6 样式）：[v0.11.1-changes.md](v0.11.1-changes.md)、[hud-design-v6-cluster-eta.svg](hud-design-v6-cluster-eta.svg)（渲染 [PNG](hud-design-v6-cluster-eta.png)）
+- v0.11.2-dev 实车调试包修复（HUD `status.txt` 结构化解析/车道内缩环双簇/ETA 诊断与噪声过滤/`vision_calib.py` 标定/调试包 10 服务补全）：[v0.11.2-changes.md](v0.11.2-changes.md)、[debug-20270101-rootcause.md](debug-20270101-rootcause.md)
 
 ---
 
@@ -230,7 +231,7 @@ HUD 后续只做 **导航相关数据展示**，不投放 CarLife 视频流、�
 - v0.10.2 `display` 配置校验修复：[v0.10.2-fixes.md](v0.10.2-fixes.md)
 - v0.10.3 开发变更：[v0.10.3-changes.md](v0.10.3-changes.md)
 - v0.10.6 顶部 ETA 删除/xView 旋钮/音频修复：[v0.10.6-changes.md](v0.10.6-changes.md)
-- v0.11.0 HUD/车道/底部 ETA 与 v0.11.1 底部 ETA v6 改版：[v0.11.0-changes.md](v0.11.0-changes.md)、[v0.11.1-changes.md](v0.11.1-changes.md)
+- v0.11.0 HUD/车道/底部 ETA、v0.11.1 底部 ETA v6 改版与 v0.11.2 实车调试包修复：[v0.11.0-changes.md](v0.11.0-changes.md)、[v0.11.1-changes.md](v0.11.1-changes.md)、[v0.11.2-changes.md](v0.11.2-changes.md)、[debug-20270101-rootcause.md](debug-20270101-rootcause.md)
 - 顶部实际渲染预览：[top-bar-compass.png](top-bar-compass.png)
 - 项目进度：[progress.md](progress.md)
 - 第一阶段实施方案（历史）：[phase1-implementation-plan.md](phase1-implementation-plan.md)

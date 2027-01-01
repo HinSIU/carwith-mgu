@@ -57,6 +57,7 @@ const PRESS_DEDUPE_MS = 400;
 const NOTE_MS = 6000;
 const STATUS_TIMEOUT_MS = 2500;
 const COMMAND_TIMEOUT_MS = 10000;
+const DISPLAY_SET_TIMEOUT_MS = 8000;
 const AUTO_SCAN_GAP_MS = 6000;
 const ROW_KEY = 2;
 // After a head-unit reboot the HMI/RHMI can be busy for a few seconds. Do
@@ -654,7 +655,7 @@ class CarWithApplication extends OnlineApp {
     _command(cmd, extra, page, okNote) {
         const req = Object.assign({ cmd: cmd }, extra || {});
         const timeout = /^wifi-/.test(cmd) || cmd === 'debug-enable' || cmd === 'debug-port'
-            ? COMMAND_TIMEOUT_MS : 5000;
+            ? COMMAND_TIMEOUT_MS : (cmd === 'display-set' ? DISPLAY_SET_TIMEOUT_MS : 5000);
         return uiRequest(req, timeout).then((response) => {
             if (response && response.status) {
                 this._status = response.status;

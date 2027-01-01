@@ -29,6 +29,10 @@ NCC_MARGIN = 0.05
 GAP_SPLIT_COLS = 3
 ROW_LINE_GAP = 3
 MIN_COMP_AREA = 4
+NOISE_ROW_MIN_FRAC = 0.30
+BORDER_TOUCH_PX = 2
+BORDER_THIN_PX = 12
+BORDER_SMALL_AREA = 64
 STALE_MS = 15000
 CONTINUITY_GAP_MS = 6000
 MAX_KM_DELTA = 0.30
@@ -220,10 +224,20 @@ class EtaProcessor:
     def __init__(self, eta_rois_path, templates_path, templates_override=None, config_path=None):
         self.rois_data = vision_rois.load_rois(eta_rois_path, config_path)
         self.rois = self.rois_data["rois"]
+        self.config_errors = list(self.rois_data.get("configErrors") or [])
+        effective = self.rois_data.get("effective") or {}
+        eta_cfg = effective.get("eta") or {}
+        self.exclude_pct = list(eta_cfg.get("exclude") or [])
+        self.text_area_pct = list(eta_cfg.get("textAreas") or [])
+        self.filter_noise = eta_cfg.get("filterNoise", True) is not False
+        ncc_min = eta_cfg.get("nccMin")
+        self.ncc_min = float(ncc_min) if isinstance(ncc_min, (int, float)) and not isinstance(ncc_min, bool) else NCC_MIN
         self.templates = None
         self.template_chars = None
         self.templates_error = ""
         self.templates_detail = ""
+        self.templates_loaded = False
+        self.templates_source = ""
         chosen = templates_path
         try:
             import os
@@ -232,7 +246,9 @@ class EtaProcessor:
         except Exception:
             chosen = templates_path
         if chosen:
+            self.templates_source = str(chosen)
             self.templates, self.template_chars, self.templates_error, self.templates_detail = load_templates(chosen)
+            self.templates_loaded = self.templates is not None
             if self.templates is not None:
                 self.matcher = TemplateMatcher(self.templates, self.template_chars)
             else:
@@ -245,6 +261,46 @@ class EtaProcessor:
         self.last_success_ts = None
         self.last_frame_info = {"w": 0, "h": 0, "seq": 0, "captureMs": 0}
         self.last_detail = ""
+        self._last_read_meta = {}
+        self._last_band_meta = {}
+        self._diag = self._empty_diag()
+
+    # ---------- diagnostics ----------
+
+    def _empty_diag(self):
+        return {
+            "stage": "",
+            "detail": "",
+            "lineCount": 0,
+            "lines": [],
+            "roiPx": None,
+            "bg": None,
+            "thr": None,
+            "bright": None,
+            "maskPixels": 0,
+            "componentsKept": 0,
+            "glyphMatches": [],
+            "templatesLoaded": bool(getattr(self, "templates_loaded", False)),
+            "templatesSource": getattr(self, "templates_source", ""),
+            "nccMin": getattr(self, "ncc_min", NCC_MIN),
+            "filterNoise": bool(getattr(self, "filter_noise", True)),
+            "excludedPx": 0,
+            "droppedComponents": 0,
+            "droppedBands": 0,
+        }
+
+    def _diag_snapshot(self, stage, detail="", extra=None):
+        d = dict(self._diag)
+        d["stage"] = stage or ""
+        d["detail"] = detail or ""
+        d["lineCount"] = len(d.get("lines") or [])
+        d["templatesLoaded"] = self.templates is not None
+        d["templatesSource"] = self.templates_source
+        d["nccMin"] = self.ncc_min
+        d["filterNoise"] = bool(self.filter_noise)
+        if extra:
+            d.update(extra)
+        return d
 
     # ---------- docs ----------
 
@@ -274,17 +330,23 @@ class EtaProcessor:
             "checks": self._checks_false(),
             "rejectReason": "",
             "frame": dict(self.last_frame_info),
+            "detail": "",
+            "diagnostics": self._empty_diag(),
         }
 
     def inactive_doc(self, now_ms, layout="unknown"):
         doc = self._base_doc(now_ms, layout, None, timestamp=now_ms)
         doc["rejectReason"] = "nav_inactive"
         doc["layout"] = layout if layout in ("full", "split") else "unknown"
+        doc["detail"] = "nav_inactive"
+        doc["diagnostics"] = self._empty_diag()
         return doc
 
     def disabled_doc(self, now_ms, layout="unknown"):
         doc = self._base_doc(now_ms, layout, vision_layout.state_for(layout, True), timestamp=now_ms)
         doc["rejectReason"] = "disabled"
+        doc["detail"] = "disabled"
+        doc["diagnostics"] = self._empty_diag()
         return doc
 
     def failure_doc(self, now_ms, code, layout="unknown", frame_info=None):
@@ -296,14 +358,23 @@ class EtaProcessor:
         if doc["stale"]:
             reason = "stale"
         doc["rejectReason"] = reason
+        doc["detail"] = "capture failure: " + str(code)
+        diag = self._empty_diag()
+        diag["stage"] = "capture"
+        diag["detail"] = doc["detail"]
+        doc["diagnostics"] = diag
         return doc
 
-    def _fail_doc(self, now_ms, layout, reason, checks, roi_pct=None, detail=""):
+    def _fail_doc(self, now_ms, layout, reason, checks, roi_pct=None, detail="", stage="",
+                  diagnostics=None):
         self.last_detail = detail
         state = vision_layout.state_for(layout, True)
+        diag = diagnostics if isinstance(diagnostics, dict) else self._diag_snapshot(stage or reason, detail)
         if reason == "templates_missing" or reason == "templates_invalid":
             doc = self._base_doc(now_ms, layout, state, timestamp=now_ms)
             doc["rejectReason"] = reason
+            doc["detail"] = detail
+            doc["diagnostics"] = diag
             return doc
         ts = self.last_success_ts if self.last_success_ts else now_ms
         doc = self._base_doc(now_ms, layout, state, timestamp=ts)
@@ -311,6 +382,8 @@ class EtaProcessor:
             reason = "stale"
         doc["checks"] = dict(checks)
         doc["rejectReason"] = reason
+        doc["detail"] = detail or ""
+        doc["diagnostics"] = diag
         if roi_pct is not None:
             doc["roi"] = self._roi_json(roi_pct)
         return doc
@@ -337,7 +410,22 @@ class EtaProcessor:
             return None
         return candidates[0]
 
-    def _read_alpha(self, frame, roi_px):
+    def _exclude_boxes(self, frame, roi_px):
+        """Config exclude/textArea percent rects converted to pixel boxes."""
+        if not self.exclude_pct:
+            return []
+        out = []
+        for idx, rect in enumerate(self.exclude_pct):
+            px = vision_rois.pct_rect_to_px(
+                {"name": "exclude%d" % idx, "x": rect["x"], "y": rect["y"],
+                 "w": rect["w"], "h": rect["h"]}, frame.w, frame.h)
+            out.append(px)
+        return out
+
+    def _read_alpha(self, frame, roi_px, exclude_px=None, filter_noise=None):
+        if exclude_px is None:
+            exclude_px = self._exclude_boxes(frame, roi_px)
+        filter_noise = self.filter_noise if filter_noise is None else filter_noise
         w, h = roi_px["w"], roi_px["h"]
         rx, ry = roi_px["x"], roi_px["y"]
         lums = []
@@ -345,42 +433,77 @@ class EtaProcessor:
             for x in range(rx, rx + w):
                 r, g, b = frame.pixel(x, y)
                 lums.append(0.299 * r + 0.587 * g + 0.114 * b)
+        # config exclude regions: cleared before binarisation (mask exclusion)
+        excluded = bytearray(w * h)
+        excluded_count = 0
+        for ex in exclude_px or []:
+            x0 = max(0, ex["x"] - rx)
+            y0 = max(0, ex["y"] - ry)
+            x1 = min(w, ex["x"] + ex["w"] - rx)
+            y1 = min(h, ex["y"] + ex["h"] - ry)
+            if x1 <= x0 or y1 <= y0:
+                continue
+            for yy in range(y0, y1):
+                base = yy * w
+                for xx in range(x0, x1):
+                    excluded[base + xx] = 1
+        for i in range(w * h):
+            if excluded[i]:
+                excluded_count += 1
         hist = [0] * 256
-        for v in lums:
+        for i, v in enumerate(lums):
+            if excluded[i]:
+                continue
             hist[max(0, min(255, int(v)))] += 1
         border = []
         for y in range(h):
             for x in range(w):
                 if y < 2 or y >= h - 2 or x < 2 or x >= w - 2:
-                    border.append(lums[y * w + x])
+                    i = y * w + x
+                    if not excluded[i]:
+                        border.append(lums[i])
         bg = sorted(border)[len(border) // 2] if border else 0.0
         thr = otsu_threshold(hist)
         bright = bg <= thr
         # foreground reference luma: 99th (bright text) / 1st (dark text) percentile
+        active_lums = [v for i, v in enumerate(lums) if not excluded[i]]
         if bright:
-            side = sorted(v for v in lums if v > thr)
+            side = sorted(v for v in active_lums if v > thr)
             fg_ref = side[int(len(side) * 0.99)] if side else 255.0
             denom = max(1.0, fg_ref - bg)
             alpha = [max(0.0, min(1.0, (v - bg) / denom)) for v in lums]
             mask = [1 if v > thr else 0 for v in lums]
         else:
-            side = sorted(v for v in lums if v < thr)
+            side = sorted(v for v in active_lums if v < thr)
             fg_ref = side[int(len(side) * 0.01)] if side else 0.0
             denom = max(1.0, bg - fg_ref)
             alpha = [max(0.0, min(1.0, (bg - v) / denom)) for v in lums]
             mask = [1 if v < thr else 0 for v in lums]
-        # remove small connected components (noise)
+        for i in range(w * h):
+            if excluded[i]:
+                mask[i] = 0
+                alpha[i] = 0.0
+        # remove small connected components (noise) and, when enabled, thin /
+        # small components touching the ROI border (drag bars, corner icons).
         seen = bytearray(w * h)
+        kept = 0
+        dropped = 0
         for i in range(w * h):
             if not mask[i] or seen[i]:
                 continue
             dq = deque([i])
             seen[i] = 1
             comp = []
+            minx = maxx = i % w
+            miny = maxy = i // w
             while dq:
                 j = dq.popleft()
                 comp.append(j)
                 yy, xx = divmod(j, w)
+                if xx < minx: minx = xx
+                if xx > maxx: maxx = xx
+                if yy < miny: miny = yy
+                if yy > maxy: maxy = yy
                 for dy in (-1, 0, 1):
                     for dx in (-1, 0, 1):
                         if dx == 0 and dy == 0:
@@ -392,13 +515,39 @@ class EtaProcessor:
                         if mask[k] and not seen[k]:
                             seen[k] = 1
                             dq.append(k)
-            if len(comp) < MIN_COMP_AREA:
+            size = len(comp)
+            drop = size < MIN_COMP_AREA
+            if not drop and filter_noise:
+                cw = maxx - minx + 1
+                ch = maxy - miny + 1
+                touches = (minx <= BORDER_TOUCH_PX or miny <= BORDER_TOUCH_PX or
+                           maxx >= w - 1 - BORDER_TOUCH_PX or maxy >= h - 1 - BORDER_TOUCH_PX)
+                thin = cw <= BORDER_THIN_PX or ch <= BORDER_THIN_PX
+                small = size <= BORDER_SMALL_AREA
+                if touches and (thin or small):
+                    drop = True
+            if drop:
+                dropped += 1
                 for j in comp:
                     mask[j] = 0
                     alpha[j] = 0.0
+            else:
+                kept += 1
+        self._last_read_meta = {
+            "bg": round(bg, 2),
+            "thr": int(thr),
+            "bright": bool(bright),
+            "maskPixels": int(sum(mask)),
+            "componentsKept": kept,
+            "droppedComponents": dropped,
+            "excludedPx": excluded_count,
+            "w": w,
+            "h": h,
+        }
         return alpha, mask, w, h, bg, thr
 
-    def _line_spans(self, mask, alpha, w, h):
+    def _line_spans(self, mask, alpha, w, h, filter_noise=None):
+        filter_noise = self.filter_noise if filter_noise is None else filter_noise
         rows = [any(mask[y * w + x] for x in range(w)) for y in range(h)]
         lines = []
         y = 0
@@ -417,6 +566,18 @@ class EtaProcessor:
                     last = yy
         if y0 is not None:
             lines.append((y0, last))
+        band_meta = {"bandsBefore": len(lines), "droppedBands": 0, "expectedLineH": 0, "heights": []}
+        if filter_noise and len(lines) > 1:
+            heights = [b - a + 1 for (a, b) in lines]
+            expected = max(heights)
+            min_h = expected * NOISE_ROW_MIN_FRAC
+            kept_lines = [band for band in lines if (band[1] - band[0] + 1) >= min_h]
+            if kept_lines:
+                band_meta["droppedBands"] = len(lines) - len(kept_lines)
+                band_meta["expectedLineH"] = expected
+                band_meta["heights"] = heights
+                lines = kept_lines
+        self._last_band_meta = band_meta
         out = []
         for (ly0, ly1) in lines:
             col_active = [False] * w
@@ -465,9 +626,12 @@ class EtaProcessor:
     def _ocr_line(self, line):
         chars = []
         scores = []
+        matches = []
+        line["matches"] = matches
         for g in line["glyphs"]:
             ch, best, second = self.matcher.match(g["glyph"])
-            if best < NCC_MIN or (best - second) < NCC_MARGIN:
+            matches.append({"char": ch, "best": round(best, 3), "second": round(second, 3)})
+            if best < self.ncc_min or (best - second) < NCC_MARGIN:
                 return None, "low_confidence", {"char": ch, "best": round(best, 3), "second": round(second, 3)}
             chars.append(ch)
             scores.append(best)
@@ -558,10 +722,14 @@ class EtaProcessor:
         roi_json = self._roi_json(roi_px)
         full = layout == "full"
 
+        def fail(reason, detail):
+            return self._fail_doc(now_ms, layout, reason, checks, roi_json, detail, "parse",
+                                  self._diag_snapshot("parse", detail))
+
         # present: expected lines / groups located and non-empty
         if full:
             if len(line_texts) != 2 or not line_texts[0] or not line_texts[1]:
-                return self._fail_doc(now_ms, layout, "ocr_missing", checks, roi_json, "full expects 2 non-empty lines")
+                return fail("ocr_missing", "full expects 2 non-empty lines (got %d)" % len(line_texts))
             present = True
             l1, l2 = line_texts[0], line_texts[1]
             p1 = self._parse_full_line1(l1)
@@ -570,7 +738,7 @@ class EtaProcessor:
         else:
             groups = self._split_groups_from_texts(line_texts)
             if groups is None:
-                return self._fail_doc(now_ms, layout, "ocr_missing", checks, roi_json, "split expects 3 groups")
+                return fail("ocr_missing", "split expects 3 groups")
             present = True
             g_km = self._parse_split_group(groups[0], "km")
             g_min = self._parse_split_group(groups[1], "min")
@@ -578,7 +746,7 @@ class EtaProcessor:
             parsed = ((g_min, g_km), g_arr)
         checks["present"] = bool(present)
         if not present:
-            return self._fail_doc(now_ms, layout, "ocr_missing", checks, roi_json)
+            return fail("ocr_missing", "no non-empty OCR text")
 
         # format: whitelist regex matched all three fields
         if full:
@@ -588,7 +756,7 @@ class EtaProcessor:
             ok_format = parsed[0][0] is not None and parsed[0][1] is not None and parsed[1] is not None
         checks["format"] = bool(ok_format)
         if not ok_format:
-            return self._fail_doc(now_ms, layout, "format", checks, roi_json)
+            return fail("format", "whitelist format mismatch")
 
         if full:
             t_tok, d_tok = parsed[0]
@@ -614,7 +782,8 @@ class EtaProcessor:
         range_ok = (1 <= t_raw <= 999) and (0.0 <= d_val <= 9999.0) and (1 <= hh12 <= 12) and (0 <= mm <= 59) and (0 <= hh24 <= 23)
         checks["range"] = bool(range_ok)
         if not range_ok:
-            return self._fail_doc(now_ms, layout, "range", checks, roi_json)
+            return fail("range", "range failed minutes=%s km=%s arrival=%s:%s" % (
+                t_raw, d_tok, hh12, mm))
 
         eta_epoch = self._eta_epoch(now_s, hh24, mm)
 
@@ -636,7 +805,8 @@ class EtaProcessor:
                 cont_ok = False
         checks["continuity"] = bool(cont_ok)
         if not cont_ok:
-            return self._fail_doc(now_ms, layout, "continuity", checks, roi_json)
+            return fail("continuity", "continuity mismatch vs previous sample (minutes=%s km=%s)" % (
+                t_val, d_tok))
 
         # cross: arrival clock vs now + remaining minutes (24h wrap)
         tm_now = time.localtime(now_s)
@@ -645,7 +815,8 @@ class EtaProcessor:
         cross_ok = circular_minute_diff(eta_min, now_min + t_val) <= CROSS_TOLERANCE_MIN
         checks["cross"] = bool(cross_ok)
         if not cross_ok:
-            return self._fail_doc(now_ms, layout, "cross", checks, roi_json)
+            return fail("cross", "cross check failed: arrival %02d:%02d vs now+%d differs > %d min" % (
+                hh24, mm, t_val, CROSS_TOLERANCE_MIN))
 
         # success
         avg_score = sum(glyph_scores) / float(max(1, len(glyph_scores)))
@@ -668,6 +839,8 @@ class EtaProcessor:
             "checks": {"present": True, "format": True, "range": True, "continuity": True, "cross": True},
             "rejectReason": "",
             "frame": dict(frame_info),
+            "detail": "",
+            "diagnostics": self._diag_snapshot("ok", ""),
         })
         return doc
 
@@ -678,42 +851,107 @@ class EtaProcessor:
             return texts
         return None
 
+    def _pick_text_area(self, layout, frame):
+        """Configured full-frame text areas replace the F-full/F-split crop."""
+        if not self.text_area_pct:
+            return None
+        if layout == "split" and len(self.text_area_pct) > 1:
+            rect = self.text_area_pct[-1]
+        else:
+            rect = self.text_area_pct[0]
+        roi = {"name": "textArea", "x": rect["x"], "y": rect["y"], "w": rect["w"], "h": rect["h"]}
+        return vision_rois.pct_rect_to_px(roi, frame.w, frame.h)
+
+    def _set_diag_lines(self, lines):
+        out = []
+        for ln in lines:
+            out.append({
+                "y0": int(ln.get("y0", 0)),
+                "y1": int(ln.get("y1", 0)),
+                "glyphs": len(ln.get("glyphs") or []),
+                "chars": ln.get("text", "") if isinstance(ln.get("text"), str) else "",
+                "avgScore": round(float(ln.get("avgScore", 0.0) or 0.0), 3),
+            })
+        self._diag["lines"] = out
+        self._diag["lineCount"] = len(out)
+
     def process(self, frame, now_ms, nav_active=True, layout="full", state_confidence=0.9,
                 display=None, nav=None):
         now_ms = int(now_ms)
+        self._diag = self._empty_diag()
         if frame is not None:
             self.last_frame_info = {"w": frame.w, "h": frame.h, "seq": frame.seq, "captureMs": frame.capture_ms}
         if not nav_active:
             return self.inactive_doc(now_ms, layout)
         if self.templates_error:
-            return self._fail_doc(now_ms, layout, self.templates_error, self._checks_false())
+            detail = self.templates_detail or self.templates_error
+            return self._fail_doc(now_ms, layout, self.templates_error, self._checks_false(),
+                                  detail=detail, stage="templates",
+                                  diagnostics=self._diag_snapshot("templates", detail))
         if layout not in ("full", "split"):
-            return self._fail_doc(now_ms, layout, "ocr_missing", self._checks_false(), detail="layout unknown")
+            detail = "layout unknown: %s" % layout
+            return self._fail_doc(now_ms, layout, "ocr_missing", self._checks_false(),
+                                  detail=detail, stage="layout",
+                                  diagnostics=self._diag_snapshot("layout", detail))
         roi = self._select_roi(layout)
         if roi is None:
-            return self._fail_doc(now_ms, layout, "ocr_missing", self._checks_false())
+            detail = "no ROI for layout %s" % layout
+            return self._fail_doc(now_ms, layout, "ocr_missing", self._checks_false(),
+                                  detail=detail, stage="roi",
+                                  diagnostics=self._diag_snapshot("roi", detail))
         roi_px = vision_rois.pct_rect_to_px(roi, frame.w, frame.h)
-        alpha, mask, w, h, bg, thr = self._read_alpha(frame, roi_px)
+        area_px = self._pick_text_area(layout, frame)
+        if area_px is not None:
+            roi_px = area_px
+        self._diag["roiPx"] = {"x": roi_px["x"], "y": roi_px["y"], "w": roi_px["w"], "h": roi_px["h"]}
+        roi_json = self._roi_json(roi_px)
+        exclude_px = self._exclude_boxes(frame, roi_px)
+        alpha, mask, w, h, bg, thr = self._read_alpha(frame, roi_px, exclude_px=exclude_px)
+        meta = self._last_read_meta or {}
+        self._diag.update({
+            "bg": meta.get("bg"),
+            "thr": meta.get("thr"),
+            "bright": meta.get("bright"),
+            "maskPixels": int(meta.get("maskPixels", 0)),
+            "componentsKept": int(meta.get("componentsKept", 0)),
+            "droppedComponents": int(meta.get("droppedComponents", 0)),
+            "excludedPx": int(meta.get("excludedPx", 0)),
+        })
         lines = self._line_spans(mask, alpha, w, h)
+        band_meta = self._last_band_meta or {}
+        self._diag["droppedBands"] = int(band_meta.get("droppedBands", 0))
+        self._set_diag_lines(lines)
         if layout == "full":
             if len(lines) != 2:
-                return self._fail_doc(now_ms, layout, "ocr_missing", self._checks_false(), self._roi_json(roi_px),
-                                      "full lines=%d" % len(lines))
+                detail = "full lines=%d (droppedBands=%d bandsBefore=%d)" % (
+                    len(lines), int(band_meta.get("droppedBands", 0)), int(band_meta.get("bandsBefore", 0)))
+                return self._fail_doc(now_ms, layout, "ocr_missing", self._checks_false(), roi_json,
+                                      detail, "line_spans",
+                                      self._diag_snapshot("line_spans", detail))
         else:
             if len(lines) != 1:
-                return self._fail_doc(now_ms, layout, "ocr_missing", self._checks_false(), self._roi_json(roi_px),
-                                      "split lines=%d" % len(lines))
+                detail = "split lines=%d (droppedBands=%d bandsBefore=%d)" % (
+                    len(lines), int(band_meta.get("droppedBands", 0)), int(band_meta.get("bandsBefore", 0)))
+                return self._fail_doc(now_ms, layout, "ocr_missing", self._checks_false(), roi_json,
+                                      detail, "line_spans",
+                                      self._diag_snapshot("line_spans", detail))
         scores = []
         line_texts = []
         for line in lines:
             if not line["glyphs"]:
-                return self._fail_doc(now_ms, layout, "ocr_missing", self._checks_false(), self._roi_json(roi_px),
-                                      "empty line")
+                detail = "empty line y=%s..%s" % (line.get("y0"), line.get("y1"))
+                return self._fail_doc(now_ms, layout, "ocr_missing", self._checks_false(), roi_json,
+                                      detail, "ocr", self._diag_snapshot("ocr", detail))
             text, err, detail = self._ocr_line(line)
+            matches = line.get("matches") or []
+            self._diag["glyphMatches"].extend(matches)
+            self._set_diag_lines(lines)
             if err:
                 self.last_detail = str(detail)
-                return self._fail_doc(now_ms, layout, "low_confidence", self._checks_false(), self._roi_json(roi_px),
-                                      str(detail))
+                detail_text = "low_confidence %s" % (detail,)
+                return self._fail_doc(now_ms, layout, "low_confidence", self._checks_false(), roi_json,
+                                      detail_text, "ocr",
+                                      self._diag_snapshot("ocr", detail_text))
             for g in line["glyphs"]:
                 scores.append(g.get("score", 0.0))
             line_texts.append(line)
@@ -724,8 +962,9 @@ class EtaProcessor:
         glyphs = line_texts[0]["glyphs"]
         groups = self._split_groups(glyphs)
         if groups is None:
-            return self._fail_doc(now_ms, layout, "ocr_missing", self._checks_false(), self._roi_json(roi_px),
-                                  "no 3 groups")
+            detail = "no 3 groups (glyphs=%d)" % len(glyphs)
+            return self._fail_doc(now_ms, layout, "ocr_missing", self._checks_false(), roi_json,
+                                  detail, "split", self._diag_snapshot("split", detail))
         return self._check_and_doc(now_ms, layout, roi_px, dict(self.last_frame_info), groups, scores, nav)
 
     def snapshot(self):
@@ -733,7 +972,10 @@ class EtaProcessor:
             "templatesLoaded": self.templates is not None,
             "templatesError": self.templates_error,
             "templatesDetail": self.templates_detail,
+            "templatesSource": self.templates_source,
             "lastSuccessTs": self.last_success_ts,
             "lastValid": dict(self.last_valid) if self.last_valid else None,
             "lastDetail": self.last_detail,
+            "lastDiag": dict(self._diag) if self._diag else self._empty_diag(),
+            "configErrors": list(self.config_errors),
         }
