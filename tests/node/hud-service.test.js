@@ -285,9 +285,10 @@ async function main() {
         assert.strictEqual(h.fontLoaded, true);
         assert.strictEqual(h.stageEvaluated, true);
         assert.ok(h.iconL0 && typeof h.iconL0 === 'object');
-        for (const k of ['usable', 'sig', 'mtimeMs', 'navTs', 'bytes', 'decodedW', 'decodedH']) {
+        for (const k of ['usable', 'sig', 'sha1', 'mtimeMs', 'navTs', 'bytes', 'decodedW', 'decodedH']) {
             assert.ok(Object.prototype.hasOwnProperty.call(h.iconL0, k), 'iconL0.' + k);
         }
+        assert.strictEqual(h.iconL0.sha1, '');
 
         // D. valid lanes -> L1, full upload because lanesSig changes
         refreshLanes();
@@ -704,7 +705,7 @@ async function main() {
         controller.close();
         assert.strictEqual(ctx.claim().held, false);
 
-        // Q. freshness: lanes older than lanesMaxAgeMs (8000 default) -> L2; timestamp conditions
+        // Q. freshness: lanes older than lanesMaxAgeMs (14000 default) -> L2; timestamp conditions
         const ctx2 = setup();
         try {
             const c2 = ctx2.controller;
@@ -719,52 +720,60 @@ async function main() {
             assert.strictEqual(h2.mode, 'nav');
             assert.strictEqual(h2.layout, 'L2', 'S2 lanes rejected while navigating');
             assert.strictEqual(h2.nav.lanesReason, 'state');
-            // stale lanes > 8000 ms (lanesMaxAgeMs default)
-            writeJson(ctx2.files.lanes, validLanes(n2 + 120 - 8500));
-            writeJson(ctx2.files.nav, navOk(n2 + 120 - 200));
-            c2.step(n2 + 240);
-            assert.strictEqual(ctx2.hud().layout, 'L2');
-            assert.strictEqual(ctx2.hud().nav.lanesReason, 'stale');
-            // navActive mismatch
-            writeJson(ctx2.files.lanes, validLanes(n2 + 240 - 50, { navActive: false }));
+            // v0.11.5: default lanesMaxAgeMs is 14000; 8.5 s old lanes are still valid (L1)
+            writeJson(ctx2.files.lanes, validLanes(n2 + 240 - 8500));
             writeJson(ctx2.files.nav, navOk(n2 + 240 - 200));
+            c2.step(n2 + 240);
+            h2 = ctx2.hud();
+            assert.strictEqual(h2.layout, 'L1', '8.5 s old lanes accepted by 14 s default');
+            // stale lanes > 14000 ms (lanesMaxAgeMs default)
+            writeJson(ctx2.files.lanes, validLanes(n2 + 360 - 14500));
+            writeJson(ctx2.files.nav, navOk(n2 + 360 - 200));
             c2.step(n2 + 360);
+            h2 = ctx2.hud();
+            assert.strictEqual(h2.layout, 'L2');
+            assert.strictEqual(h2.nav.lanesReason, 'stale');
+            // the next checks use their own wall-clock slots (n2 + 480, 600, ...)
+            // navActive mismatch
+            writeJson(ctx2.files.lanes, validLanes(n2 + 480 - 50, { navActive: false }));
+            writeJson(ctx2.files.nav, navOk(n2 + 480 - 200));
+            c2.step(n2 + 480);
             assert.strictEqual(ctx2.hud().nav.lanesReason, 'nav_active');
             // rejectReason non-empty
-            writeJson(ctx2.files.lanes, validLanes(n2 + 360 - 50, { rejectReason: 'something' }));
-            writeJson(ctx2.files.nav, navOk(n2 + 360 - 200));
-            c2.step(n2 + 480);
+            writeJson(ctx2.files.lanes, validLanes(n2 + 600 - 50, { rejectReason: 'something' }));
+            writeJson(ctx2.files.nav, navOk(n2 + 600 - 200));
+            c2.step(n2 + 600);
             assert.strictEqual(ctx2.hud().nav.lanesReason, 'reject');
             // displayReason wrong
-            writeJson(ctx2.files.lanes, validLanes(n2 + 480 - 50, { displayReason: 'non_nav_lane' }));
-            writeJson(ctx2.files.nav, navOk(n2 + 480 - 200));
-            c2.step(n2 + 600);
+            writeJson(ctx2.files.lanes, validLanes(n2 + 720 - 50, { displayReason: 'non_nav_lane' }));
+            writeJson(ctx2.files.nav, navOk(n2 + 720 - 200));
+            c2.step(n2 + 720);
             assert.strictEqual(ctx2.hud().nav.lanesReason, 'display_reason');
             // hudShowLanes=false disables lanes
-            writeJson(ctx2.files.lanes, validLanes(n2 + 600 - 50));
+            writeJson(ctx2.files.lanes, validLanes(n2 + 840 - 50));
             writeJson(ctx2.files.display, { hud: true, hudProfile: 'auto', hudShowLanes: false, hudGoalHint: true });
-            writeJson(ctx2.files.nav, navOk(n2 + 600 - 200));
-            c2.step(n2 + 720);
+            writeJson(ctx2.files.nav, navOk(n2 + 840 - 200));
+            c2.step(n2 + 840);
             assert.strictEqual(ctx2.hud().nav.lanesReason, 'lanes_disabled');
             assert.strictEqual(ctx2.hud().layout, 'L2');
             // invalid lanes schema (bad info / empty)
             writeJson(ctx2.files.display, { hud: true, hudProfile: 'auto', hudShowLanes: true, hudGoalHint: true });
-            writeJson(ctx2.files.lanes, validLanes(n2 + 720 - 50, { lanes: [] }));
-            writeJson(ctx2.files.nav, navOk(n2 + 720 - 200));
-            c2.step(n2 + 840);
+            writeJson(ctx2.files.lanes, validLanes(n2 + 960 - 50, { lanes: [] }));
+            writeJson(ctx2.files.nav, navOk(n2 + 960 - 200));
+            c2.step(n2 + 960);
             assert.strictEqual(ctx2.hud().nav.lanesReason, 'schema');
             // hudGoalHint=false -> approach has no goalHint -> hintSource roadName
             writeJson(ctx2.files.display, { hud: true, hudProfile: 'auto', hudShowLanes: true, hudGoalHint: false });
-            writeJson(ctx2.files.nav, navOk(n2 + 840 - 200, { maneuver: { actionCode: 2, modifierCode: 5 }, distanceToManeuverMeters: 2000 }));
-            c2.step(n2 + 960);
+            writeJson(ctx2.files.nav, navOk(n2 + 1080 - 200, { maneuver: { actionCode: 2, modifierCode: 5 }, distanceToManeuverMeters: 2000 }));
+            c2.step(n2 + 1080);
             h2 = ctx2.hud();
             assert.strictEqual(h2.maneuverPlan.goalHint, null);
             assert.strictEqual(h2.maneuverPlan.hintSource, 'roadName');
             // nav surfaced without lanes and no road name -> L3 through controller
             // (new maneuver with segmentTotalMeters=3702 so the blank roadName is accepted)
-            writeJson(ctx2.files.nav, navOk(n2 + 960 - 200, { roadName: '', segmentTotalMeters: 3702, maneuver: { actionCode: 2, modifierCode: 5 }, distanceToManeuverMeters: 100 }));
-            writeJson(ctx2.files.vehicle, { speedKmh: 60, updatedAt: n2 + 960 - 100 });
-            c2.step(n2 + 1080);
+            writeJson(ctx2.files.nav, navOk(n2 + 1200 - 200, { roadName: '', segmentTotalMeters: 3702, maneuver: { actionCode: 2, modifierCode: 5 }, distanceToManeuverMeters: 100 }));
+            writeJson(ctx2.files.vehicle, { speedKmh: 60, updatedAt: n2 + 1200 - 100 });
+            c2.step(n2 + 1200);
             assert.strictEqual(ctx2.hud().layout, 'L3');
             c2.close();
         } finally {
@@ -841,6 +850,100 @@ async function main() {
             try { fs.rmSync(ctx4.tmp, { recursive: true, force: true }); } catch (e) {}
         }
 
+        // Z. v0.11.5 icon content sha1: content-addressed freshness + partial uploads
+        const ctxZ = setup();
+        try {
+            const cZ = ctxZ.controller;
+            const nZ = ctxZ.clock.now;
+            const crypto = require('crypto');
+            const utilZ = require(path.join(CLUSTER, 'hud_util.js'));
+            const mkIcon = function (r, g, b) {
+                const cv = new utilZ.HudCanvas(64, 64);
+                cv.fillRect(8, 8, 56, 56, [r, g, b, 255]);
+                return utilZ.encodePng(cv);
+            };
+            const pngA = mkIcon(0, 200, 60);
+            const shaA = crypto.createHash('sha1').update(pngA).digest('hex');
+            fs.writeFileSync(ctxZ.files.icon, pngA);
+            // deliberately stale mtime: sha1 freshness must not rely on mtime
+            const oldT = new Date(nZ - 120000);
+            fs.utimesSync(ctxZ.files.icon, oldT, oldT);
+            const navZ = function (dist, img) {
+                return navOk(nZ - 200, {
+                    maneuver: { actionCode: 2, modifierCode: 3, roundaboutExit: 0 },
+                    roadName: '路口', distanceToManeuverMeters: dist, junctionImage: img,
+                });
+            };
+            const imgA = { mime: 'image/png', bytes: pngA.length, sha1: shaA };
+            writeJson(ctxZ.files.nav, navZ(200, imgA));
+            writeJson(ctxZ.files.vehicle, { speedKmh: 60, updatedAt: nZ - 100 });
+            writeJson(ctxZ.files.lanes, validLanes(nZ - 100));
+            cZ.step(nZ); cZ.step(nZ + 120);
+            let hZ = ctxZ.hud();
+            assert.strictEqual(hZ.mode, 'nav');
+            assert.strictEqual(hZ.layout, 'L1');
+            assert.strictEqual(hZ.iconL0.usable, true, 'sha1-matched icon usable even with old mtime');
+            assert.strictEqual(hZ.iconL0.sha1, shaA);
+            assert.strictEqual(hZ.iconL0.sig, 'L0:' + shaA + '|' + pngA.length);
+            assert.ok(hZ.renderedKey.indexOf('L0:' + shaA) >= 0, 'unknown action uses sha L0 icon');
+            assert.strictEqual(hZ.upload.lastMode, 'full');
+            const sigBefore = hZ.iconL0.sig;
+            const partialBefore = hZ.upload.partial;
+            const fullBefore = hZ.upload.full;
+            // same content, refreshed mtime, distance changes -> icon sig unchanged + partial upload
+            const newT = new Date(nZ + 130);
+            fs.utimesSync(ctxZ.files.icon, newT, newT);
+            writeJson(ctxZ.files.lanes, validLanes(nZ + 130));
+            writeJson(ctxZ.files.nav, navZ(150, imgA));
+            cZ.step(nZ + 240);
+            hZ = ctxZ.hud();
+            assert.strictEqual(hZ.iconL0.sig, sigBefore, 'same content sha -> same icon sig despite new mtime');
+            assert.strictEqual(hZ.iconL0.usable, true);
+            assert.strictEqual(hZ.upload.partial, partialBefore + 1, 'distance change with same icon -> partial');
+            assert.strictEqual(hZ.upload.full, fullBefore, 'no full frame on distance-only change');
+            assert.strictEqual(hZ.upload.lastMode, 'partial');
+            const lastPx = ctxZ.cr.pxCalls[ctxZ.cr.pxCalls.length - 1];
+            assert.ok(Array.isArray(lastPx.rects) && lastPx.rects.length >= 1, 'partial upload uses dirty rects');
+            assert.ok(lastPx.bytes < 268 * 240 * 4, 'partial frame smaller than full layer');
+            // repeated identical nav sample with unchanged icon: icon sig stays, no full resend
+            writeJson(ctxZ.files.lanes, validLanes(nZ + 250));
+            writeJson(ctxZ.files.nav, navZ(150, imgA));
+            cZ.step(nZ + 360);
+            hZ = ctxZ.hud();
+            assert.strictEqual(hZ.iconL0.sig, sigBefore);
+            assert.strictEqual(hZ.renderedKey.indexOf('L0:' + shaA) >= 0, true);
+            // icon bytes change (new sha in nav) -> new L0 sig + full upload
+            const pngB = mkIcon(60, 90, 230);
+            const shaB = crypto.createHash('sha1').update(pngB).digest('hex');
+            fs.writeFileSync(ctxZ.files.icon, pngB);
+            writeJson(ctxZ.files.lanes, validLanes(nZ + 370));
+            writeJson(ctxZ.files.nav, navZ(150, { mime: 'image/png', bytes: pngB.length, sha1: shaB }));
+            cZ.step(nZ + 480);
+            hZ = ctxZ.hud();
+            assert.strictEqual(hZ.iconL0.usable, true);
+            assert.strictEqual(hZ.iconL0.sha1, shaB);
+            assert.ok(hZ.renderedKey.indexOf('L0:' + shaB) >= 0, 'new icon sha in renderedKey');
+            assert.strictEqual(hZ.upload.lastMode, 'full', 'icon content change -> full upload');
+            assert.strictEqual(ctxZ.cr.pxCalls[ctxZ.cr.pxCalls.length - 1].rects, null);
+            // declared sha does not match file content -> icon rejected (L1 fallback icon)
+            writeJson(ctxZ.files.lanes, validLanes(nZ + 490));
+            writeJson(ctxZ.files.nav, navZ(150, { mime: 'image/png', bytes: pngB.length, sha1: shaA }));
+            cZ.step(nZ + 600);
+            hZ = ctxZ.hud();
+            assert.strictEqual(hZ.iconL0.usable, false, 'sha1 mismatch -> not usable');
+            assert.strictEqual(hZ.iconL0.sha1, shaA);
+            assert.ok(hZ.renderedKey.indexOf('L0:') < 0, 'sha mismatch falls back to L1 icon');
+            // declared byte length mismatch -> rejected without decoding
+            writeJson(ctxZ.files.lanes, validLanes(nZ + 610));
+            writeJson(ctxZ.files.nav, navZ(150, { mime: 'image/png', bytes: pngB.length + 1, sha1: shaB }));
+            cZ.step(nZ + 720);
+            hZ = ctxZ.hud();
+            assert.strictEqual(hZ.iconL0.usable, false, 'byte size mismatch -> not usable');
+            cZ.close();
+        } finally {
+            try { fs.rmSync(ctxZ.tmp, { recursive: true, force: true }); } catch (e) {}
+        }
+
         // W. held nav (source silent <= hold limit): valid, no stage advance, expiry -> stale_failsafe
         const ctxW = setup();
         try {
@@ -881,17 +984,24 @@ async function main() {
             hW = ctxW.hud();
             assert.strictEqual(hW.mode, 'hidden');
             assert.strictEqual(hW.rejectReason, 'stale_failsafe', 'expired hold -> stale_failsafe');
-            // hard max age (120 s) even with a future holdUntil
-            const beyondHard = navOk(nW + 480 - 200000, {
-                stale: true, held: true, holdMode: 'moving', holdUntil: nW + 900000, sourceAgeMs: 200000,
+            // v0.11.5: hard max age is 300 s; held age 250 s is accepted again
+            writeJson(ctxW.files.nav, navOk(nW + 480 - 250000, {
+                stale: true, held: true, holdMode: 'stopped', holdUntil: nW + 900000, sourceAgeMs: 250000,
+            }));
+            cW.step(nW + 480); cW.step(nW + 600);
+            assert.strictEqual(ctxW.hud().mode, 'nav', 'held age 250s inside 300s hard max accepted');
+            assert.strictEqual(ctxW.hud().nav.held, true);
+            // hard max age (300 s) even with a future holdUntil -> stale_failsafe
+            const beyondHard = navOk(nW + 720 - 350000, {
+                stale: true, held: true, holdMode: 'moving', holdUntil: nW + 900000, sourceAgeMs: 350000,
             });
             writeJson(ctxW.files.nav, beyondHard);
-            cW.step(nW + 480); cW.step(nW + 600);
-            assert.strictEqual(ctxW.hud().rejectReason, 'stale_failsafe', 'held age > hard max 120s rejected');
+            cW.step(nW + 720); cW.step(nW + 840);
+            assert.strictEqual(ctxW.hud().rejectReason, 'stale_failsafe', 'held age > hard max 300s rejected');
             // navHardMaxAgeMs tuning raises the ceiling (clamped 30000..600000)
             writeJson(ctxW.files.tuning, { navHardMaxAgeMs: 600000 });
-            cW.step(nW + 720); cW.step(nW + 840);
-            assert.strictEqual(ctxW.hud().mode, 'nav', 'navHardMaxAgeMs tuning accepts held age 200s');
+            cW.step(nW + 960); cW.step(nW + 1080);
+            assert.strictEqual(ctxW.hud().mode, 'nav', 'navHardMaxAgeMs tuning accepts held age 350s');
             assert.strictEqual(ctxW.hud().nav.held, true);
             fs.unlinkSync(ctxW.files.tuning);
             // held nav.json alone (without sourceAgeMs) also reports hold diagnostics
@@ -940,11 +1050,32 @@ async function main() {
             assert.strictEqual(hX.layout, 'L2');
             assert.strictEqual(hX.nav.lanesReason, 'stale');
             fs.unlinkSync(ctxX.files.tuning);
-            // default 8000 ms accepts 3500 ms old capturedAt
+            // default 14000 ms accepts 3500 ms old capturedAt
             writeJson(ctxX.files.lanes, oldCap);
             writeJson(ctxX.files.nav, navOk(nX + 360 - 200));
             cX.step(nX + 480);
             assert.strictEqual(ctxX.hud().layout, 'L1');
+            // default 14000 ms rejects 14500 ms old capturedAt
+            const oldCap14 = validLanes(nX + 480 - 14500);
+            oldCap14.frame = { w: 1920, h: 720, format: 'bgra32', seq: 6, captureMs: 55, capturedAt: nX + 480 - 14500 };
+            writeJson(ctxX.files.lanes, oldCap14);
+            writeJson(ctxX.files.nav, navOk(nX + 480 - 200));
+            cX.step(nX + 600);
+            assert.strictEqual(ctxX.hud().layout, 'L2');
+            assert.strictEqual(ctxX.hud().nav.lanesReason, 'stale');
+            // lanesMaxAgeMs tuning can raise to 20000 (clamp 2000..20000)
+            writeJson(ctxX.files.tuning, { lanesMaxAgeMs: 20000 });
+            writeJson(ctxX.files.lanes, oldCap14);
+            writeJson(ctxX.files.nav, navOk(nX + 600 - 200));
+            cX.step(nX + 720);
+            assert.strictEqual(ctxX.hud().layout, 'L1', 'lanesMaxAgeMs tuning 20000 accepts ~14.6 s');
+            // tuning bounds: default 14000, clamp 2000..20000
+            assert.strictEqual(hudNav.lanesMaxAgeMs(null), 14000);
+            assert.strictEqual(hudNav.lanesMaxAgeMs({ lanesMaxAgeMs: 99999 }), 20000);
+            assert.strictEqual(hudNav.lanesMaxAgeMs({ lanesMaxAgeMs: 10 }), 2000);
+            assert.strictEqual(hudNav.navHardMaxAgeMs(null), 300000);
+            assert.strictEqual(hudNav.NAV_HARD_MAX_AGE_MS, 300000);
+            assert.strictEqual(hudNav.LANES_MAX_AGE_MS, 14000);
             cX.close();
         } finally {
             try { fs.rmSync(ctxX.tmp, { recursive: true, force: true }); } catch (e) {}
@@ -1151,6 +1282,88 @@ async function main() {
             cR.close();
         } finally {
             try { fs.rmSync(ctxR.tmp, { recursive: true, force: true }); } catch (e) {}
+        }
+
+        // Z2. v0.11.5 straight-road (modifier 1) through the controller: L2,
+        // straight maneuverPlan fields, scheme B road sub copy, partial on distance
+        const ctxS = setup();
+        try {
+            const cS = ctxS.controller;
+            let nS = ctxS.clock.now;
+            writeJson(ctxS.files.display, { hud: true, hudProfile: 'auto', hudShowLanes: true, hudGoalHint: true });
+            writeText(ctxS.files.status, 'target hud state=shown\n');
+            writeJson(ctxS.files.vehicle, { speedKmh: 60, updatedAt: nS - 100 });
+            const straightNav = function (over) {
+                return navOk(nS - 200, Object.assign({
+                    roadName: '环城西路', segmentTotalMeters: 24600,
+                    maneuver: { actionCode: 2, modifierCode: 1, roundaboutExit: 0 },
+                    distanceToManeuverMeters: 19000,
+                }, over || {}));
+            };
+            writeJson(ctxS.files.nav, straightNav());
+            cS.step(nS); cS.step(nS + 120);
+            let hS = ctxS.hud();
+            assert.strictEqual(hS.mode, 'nav');
+            assert.strictEqual(hS.layout, 'L2', 'straight + valid road without lanes -> L2');
+            assert.strictEqual(hS.maneuverPlan.kind, 'straight');
+            assert.strictEqual(hS.maneuverPlan.split, false);
+            assert.strictEqual(hS.maneuverPlan.stage, 'action');
+            assert.strictEqual(hS.maneuverPlan.displayKind, 'straight');
+            assert.strictEqual(hS.maneuverPlan.displayLabel, '直行');
+            assert.strictEqual(hS.maneuverPlan.actionLabel, '直行');
+            assert.strictEqual(hS.maneuverPlan.roadNameValid, '环城西路');
+            assert.strictEqual(hS.maneuverPlan.goalHint, null);
+            assert.strictEqual(hS.maneuverPlan.hintSource, 'roadName');
+            assert.strictEqual(hS.maneuverPlan.hintText, '环城西路');
+            assert.strictEqual(hS.maneuverPlan.splitSource, 'mapped');
+            assert.strictEqual(hS.maneuverPlan.unknownSplit, false);
+            assert.strictEqual(hS.maneuverPlan.stageReason, 'no_split_action');
+            assert.strictEqual(hS.maneuverPlan.variant, 'action');
+            assert.strictEqual(hS.nav.unit, 'km');
+            assert.strictEqual(hS.nav.distanceText, '19');
+            assert.ok(hS.renderedKey.indexOf('straight|action') >= 0);
+            assert.ok(hS.renderedKey.indexOf('roadName|roadName|环城西路') >= 0,
+                'renderedKey carries roadName hint source + text');
+            // distance-only change -> partial upload (no full frame)
+            const partialBeforeS = hS.upload.partial;
+            const fullBeforeS = hS.upload.full;
+            nS += 120;
+            writeJson(ctxS.files.nav, navOk(nS - 200, {
+                roadName: '环城西路', segmentTotalMeters: 24600,
+                maneuver: { actionCode: 2, modifierCode: 1, roundaboutExit: 0 },
+                distanceToManeuverMeters: 15000,
+            }));
+            writeJson(ctxS.files.vehicle, { speedKmh: 60, updatedAt: nS - 100 });
+            cS.step(nS);
+            hS = ctxS.hud();
+            assert.strictEqual(hS.upload.partial, partialBeforeS + 1, 'straight distance change -> partial');
+            assert.strictEqual(hS.upload.full, fullBeforeS, 'no full resend for straight distance change');
+            assert.strictEqual(hS.upload.lastMode, 'partial');
+            // modifier 1 -> 3 returns to unknown_split approach (随后 前往 + road)
+            nS += 120;
+            writeJson(ctxS.files.nav, navOk(nS - 200, {
+                roadName: '环城西路', segmentTotalMeters: 24600,
+                maneuver: { actionCode: 2, modifierCode: 3, roundaboutExit: 0 },
+                distanceToManeuverMeters: 15000,
+            }));
+            writeJson(ctxS.files.vehicle, { speedKmh: 200, updatedAt: nS - 100 });
+            writeJson(ctxS.files.tuning, { fallback: 500 });
+            cS.step(nS);
+            hS = ctxS.hud();
+            assert.strictEqual(hS.maneuverPlan.kind, 'unknown');
+            assert.strictEqual(hS.maneuverPlan.split, true);
+            assert.strictEqual(hS.maneuverPlan.unknownSplit, true);
+            assert.strictEqual(hS.maneuverPlan.splitSource, 'unknown_split');
+            assert.strictEqual(hS.maneuverPlan.stage, 'approach');
+            assert.strictEqual(hS.maneuverPlan.goalHint.kind, 'unknown');
+            assert.strictEqual(hS.maneuverPlan.hintSource, 'goalHint');
+            assert.strictEqual(hS.maneuverPlan.hintText, '随后 前往 环城西路');
+            assert.strictEqual(hS.maneuverPlan.displayLabel, '直行');
+            assert.strictEqual(hS.layout, 'L2');
+            fs.unlinkSync(ctxS.files.tuning);
+            cS.close();
+        } finally {
+            try { fs.rmSync(ctxS.tmp, { recursive: true, force: true }); } catch (e) {}
         }
 
         // U. real cluster-render socket smoke test: hud_nav creates layers on target hud

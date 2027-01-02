@@ -138,7 +138,8 @@ class NavStateTests(unittest.TestCase):
         self.assertIsNone(tracker.snapshot()["segmentTotalMeters"])
 
     def test_hold_three_states_stopped_vs_moving(self):
-        # stopped (fresh vehicle speed <= 5 km/h) holds for 60 s
+        # v0.11.5 dynamic hold: stopped (fresh vehicle speed <= 5 km/h) holds for
+        # hold_stopped_ms default 300 s (5 minutes).
         tracker = NavTracker()
         tracker.observe(0x10030, turn(2, 250), 1000)
         events = tracker.tick(1000 + 6001, speed_kmh=0, speed_fresh=True)
@@ -146,38 +147,129 @@ class NavStateTests(unittest.TestCase):
         state = tracker.snapshot()
         self.assertTrue(state["held"])
         self.assertEqual(state["holdMode"], "stopped")
-        self.assertEqual(state["holdUntil"], 1000 + 60000)
+        self.assertEqual(state["holdUntil"], 1000 + 300000)
+        self.assertEqual(state["holdBudgetMs"], 300000)
+        self.assertEqual(state["holdBaseMode"], "dynamic")
         self.assertEqual(state["distanceToManeuverMeters"], 250)
-        # still held at age 59999 / 60000
-        self.assertEqual(tracker.tick(1000 + 59999, speed_kmh=3, speed_fresh=True), [])
+        # still held at age 299999 / 300000
+        self.assertEqual(tracker.tick(1000 + 299999, speed_kmh=3, speed_fresh=True), [])
         self.assertTrue(tracker.snapshot()["held"])
-        self.assertEqual(tracker.tick(1000 + 60000, speed_kmh=3, speed_fresh=True), [])
+        self.assertEqual(tracker.tick(1000 + 300000, speed_kmh=3, speed_fresh=True), [])
         self.assertTrue(tracker.snapshot()["held"])
-        # at 60001 hz -> hold_expired
-        events = tracker.tick(1000 + 60001, speed_kmh=3, speed_fresh=True)
+        # at 300001 hz -> hold_expired
+        events = tracker.tick(1000 + 300001, speed_kmh=3, speed_fresh=True)
         self.assertEqual(events[0]["reason"], "hold_expired")
         self.assertFalse(tracker.snapshot()["active"])
-        # moving speed (> stopSpeedKmh) or stale speed -> 20 s limit
+        # moving speed -> dynamic formula 100/(v/3.6)*1000*1.5+3000 clamped to [20s, 300s]
         tracker.observe(0x10030, turn(2, 250), 100000)
         events = tracker.tick(100000 + 6001, speed_kmh=30, speed_fresh=True)
         self.assertEqual(events[0]["holdMode"], "moving")
-        self.assertEqual(tracker.snapshot()["holdUntil"], 100000 + 20000)
+        self.assertEqual(tracker.snapshot()["holdUntil"], 100000 + 21000)
+        self.assertEqual(tracker.snapshot()["holdBudgetMs"], 21000)
+        # stale speed -> moving lower bound 20 s
         tracker.observe(0x10030, turn(2, 250), 200000)
         events = tracker.tick(200000 + 6001, speed_kmh=0, speed_fresh=False)
         self.assertEqual(events[0]["holdMode"], "moving",
                          "stale vehicle speed (speed_fresh=False) cannot extend to stopped hold")
+        self.assertEqual(tracker.snapshot()["holdUntil"], 200000 + 20000)
         # custom limits and stop_speed_kmh
-        custom = NavTracker(stale_ms=1000, hold_moving_ms=3000, hold_stopped_ms=9000, stop_speed_kmh=8)
+        custom = NavTracker(stale_ms=1000, hold_moving_ms=3000, hold_stopped_ms=9000,
+                            stop_speed_kmh=8, hold_safety=1.0, hold_margin_ms=0)
         custom.observe(0x10030, turn(2, 250), 1000)
         events = custom.tick(1000 + 1001, speed_kmh=7, speed_fresh=True)
         self.assertEqual(events[0]["holdMode"], "stopped")
         self.assertEqual(custom.snapshot()["holdUntil"], 1000 + 9000)
         self.assertEqual(custom.tick(1000 + 9001, speed_kmh=7, speed_fresh=True)[0]["reason"], "hold_expired")
+        # 12 km/h -> 100/(12/3.6)*1000 = 30000 -> clamp to hold_stopped 9000
         custom.observe(0x10030, turn(2, 250), 20000)
         events = custom.tick(20000 + 1001, speed_kmh=12, speed_fresh=True)
         self.assertEqual(events[0]["holdMode"], "moving")
-        self.assertEqual(custom.snapshot()["holdUntil"], 20000 + 3000)
-        self.assertEqual(custom.tick(20000 + 3001, speed_kmh=12, speed_fresh=True)[0]["reason"], "hold_expired")
+        self.assertEqual(custom.snapshot()["holdUntil"], 20000 + 9000)
+        # 120 km/h -> 100/(120/3.6)*1000 = 3000 -> hold_moving_ms
+        custom.observe(0x10030, turn(2, 250), 40000)
+        events = custom.tick(40000 + 1001, speed_kmh=120, speed_fresh=True)
+        self.assertEqual(custom.snapshot()["holdUntil"], 40000 + 3000)
+        self.assertEqual(custom.tick(40000 + 3001, speed_kmh=120, speed_fresh=True)[0]["reason"], "hold_expired")
+
+    def test_dynamic_hold_budget_table_and_monotonic_hold_until(self):
+        # formula table: holdMs = clamp(100/(max(v,5)/3.6)*1000*1.5 + 3000, 20s, 300s)
+        for speed, expected in [(6, 93000), (8, 70500), (10, 57000), (20, 30000),
+                                (60, 20000), (120, 20000)]:
+            tracker = NavTracker()
+            t0 = 5000
+            tracker.observe(0x10030, turn(2, 250), t0)
+            events = tracker.tick(t0 + 6001, speed_kmh=speed, speed_fresh=True)
+            self.assertEqual(events[0]["event"], "hold", speed)
+            self.assertEqual(tracker.snapshot()["holdUntil"], t0 + expected, "speed %s" % speed)
+            self.assertEqual(tracker.snapshot()["holdBudgetMs"], expected, "budget %s" % speed)
+            self.assertEqual(tracker.snapshot()["holdMode"], "moving")
+            # expiry exactly after the budget
+            self.assertEqual(tracker.tick(t0 + expected) , [])
+            self.assertTrue(tracker.snapshot()["held"])
+            ev = tracker.tick(t0 + expected + 1, speed_kmh=speed, speed_fresh=True)
+            self.assertEqual(ev[0]["reason"], "hold_expired")
+        # stop speed (<=5) always uses hold_stopped_ms
+        for speed in (0, 3, 5):
+            tracker = NavTracker()
+            tracker.observe(0x10030, turn(2, 250), 1000)
+            tracker.tick(1000 + 6001, speed_kmh=speed, speed_fresh=True)
+            self.assertEqual(tracker.snapshot()["holdUntil"], 1000 + 300000)
+        # 0 -> 6 km/h after 50 s: hold must NOT shrink and no clear / no extra events
+        tracker = NavTracker()
+        tracker.observe(0x10030, turn(2, 250), 1000)
+        first = tracker.tick(1000 + 6001, speed_kmh=0, speed_fresh=True)
+        self.assertEqual(first[0]["event"], "hold")
+        held_until = tracker.snapshot()["holdUntil"]
+        self.assertEqual(held_until, 1000 + 300000)
+        # speed starts moving at age 50 s
+        self.assertEqual(tracker.tick(1000 + 50000, speed_kmh=6, speed_fresh=True), [],
+                         "no clear and no repeated hold event")
+        state = tracker.snapshot()
+        self.assertTrue(state["held"])
+        self.assertTrue(state["active"])
+        self.assertEqual(state["holdUntil"], held_until, "holdUntil never shrinks")
+        self.assertEqual(state["holdMode"], "moving")
+        self.assertEqual(state["holdBudgetMs"], 93000)
+        # speed jitter (0 -> 8 -> 10 -> 0) inside the window keeps monotonic holdUntil
+        self.assertEqual(tracker.tick(1000 + 51000, speed_kmh=8, speed_fresh=True), [])
+        self.assertEqual(tracker.tick(1000 + 52000, speed_kmh=110, speed_fresh=True), [])
+        self.assertEqual(tracker.snapshot()["holdUntil"], held_until)
+        self.assertEqual(tracker.tick(1000 + 53000, speed_kmh=0, speed_fresh=True), [])
+        self.assertEqual(tracker.snapshot()["holdUntil"], held_until)
+        self.assertTrue(tracker.snapshot()["held"])
+        # still expires at the original stopped deadline (300 s)
+        self.assertEqual(tracker.tick(1000 + 300001, speed_kmh=0, speed_fresh=True)[0]["reason"],
+                         "hold_expired")
+
+    def test_static_hold_mode_keeps_old_behaviour(self):
+        tracker = NavTracker(hold_mode="static", hold_moving_ms=20000, hold_stopped_ms=60000)
+        tracker.observe(0x10030, turn(2, 250), 1000)
+        events = tracker.tick(1000 + 6001, speed_kmh=0, speed_fresh=True)
+        self.assertEqual(events[0]["holdMode"], "stopped")
+        self.assertEqual(tracker.snapshot()["holdUntil"], 1000 + 60000)
+        self.assertEqual(tracker.snapshot()["holdBaseMode"], "static")
+        self.assertEqual(tracker.snapshot()["holdBudgetMs"], 60000)
+        self.assertEqual(tracker.tick(1000 + 60001, speed_kmh=0, speed_fresh=True)[0]["reason"],
+                         "hold_expired")
+        tracker.observe(0x10030, turn(2, 250), 100000)
+        events = tracker.tick(100000 + 6001, speed_kmh=30, speed_fresh=True)
+        self.assertEqual(events[0]["holdMode"], "moving")
+        self.assertEqual(tracker.snapshot()["holdUntil"], 100000 + 20000)
+        # stale speed -> moving too
+        tracker.observe(0x10030, turn(2, 250), 200000)
+        tracker.tick(200000 + 6001, speed_kmh=0, speed_fresh=False)
+        self.assertEqual(tracker.snapshot()["holdUntil"], 200000 + 20000)
+
+    def test_dynamic_hold_dynamic_max_override(self):
+        tracker = NavTracker(hold_dynamic_max_ms=60000)
+        tracker.observe(0x10030, turn(2, 250), 1000)
+        tracker.tick(1000 + 6001, speed_kmh=0, speed_fresh=True)
+        # stopped still uses hold_stopped_ms (not the dynamic max override)
+        self.assertEqual(tracker.snapshot()["holdUntil"], 1000 + 300000)
+        tracker.observe(0x10030, turn(2, 250), 400000)
+        tracker.tick(400000 + 6001, speed_kmh=6, speed_fresh=True)
+        self.assertEqual(tracker.snapshot()["holdUntil"], 400000 + 60000,
+                         "dynamic budget clamped by hold_dynamic_max_ms")
 
     def test_hold_fresh_recovery_and_immediate_clears(self):
         tracker = NavTracker()
@@ -237,7 +329,9 @@ class NavStateTests(unittest.TestCase):
         events = tracker.observe(0x10030, icon_payload, 1000)
         state = events[-1]["state"]
         self.assertTrue(state["active"])
-        self.assertEqual(state["junctionImage"], {"mime": "image/png", "bytes": len(png)})
+        import hashlib
+        self.assertEqual(state["junctionImage"], {"mime": "image/png", "bytes": len(png),
+                                                  "sha1": hashlib.sha1(png).hexdigest()})
         self.assertEqual(state["raw"]["imagePresent"], True)
         self.assertEqual(state["raw"]["imageMime"], "image/png")
         self.assertEqual(state["raw"]["imageBytes"], len(png))

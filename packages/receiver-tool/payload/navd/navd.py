@@ -16,7 +16,10 @@ if str(PAYLOAD_ROOT) not in sys.path:
     sys.path.insert(0, str(PAYLOAD_ROOT))
 
 from navd.nav_state import (  # noqa: E402
+    HOLD_MARGIN_MS_DEFAULT,
+    HOLD_MODE_DEFAULT,
     HOLD_MOVING_MS,
+    HOLD_SAFETY_DEFAULT,
     HOLD_STOPPED_MS,
     NavTracker,
     STALE_MS,
@@ -87,14 +90,18 @@ class NavStateService:
                  hold_moving_ms=HOLD_MOVING_MS, hold_stopped_ms=HOLD_STOPPED_MS,
                  stop_speed_kmh=STOP_SPEED_KMH, vehicle_path=None, no_vehicle=False,
                  tick_ms=500, speed_fresh_ms=VEHICLE_FRESH_MS,
-                 icon_archive_dir=None):
+                 icon_archive_dir=None, hold_mode=HOLD_MODE_DEFAULT,
+                 hold_safety=HOLD_SAFETY_DEFAULT, hold_margin_ms=HOLD_MARGIN_MS_DEFAULT,
+                 hold_dynamic_max_ms=None):
         self.runtime_dir = Path(runtime_dir)
         self.state_path = self.runtime_dir / "nav.json"
         self.socket_path = self.runtime_dir / "nav.sock"
         self.clock = clock or _now_ms
         self.tracker = NavTracker(
             stale_ms=stale_ms, hold_moving_ms=hold_moving_ms,
-            hold_stopped_ms=hold_stopped_ms, stop_speed_kmh=stop_speed_kmh)
+            hold_stopped_ms=hold_stopped_ms, stop_speed_kmh=stop_speed_kmh,
+            hold_mode=hold_mode, hold_safety=hold_safety,
+            hold_margin_ms=hold_margin_ms, hold_dynamic_max_ms=hold_dynamic_max_ms)
         self.vehicle_path = Path(vehicle_path) if vehicle_path else self.runtime_dir / "vehicle.json"
         self.no_vehicle = bool(no_vehicle)
         self.speed_fresh_ms = int(speed_fresh_ms)
@@ -102,6 +109,7 @@ class NavStateService:
         self.icon_archive_dir = Path(icon_archive_dir) if icon_archive_dir else None
         self._lock = threading.RLock()
         self._hold_sig = None
+        self._last_icon_raw = None
         self._last_write_at = 0
         self._held_write_at = 0
         self.tick_wrote = False
@@ -146,13 +154,20 @@ class NavStateService:
                 pass
         if current and isinstance(icon, dict) and isinstance(icon.get("bytes"), (bytes, bytearray)):
             raw = bytes(icon["bytes"])
-            # During held heartbeats the icon is unchanged: avoid rewriting the
-            # icon file and the archive index every second (loadavg).
-            if (self.tracker.state.get("held") and raw == getattr(self, "_last_icon_raw", None)
-                    and (self.runtime_dir / current).is_file()):
-                return
+            target = self.runtime_dir / current
+            # v0.11.5: identical icon bytes never rewrite nav-icon.* in ANY
+            # state (held or fresh): the file mtime stays stable so the HUD's
+            # icon signature does not change and uploads stay partial.
+            unchanged = False
+            if raw == getattr(self, "_last_icon_raw", None):
+                try:
+                    st = target.stat()
+                    unchanged = st.st_size == len(raw) and st.st_size > 0
+                except OSError:
+                    unchanged = False
+            if not unchanged:
+                _write_bytes_atomic(target, raw)
             self._last_icon_raw = raw
-            _write_bytes_atomic(self.runtime_dir / current, raw)
             self._archive_icon_locked(mime, raw, now_ms)
 
     # ---- nav-icon archive (calibration data; <=64 files / 4 MB, LRU) ----
@@ -412,6 +427,10 @@ def main(argv=None):
     parser.add_argument("--hold-moving-ms", type=int, default=HOLD_MOVING_MS)
     parser.add_argument("--hold-stopped-ms", type=int, default=HOLD_STOPPED_MS)
     parser.add_argument("--stop-speed-kmh", type=float, default=STOP_SPEED_KMH)
+    parser.add_argument("--hold-mode", choices=("static", "dynamic"), default=HOLD_MODE_DEFAULT)
+    parser.add_argument("--hold-safety", type=float, default=HOLD_SAFETY_DEFAULT)
+    parser.add_argument("--hold-margin-ms", type=int, default=HOLD_MARGIN_MS_DEFAULT)
+    parser.add_argument("--hold-dynamic-max-ms", type=int, default=None)
     parser.add_argument("--no-vehicle", action="store_true")
     parser.add_argument("--icon-archive", type=Path, default=Path("/var/opt/carwith/nav-icons"))
     parser.add_argument("--no-icon-archive", action="store_true")
@@ -419,6 +438,8 @@ def main(argv=None):
     service = NavStateService(
         args.runtime_dir, stale_ms=args.stale_ms, hold_moving_ms=args.hold_moving_ms,
         hold_stopped_ms=args.hold_stopped_ms, stop_speed_kmh=args.stop_speed_kmh,
+        hold_mode=args.hold_mode, hold_safety=args.hold_safety,
+        hold_margin_ms=args.hold_margin_ms, hold_dynamic_max_ms=args.hold_dynamic_max_ms,
         vehicle_path=args.vehicle, no_vehicle=args.no_vehicle, tick_ms=args.tick_ms,
         icon_archive_dir=None if args.no_icon_archive else args.icon_archive)
     if not hasattr(os, "uname"):

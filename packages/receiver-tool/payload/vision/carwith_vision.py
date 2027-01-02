@@ -7,7 +7,7 @@ inactive result is written on state change.
 
 Held navigation (source silent inside the hold window) does NOT capture or
 recognise: held guidance is frozen on the HUD/cluster and frames are skipped
-so lanes.json / eta.json age out naturally (HUD lanes 8 s, cluster ETA 15 s).
+so lanes.json / eta.json age out naturally (HUD lanes 14 s, cluster ETA 20 s).
 
 Every captured frame passes vision_gate.screen_gate() first (cheap 64x36
 downsample). Non-CarWith screens (app list, 360 parking, ...) never vote the
@@ -51,11 +51,12 @@ DEFAULT_CONFIG = "/var/opt/carwith/vision-config.json"
 DEFAULT_TEMPLATES_OVERRIDE = "/var/opt/carwith/eta-templates.json"
 DEFAULT_GRABBER = "/usr/bin/winston-grabber"
 NAV_MAX_AGE_MS = 7000
-NAV_HARD_MAX_AGE_MS = 120000
+NAV_HARD_MAX_AGE_MS = 300000
 CAPTURE_INTERVAL_MS = 2500
 CAPTURE_INTERVAL_MAX_MS = 6000      # adaptive AIMD ceiling
 AIMD_SLOW_PROC_MS = 1500            # tick slower than this doubles the interval
 ETA_EVERY_FRAMES_DEFAULT = 2        # OCR every N analyzed frames (1..4)
+ETA_EVERY_FRAMES_INTERVAL_MS = 4500  # capture interval >= this -> OCR every frame
 GATE_CLEAR_STREAK = 2               # consecutive gate fails before clearing valid outputs
 PROC_SAMPLE_MAX = 50
 PROC_RECENT_MAX = 8
@@ -162,7 +163,7 @@ def nav_held_info(nav, now):
 def nav_active_now(nav, now):
     """Same navigation-only trigger used by carwith-hud (2 poll confirm is HUD-side).
 
-    Held guidance (source silent <= hold limit, e.g. 60 s stopped / 20 s moving)
+    Held guidance (source silent <= hold limit, e.g. 300 s stopped / dynamic 20..300 s moving)
     is still active navigation; held never resurfaces after holdUntil/hard max.
     """
     if not isinstance(nav, dict):
@@ -319,6 +320,7 @@ class VisionService:
             "captureIntervalMs": int(capture_interval_ms),
             "baseCaptureIntervalMs": int(capture_interval_ms),
             "etaEveryFrames": ETA_EVERY_FRAMES_DEFAULT,
+            "etaEveryFramesEffective": ETA_EVERY_FRAMES_DEFAULT,
             "badStreak": 0,
             "autoCalib": {
                 "enabled": False,
@@ -579,7 +581,7 @@ class VisionService:
         if doc.get("source") == "vision-lanes":
             doc["stale"] = bool(age > vision_lanes.LANE_STALE_MS)
         else:
-            limit = getattr(eta_ocr, "STALE_MS", 15000) if eta_ocr is not None else 15000
+            limit = getattr(eta_ocr, "STALE_MS", 20000) if eta_ocr is not None else 20000
             doc["stale"] = bool(age > limit)
         frame = doc.get("frame")
         if isinstance(frame, dict):
@@ -737,6 +739,14 @@ class VisionService:
         self.current_interval_ms = cur
         self.state["captureIntervalMs"] = int(cur)
 
+    def _eta_every_effective(self):
+        configured = max(1, min(4, int(self.eta_every_frames or ETA_EVERY_FRAMES_DEFAULT)))
+        interval = max(int(self.capture_interval_ms),
+                       int(self.current_interval_ms or self.capture_interval_ms))
+        if interval >= ETA_EVERY_FRAMES_INTERVAL_MS:
+            return 1
+        return configured
+
     def _set_screen_gate(self, gate, changed):
         self.state["screenGate"] = {
             "ok": bool(gate.get("ok")),
@@ -826,6 +836,7 @@ class VisionService:
         self.state["captureIntervalMs"] = int(self.current_interval_ms)
         self.state["baseCaptureIntervalMs"] = int(self.capture_interval_ms)
         self.state["etaEveryFrames"] = int(self.eta_every_frames)
+        self.state["etaEveryFramesEffective"] = int(self._eta_every_effective())
         self.state["badStreak"] = int(self.bad_streak)
 
         # State change into non-navigation: write one inactive result, no capture.
@@ -852,7 +863,7 @@ class VisionService:
 
         # Held navigation (source silent inside the hold window): do NOT capture
         # or recognise. lanes.json / eta.json keep their last values and age out
-        # naturally (HUD lanes max age 8 s, cluster ETA max age 15 s); no
+        # naturally (HUD lanes max age 14 s, cluster ETA max age 20 s); no
         # inactive/disabled doc is written so held semantics stay HUD-side.
         if held["held"]:
             self.last_lanes_enabled = bool(lanes_enabled)
@@ -1027,7 +1038,8 @@ class VisionService:
             lane_proc_ms = round((time.perf_counter() - lane_t0) * 1000.0, 2)
         # ETA OCR every eta.everyFrames analyzed frames (default 2); non-ETA
         # frames keep the previous eta.json untouched so its age grows naturally.
-        eta_every = max(1, min(4, int(self.eta_every_frames or ETA_EVERY_FRAMES_DEFAULT)))
+        eta_every = self._eta_every_effective()
+        self.state["etaEveryFramesEffective"] = int(eta_every)
         eta_due = (self._eta_analyzed_count % eta_every) == 0
         self._eta_analyzed_count += 1
         if eta_enabled:
@@ -1071,7 +1083,7 @@ class VisionService:
         if eta_doc is not None:
             eta_ok = eta_doc.get("active") is True
             er = eta_doc.get("rejectReason") or ""
-            if not eta_ok and er not in ("", "nav_inactive", "disabled", "roi_not_text"):
+            if not eta_ok and er not in ("", "nav_inactive", "disabled", "roi_not_text", "soft_pending"):
                 failed.append("eta")
         if failed:
             self.bad_streak += 1

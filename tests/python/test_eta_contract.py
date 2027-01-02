@@ -159,8 +159,29 @@ class EtaContractTests(unittest.TestCase):
         proc = self.make_proc()
         proc.matcher.match = lambda glyph: ("?", 0.5, 0.4)
         self.assert_null_failure(proc.process(full, now, True, "full", 0.9, {}, NAV), "low_confidence")
+        # soft_pending: km group with soft glyphs waits one frame for confirmation
+        proc = self.make_proc()
+        real_match = proc.matcher.match
+        state = {"first": True}
 
-    def test_stale_threshold_15000(self):
+        def soft_once(glyph):
+            ch, best, second = real_match(glyph)
+            if ch == "6" and state["first"]:
+                return ch, 0.71, 0.40
+            return ch, best, second
+
+        proc.matcher.match = soft_once
+        pend = proc.process(F.build_eta_full_frame(), now, True, "full", 0.9, {}, NAV)
+        self.assert_null_failure(pend, "soft_pending")
+        self.assertEqual(pend["checks"], {"present": True, "format": True, "range": True,
+                                          "continuity": True, "cross": True})
+        state["first"] = False
+        ok = proc.process(F.build_eta_full_frame(), now + 5000, True, "full", 0.9, {}, NAV)
+        self.assertTrue(ok["active"], ok.get("rejectReason"))
+        self.assertEqual(ok["remainingKm"], 8.6)
+
+    def test_stale_threshold_20000(self):
+        self.assertEqual(eta_ocr.STALE_MS, 20000)
         proc = self.make_proc()
         t0 = local_ms(2026, 12, 31, 12, 49)
         d1 = proc.process(F.build_eta_full_frame(), t0, True, "full", 0.9, {}, NAV)
@@ -173,20 +194,25 @@ class EtaContractTests(unittest.TestCase):
         self.assertEqual(d2["updatedAt"], t0 + 2000)
         self.assertEqual(d2["ageMs"], 2000)
         self.assertFalse(d2["stale"])
-        # failure at exactly 15 s: not stale yet (>15000)
-        d3 = proc.process(hide, t0 + 15000, True, "full", 0.9, {}, NAV)
-        self.assertEqual(d3["ageMs"], 15000)
+        # failure at exactly 15 s: still inside the 20 s window (was stale at 15 s before v0.11.5)
+        d3a = proc.process(hide, t0 + 15000, True, "full", 0.9, {}, NAV)
+        self.assertEqual(d3a["ageMs"], 15000)
+        self.assertFalse(d3a["stale"])
+        self.assertEqual(d3a["rejectReason"], "ocr_missing")
+        # failure at exactly 20 s: not stale yet (>20000)
+        d3 = proc.process(hide, t0 + 20000, True, "full", 0.9, {}, NAV)
+        self.assertEqual(d3["ageMs"], 20000)
         self.assertFalse(d3["stale"])
         self.assertEqual(d3["rejectReason"], "ocr_missing")
-        # > 15 s: stale overrides rejectReason
-        d4 = proc.process(hide, t0 + 15001, True, "full", 0.9, {}, NAV)
+        # > 20 s: stale overrides rejectReason
+        d4 = proc.process(hide, t0 + 20001, True, "full", 0.9, {}, NAV)
         self.assert_null_failure(d4, "stale")
         self.assertTrue(d4["stale"])
-        self.assertEqual(d4["ageMs"], 15001)
+        self.assertEqual(d4["ageMs"], 20001)
         # success refreshes timestamp/age
         d5 = proc.process(F.build_eta_full_frame(line1="13分钟 8.6公里", line2="下午1:02到达"),
-                          t0 + 15001, True, "full", 0.9, {}, NAV)
-        # continuity compared to t0 sample: gap 15001 > 6000 -> baseline reset; cross uses now 12:49:15 + 13 = 13:02
+                          t0 + 20001, True, "full", 0.9, {}, NAV)
+        # continuity compared to t0 sample: gap 20001 > 6000 -> baseline reset; cross uses now 12:49:20 + 13 = 13:02
         self.assertTrue(d5["active"], d5.get("rejectReason"))
         self.assertEqual(d5["ageMs"], 0)
         self.assertFalse(d5["stale"])

@@ -45,6 +45,17 @@ MIN_BRIGHT_FG = 20
 CONF_THRESHOLD = 0.65
 STATE_CONF_MIN = 0.80
 TEMPLATE_SCORE_MIN = 0.55
+CELL_SCORE_HARD_MIN = 0.40
+CELL_WEAK_MARGIN_MIN = 0.08
+CELL_WEAK_MAX = 1
+CELL_WEAK_AVG_T_MIN = 0.50
+CELL_WEAK_CONF_MIN = 0.70
+COLOR_CLUSTER_BIN_DEG = 10
+COLOR_CLUSTER_GAP_DEG = 30
+COLOR_SIGNIFICANT_SHARE_MIN = 0.15
+COLOR_NON_UI_SHARE_MAX = 0.60
+COLOR_UI_HUE_RANGES = ((20.0, 45.0), (95.0, 160.0), (195.0, 245.0))
+COLOR_UI_VALUE_MIN = 120.0
 HOLD_MS = 1500
 LANE_STALE_MS = 5000
 STABLE_FRAMES = 2
@@ -253,8 +264,38 @@ def _normalize_template(mask):
     return out
 
 
+def _erode_mask(mask):
+    """1 px erosion (8-neighbour) of a binary template mask."""
+    out = _blank()
+    for y in range(TEMPLATE_SIZE):
+        for x in range(TEMPLATE_SIZE):
+            if mask[y][x] < 0.5:
+                continue
+            ok = True
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    ny, nx = y + dy, x + dx
+                    if ny < 0 or ny >= TEMPLATE_SIZE or nx < 0 or nx >= TEMPLATE_SIZE:
+                        ok = False
+                        break
+                    if mask[ny][nx] < 0.5:
+                        ok = False
+                        break
+                if not ok:
+                    break
+            if ok:
+                out[y][x] = 1.0
+    return out
+
+
 TEMPLATES = _build_templates()
 TEMPLATES_NORM = {name: _normalize_template(mask) for name, mask in TEMPLATES.items()}
+# v0.11.5 multi-form templates: original + 1 px eroded (thinner) variant; the
+# cell score is the max over variants (real CarWith arrows vary stroke weight).
+TEMPLATES_VARIANTS = {
+    name: [TEMPLATES_NORM[name], _normalize_template(_erode_mask(mask))]
+    for name, mask in TEMPLATES.items()
+}
 TEMPLATE_NAMES = list(TEMPLATES.keys())
 TEMPLATE_FOLLOWS = {
     "straight_left": (["straight"], ["left"]),
@@ -307,15 +348,102 @@ def _template_iou(a, b, thr=0.3):
 
 
 def match_cell_template(norm_mask):
-    """Return sorted list of (kind, score) using IoU + NCC."""
+    """Return sorted list of (kind, score) using IoU + NCC.
+
+    v0.11.5: each template has an original and a 1 px eroded variant; the
+    score per kind is the max over its variants.
+    """
     scores = []
     for name in TEMPLATE_NAMES:
-        tmpl = TEMPLATES_NORM[name]
-        iou = _template_iou(norm_mask, tmpl)
-        ncc = max(0.0, _template_ncc(norm_mask, tmpl))
-        scores.append((name, 0.5 * iou + 0.5 * ncc))
+        best = -1.0
+        for tmpl in TEMPLATES_VARIANTS[name]:
+            iou = _template_iou(norm_mask, tmpl)
+            ncc = max(0.0, _template_ncc(norm_mask, tmpl))
+            score = 0.5 * iou + 0.5 * ncc
+            if score > best:
+                best = score
+        scores.append((name, best))
     scores.sort(key=lambda kv: -kv[1])
     return scores
+
+
+def _rgb_hue(r, g, b):
+    """HSV hue in degrees (0..360) and value (max channel)."""
+    mx = max(r, g, b)
+    mn = min(r, g, b)
+    if mx == mn:
+        return 0.0, float(mx)
+    d = float(mx - mn)
+    if mx == r:
+        h = ((g - b) / d) % 6.0
+    elif mx == g:
+        h = (b - r) / d + 2.0
+    else:
+        h = (r - g) / d + 4.0
+    return (h * 60.0) % 360.0, float(mx)
+
+
+def _colored_hue_stats(hues):
+    """Cluster colored foreground hues on a circular 10 deg histogram.
+
+    hues: list of (hue_deg, value). Returns {clusters:[{hue, share, ui}],
+    significant, nonUiShare, colored}.
+    """
+    n = len(hues)
+    if n <= 0:
+        return {"clusters": [], "significant": 0, "nonUiShare": 0.0, "colored": 0}
+    nbins = int(360 // COLOR_CLUSTER_BIN_DEG)
+    bin_count = [0] * nbins
+    bin_value = [0.0] * nbins
+    for (h, v) in hues:
+        idx = int(h // COLOR_CLUSTER_BIN_DEG) % nbins
+        bin_count[idx] += 1
+        bin_value[idx] += v
+    occupied = [i for i in range(nbins) if bin_count[i] > 0]
+    gap_bins = int(round(COLOR_CLUSTER_GAP_DEG / COLOR_CLUSTER_BIN_DEG))
+    # group occupied bins whose circular gap to the next occupied bin <= gap_bins
+    groups = []
+    if occupied:
+        cur = [occupied[0]]
+        for i in occupied[1:]:
+            if i - cur[-1] <= gap_bins:
+                cur.append(i)
+            else:
+                groups.append(cur)
+                cur = [i]
+        groups.append(cur)
+        # wrap-around merge of first and last groups on the hue circle
+        if len(groups) > 1 and (occupied[0] + nbins - occupied[-1]) <= gap_bins:
+            merged = groups[-1] + groups[0]
+            groups = [merged] + groups[1:-1]
+    clusters = []
+    for g in groups:
+        cnt = sum(bin_count[i] for i in g)
+        if cnt <= 0:
+            continue
+        sx = 0.0
+        sy = 0.0
+        vsum = 0.0
+        for i in g:
+            ang = math.radians((i + 0.5) * COLOR_CLUSTER_BIN_DEG)
+            sx += math.cos(ang) * bin_count[i]
+            sy += math.sin(ang) * bin_count[i]
+            vsum += bin_value[i]
+        hue = math.degrees(math.atan2(sy, sx)) % 360.0
+        mean_v = vsum / float(cnt)
+        ui = False
+        if mean_v >= COLOR_UI_VALUE_MIN:
+            for (lo, hi) in COLOR_UI_HUE_RANGES:
+                if lo <= hue <= hi:
+                    ui = True
+                    break
+        clusters.append({"hue": round(hue, 1), "share": round(cnt / float(n), 3),
+                         "value": round(mean_v, 1), "ui": bool(ui)})
+    clusters.sort(key=lambda c: -c["share"])
+    significant = sum(1 for c in clusters if c["share"] >= COLOR_SIGNIFICANT_SHARE_MIN)
+    non_ui = sum(c["share"] for c in clusters if not c["ui"])
+    return {"clusters": clusters, "significant": int(significant),
+            "nonUiShare": round(non_ui, 3), "colored": int(n)}
 
 
 # ---------- ROI pixel extraction / analysis ----------
@@ -426,8 +554,11 @@ def analyze_roi(frame, roi_px, opts=None):
         "perimeterMin": PERIMETER_MIN, "perimeterTol": PERIMETER_TOL, "borderInset": BORDER_INSET,
         "rimMode": "strip", "dualBg": True, "rimWidthFrac": RIM_WIDTH_FRAC,
         "rimRowRejectFrac": RIM_ROW_REJECT_FRAC, "rimExtremeFrac": RIM_EXTREME_FRAC,
+        "coloredGuard": "count",
     }
     if isinstance(opts, dict):
+        if opts.get("coloredGuard") in ("count", "hue"):
+            cfg["coloredGuard"] = opts.get("coloredGuard")
         v = opts.get("perimeterMin")
         if isinstance(v, (int, float)) and not isinstance(v, bool) and 0.0 < v <= 1.0:
             cfg["perimeterMin"] = float(v)
@@ -663,6 +794,7 @@ def analyze_roi(frame, roi_px, opts=None):
     colored = 0
     bright = 0
     bright_lum = bg_luma + BRIGHT_REL_DELTA
+    colored_hues = []
     for i in fg_idx:
         y, x = divmod(i, w)
         if x < minx: minx = x
@@ -673,6 +805,8 @@ def analyze_roi(frame, roi_px, opts=None):
         sat = saturation(r, g, b)
         if sat >= 0.40 and not (r > 190 and g > 190 and b > 190) and not (r > 200 and g > 130 and g < 190 and b < 130):
             colored += 1
+            if cfg["coloredGuard"] == "hue":
+                colored_hues.append(_rgb_hue(r, g, b))
         if L[i] >= bright_lum:
             bright += 1
     center_x = (minx + maxx + 1) / 2.0
@@ -682,17 +816,38 @@ def analyze_roi(frame, roi_px, opts=None):
         geometry_ok = False
     if abs(center_x - w / 2.0) > center_tol:
         geometry_ok = False
-    if colored > fg_count / 6.0:
-        geometry_ok = False
+    guard_mode = cfg["coloredGuard"]
+    colored_guard = {"coloredGuard": guard_mode, "colored": int(colored), "coloredClusters": []}
+    colored_reject_detail = ""
+    if guard_mode == "hue":
+        hue_stats = _colored_hue_stats(colored_hues)
+        colored_guard["coloredClusters"] = hue_stats["clusters"]
+        colored_guard["coloredSignificant"] = hue_stats["significant"]
+        colored_guard["coloredNonUiShare"] = hue_stats["nonUiShare"]
+        if colored > fg_count / 6.0:
+            # hue guard: pass coloured arrows / few accent colours, reject photo
+            # content (>=3 significant hue clusters or non-UI accents > 60%)
+            if hue_stats["significant"] >= 3:
+                geometry_ok = False
+                colored_reject_detail = "colored hue guard: %d significant hue clusters" % hue_stats["significant"]
+            elif hue_stats["nonUiShare"] > COLOR_NON_UI_SHARE_MAX:
+                geometry_ok = False
+                colored_reject_detail = "colored hue guard: non-UI accent share %.2f > %.2f" % (
+                    hue_stats["nonUiShare"], COLOR_NON_UI_SHARE_MAX)
+    else:
+        if colored > fg_count / 6.0:
+            geometry_ok = False
     if bright < MIN_BRIGHT_FG:
         geometry_ok = False
     if not geometry_ok:
-        return rej("geometry_reject", "geom",
-                   "fg guard failed ratio=%.4f centerOffset=%.1f colored=%d bright=%d" % (
-                       fg_ratio, abs(center_x - w / 2.0), colored, bright),
-                   fgRatio=round(fg_ratio, 4),
-                   quality={"geometryOk": False, "fgRatio": round(fg_ratio, 4),
-                            "perimeterMatch": round(perimeter, 3)})
+        detail = "fg guard failed ratio=%.4f centerOffset=%.1f colored=%d bright=%d" % (
+            fg_ratio, abs(center_x - w / 2.0), colored, bright)
+        if colored_reject_detail:
+            detail += "; " + colored_reject_detail
+        q = {"geometryOk": False, "fgRatio": round(fg_ratio, 4),
+             "perimeterMatch": round(perimeter, 3)}
+        q.update(colored_guard)
+        return rej("geometry_reject", "geom", detail, fgRatio=round(fg_ratio, 4), quality=q)
 
     # 6. column profile -> separators and cells
     col_count = [0] * w
@@ -892,7 +1047,8 @@ def analyze_roi(frame, roi_px, opts=None):
     cell_results = []
     tmpl_scores = []
     any_arrow = False
-    for cell in cells:
+    weak_cells = []
+    for cell_index, cell in enumerate(cells):
         idxs = cell["idxs"]
         area_cell = max(1, (cell["x1"] - cell["x0"]) * (cell["by1"] - cell["by0"]))
         ink = len(idxs)
@@ -918,11 +1074,24 @@ def analyze_roi(frame, roi_px, opts=None):
         scores = match_cell_template(mask)
         best_kind, best_score = scores[0]
         second = scores[1][1] if len(scores) > 1 else 0.0
+        weak_margin = best_score - second
+        weak = False
         if best_score < TEMPLATE_SCORE_MIN:
-            return rej("low_confidence", "classify",
-                       "cell template score %.2f < %.2f" % (best_score, TEMPLATE_SCORE_MIN),
-                       fgRatio=round(fg_ratio, 4),
-                       quality={"geometryOk": True, "cellWCV": round(cv, 3)})
+            # v0.11.5 weak-cell tolerance: a single cell in 0.40..0.55 with a
+            # clear margin may pass; anything lower or ambiguous is rejected.
+            if best_score < CELL_SCORE_HARD_MIN:
+                return rej("low_confidence", "classify",
+                           "cell template score %.2f < %.2f" % (best_score, CELL_SCORE_HARD_MIN),
+                           fgRatio=round(fg_ratio, 4),
+                           quality={"geometryOk": True, "cellWCV": round(cv, 3)})
+            if weak_margin < CELL_WEAK_MARGIN_MIN:
+                return rej("low_confidence", "classify",
+                           "weak cell margin %.3f < %.2f (score %.2f)" % (
+                               weak_margin, CELL_WEAK_MARGIN_MIN, best_score),
+                           fgRatio=round(fg_ratio, 4),
+                           quality={"geometryOk": True, "cellWCV": round(cv, 3)})
+            weak = True
+            weak_cells.append(cell_index)
         # cell luminance stats
         lums = sorted(L[i] for i in idxs)
         p95 = lums[int(round(0.95 * (len(lums) - 1)))]
@@ -936,16 +1105,26 @@ def analyze_roi(frame, roi_px, opts=None):
             follows, others = TEMPLATE_FOLLOWS[best_kind]
         else:
             follows, others = [best_kind], []
-        cell_results.append({
+        cell_entry = {
             "info": info, "follows": follows, "others": others, "hi": bool(hi),
             "kind": best_kind, "tmplScore": round(best_score, 3), "secondScore": round(second, 3),
             "contrast": round(contrast, 3), "brightRatio": round(bright_ratio, 3),
             "blocked": bool(blocked),
             "box": [cell["bx0"], cell["by0"], cell["bx1"], cell["by1"]],
-        })
+        }
+        if weak:
+            cell_entry["weak"] = True
+        cell_results.append(cell_entry)
         tmpl_scores.append(best_score)
         if not blocked:
             any_arrow = True
+
+    if len(weak_cells) > CELL_WEAK_MAX:
+        return rej("low_confidence", "classify",
+                   "weak cells %d > %d (%s)" % (len(weak_cells), CELL_WEAK_MAX, weak_cells),
+                   fgRatio=round(fg_ratio, 4),
+                   quality={"geometryOk": True, "cellWCV": round(cv, 3),
+                            "weakCells": list(weak_cells)})
 
     # baseline check over non-LABEL cells (v3: LABEL cells skip arrow baseline)
     base_cells = [c for c in cell_results if c["info"] not in ("LABEL", "ELLIPSIS")]
@@ -965,6 +1144,13 @@ def analyze_roi(frame, roi_px, opts=None):
 
     # 8. confidence composition
     avg_t = (sum(tmpl_scores) / len(tmpl_scores)) if tmpl_scores else 1.0
+    if weak_cells and avg_t < CELL_WEAK_AVG_T_MIN:
+        return rej("low_confidence", "classify",
+                   "weak cell path avg template score %.3f < %.2f (weak cells %s)" % (
+                       avg_t, CELL_WEAK_AVG_T_MIN, weak_cells),
+                   fgRatio=round(fg_ratio, 4),
+                   quality={"geometryOk": True, "cellWCV": round(cv, 3),
+                            "weakCells": list(weak_cells)})
     geom_score = (1.0 - min(1.0, cv / CELL_WIDTH_CV_MAX)) * 0.5 + (1.0 - min(1.0, baseline_dev / BASELINE_DEV_MAX)) * 0.5
     confidence = 0.55 * avg_t + 0.25 * min(1.0, perimeter) + 0.20 * geom_score
     confidence = max(0.0, min(1.0, confidence))
@@ -991,6 +1177,11 @@ def analyze_roi(frame, roi_px, opts=None):
         "rimRemoved": 1 if rim_removed else 0,
         "rimExtreme": bool(rim_extreme),
         "dualBg": bool(dual_bg),
+        "weakCells": list(weak_cells),
+        "weakPath": bool(weak_cells),
+        "confidenceThreshold": CELL_WEAK_CONF_MIN if weak_cells else CONF_THRESHOLD,
+        "coloredGuard": guard_mode,
+        "coloredClusters": colored_guard.get("coloredClusters", []),
     }
     return {
         "ok": True,
@@ -1051,7 +1242,8 @@ def quality_from_reject(rej):
     sub = rej.get("quality") if isinstance(rej.get("quality"), dict) else {}
     for key in ("geometryOk", "perimeterMatch", "fgRatio", "arrowCount", "brightRatio",
                 "cellWCV", "baselineDev", "highlightContrast", "borderTop2Coverage", "borderUniformity",
-                "rimRows", "fgRows", "rimRemoved", "rimExtreme", "dualBg"):
+                "rimRows", "fgRows", "rimRemoved", "rimExtreme", "dualBg",
+                "weakCells", "weakPath", "confidenceThreshold", "coloredGuard", "coloredClusters"):
         if key in sub:
             q[key] = sub[key]
         elif key in rej:
@@ -1080,6 +1272,7 @@ class LaneRecognizer:
             "rimWidthFrac": lane_cfg.get("rimWidthFrac", RIM_WIDTH_FRAC),
             "rimRowRejectFrac": lane_cfg.get("rimRowRejectFrac", RIM_ROW_REJECT_FRAC),
             "rimExtremeFrac": lane_cfg.get("rimExtremeFrac", RIM_EXTREME_FRAC),
+            "coloredGuard": lane_cfg.get("coloredGuard", "count"),
         }
         self.last_attempts = []
         self.last_reject = None
@@ -1191,7 +1384,7 @@ class LaneRecognizer:
              stable_frames, highlight_adopted, recommended,
              timestamp=None, lane_held=False, reason="", confidence_override=None,
              attempts=None, reject_stage="", bg_class="", bg_luma=None,
-             perimeter_match=None, detail=""):
+             perimeter_match=None, detail="", confidence_threshold=None):
         state = None
         if nav_active:
             if layout == "full":
@@ -1222,7 +1415,7 @@ class LaneRecognizer:
             "perimeterMatch": perimeter_match,
             "stateConfidence": round(float(state_confidence), 3),
             "confidence": round(float(confidence_override if confidence_override is not None else confidence), 3),
-            "confidenceThreshold": CONF_THRESHOLD,
+            "confidenceThreshold": round(float(confidence_threshold if confidence_threshold is not None else CONF_THRESHOLD), 3),
             "stableFrames": int(stable_frames),
             "highlightAdopted": bool(highlight_adopted),
             "recommendedLaneIndex": recommended,
@@ -1256,6 +1449,7 @@ class LaneRecognizer:
             attempts=attempts if attempts is not None else [],
             bg_class=cand.get("bgClass", ""), bg_luma=cand.get("bgLuma"),
             perimeter_match=cand.get("perimeterMatch", sub.get("perimeterMatch")),
+            confidence_threshold=cand.get("confidenceThreshold"),
         )
 
     def inactive_doc(self, now_ms, layout="unknown"):
@@ -1311,11 +1505,18 @@ class LaneRecognizer:
             cand, reject, attempted_roi = self.try_rois(frame, layout, state_confidence)
         attempts = list(self.last_attempts or [])
         reject_info = self.last_reject
-        if cand is not None and cand["confidence"] < CONF_THRESHOLD:
+        conf_thr = CONF_THRESHOLD
+        if cand is not None:
+            cand_quality0 = cand.get("quality") if isinstance(cand.get("quality"), dict) else {}
+            if cand_quality0.get("weakCells"):
+                conf_thr = CELL_WEAK_CONF_MIN
+                cand["confidenceThreshold"] = conf_thr
+        if cand is not None and cand["confidence"] < conf_thr:
             cand_quality = cand.get("quality") if isinstance(cand.get("quality"), dict) else {}
             reject_info = {
                 "reject": "low_confidence", "stage": "classify",
-                "detail": "confidence %.3f < %.2f" % (cand["confidence"], CONF_THRESHOLD),
+                "detail": "confidence %.3f < %.2f%s" % (cand["confidence"], conf_thr,
+                                                       " (weak cell path)" if conf_thr != CONF_THRESHOLD else ""),
                 "bgClass": cand.get("bgClass", ""), "bgLuma": cand.get("bgLuma"),
                 "perimeterMatch": cand.get("perimeterMatch", cand_quality.get("perimeterMatch")),
                 "fgRatio": cand_quality.get("fgRatio"),
@@ -1410,6 +1611,7 @@ class LaneRecognizer:
                 attempts=attempts,
                 bg_class=cand.get("bgClass", ""), bg_luma=cand.get("bgLuma"),
                 perimeter_match=cand.get("perimeterMatch", (cand.get("quality") or {}).get("perimeterMatch")),
+                confidence_threshold=cand.get("confidenceThreshold"),
             )
 
         # no valid candidate this frame

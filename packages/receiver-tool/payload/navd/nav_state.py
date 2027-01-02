@@ -6,6 +6,7 @@ with real CarWith/Amap captures before being treated as final semantics.
 """
 
 import copy
+import hashlib
 
 from common.carlife_protocol import (
     ProtobufError,
@@ -17,8 +18,13 @@ NAV_CANDIDATE_SERVICES = (0x10026, 0x10030)
 MAPPING_VERSION = "candidate-v0"
 STALE_MS = 6000
 HOLD_MOVING_MS = 20000
-HOLD_STOPPED_MS = 60000
+HOLD_STOPPED_MS = 300000
 STOP_SPEED_KMH = 5
+HOLD_MODE_DEFAULT = "dynamic"
+HOLD_SAFETY_DEFAULT = 1.5
+HOLD_MARGIN_MS_DEFAULT = 3000
+HOLD_SAFETY_RANGE = (1.0, 3.0)
+HOLD_MARGIN_RANGE_MS = (0, 30000)
 MAX_STRING = 256
 MAX_DISTANCE = 10000000
 
@@ -175,6 +181,8 @@ def _empty_state(source):
         "held": False,
         "holdMode": "",
         "holdUntil": 0,
+        "holdBudgetMs": 0,
+        "holdBaseMode": "",
         "sourceAgeMs": None,
         "source": source,
         "mappingVersion": MAPPING_VERSION,
@@ -208,11 +216,20 @@ class NavTracker:
 
     def __init__(self, stale_ms=STALE_MS, source="carwith-amap",
                  hold_moving_ms=HOLD_MOVING_MS, hold_stopped_ms=HOLD_STOPPED_MS,
-                 stop_speed_kmh=STOP_SPEED_KMH):
+                 stop_speed_kmh=STOP_SPEED_KMH, hold_mode=HOLD_MODE_DEFAULT,
+                 hold_safety=HOLD_SAFETY_DEFAULT, hold_margin_ms=HOLD_MARGIN_MS_DEFAULT,
+                 hold_dynamic_max_ms=None):
         self.stale_ms = int(stale_ms)
         self.hold_moving_ms = int(hold_moving_ms)
         self.hold_stopped_ms = int(hold_stopped_ms)
         self.stop_speed_kmh = float(stop_speed_kmh)
+        self.hold_mode = "static" if str(hold_mode).lower() == "static" else "dynamic"
+        self.hold_safety = max(HOLD_SAFETY_RANGE[0], min(HOLD_SAFETY_RANGE[1], float(hold_safety)))
+        self.hold_margin_ms = int(max(HOLD_MARGIN_RANGE_MS[0], min(HOLD_MARGIN_RANGE_MS[1], int(hold_margin_ms))))
+        if hold_dynamic_max_ms is None:
+            self.hold_dynamic_max_ms = self.hold_stopped_ms
+        else:
+            self.hold_dynamic_max_ms = int(max(self.hold_moving_ms, min(self.hold_stopped_ms, int(hold_dynamic_max_ms))))
         self.source = source
         self.state = _empty_state(source)
         self.last_update_ms = None
@@ -230,6 +247,8 @@ class NavTracker:
         state["held"] = False
         state["holdMode"] = ""
         state["holdUntil"] = 0
+        state["holdBudgetMs"] = 0
+        state["holdBaseMode"] = ""
         state["sourceAgeMs"] = None
         state["timestamp"] = int(now_ms)
         state["maneuver"] = _empty_state(self.source)["maneuver"]
@@ -263,6 +282,8 @@ class NavTracker:
                 self.state["held"] = False
                 self.state["holdMode"] = ""
                 self.state["holdUntil"] = 0
+                self.state["holdBudgetMs"] = 0
+                self.state["holdBaseMode"] = ""
                 self.state["sourceAgeMs"] = 0
                 self.state["timestamp"] = now_ms
                 self.state["raw"]["modules"] = modules
@@ -292,6 +313,8 @@ class NavTracker:
             self.state["held"] = False
             self.state["holdMode"] = ""
             self.state["holdUntil"] = 0
+            self.state["holdBudgetMs"] = 0
+            self.state["holdBaseMode"] = ""
             self.state["sourceAgeMs"] = 0
             self.state["timestamp"] = now_ms
             self.state["maneuver"]["actionCode"] = candidate["actionCode"]
@@ -305,7 +328,11 @@ class NavTracker:
             mime = image_mime(icon)
             if icon and mime:
                 self.junction_image = {"mime": mime, "bytes": bytes(icon)}
-                self.state["junctionImage"] = {"mime": mime, "bytes": len(icon)}
+                self.state["junctionImage"] = {
+                    "mime": mime,
+                    "bytes": len(icon),
+                    "sha1": hashlib.sha1(bytes(icon)).hexdigest(),
+                }
             else:
                 self.junction_image = None
                 self.state["junctionImage"] = None
@@ -333,12 +360,16 @@ class NavTracker:
 
         States:
           fresh : age <= stale_ms (stale=false, held=false)
-          held  : stale_ms < age <= hold limit (stale=true, held=true, fields kept)
-          clear : age > hold limit (all nav fields cleared, stale=true)
+          held  : stale_ms < age <= holdUntil (stale=true, held=true, fields kept)
+          clear : now > holdUntil (all nav fields cleared, stale=true)
 
-        The hold limit is hold_stopped_ms when a fresh vehicle speed says the car
-        is stopped (<= stop_speed_kmh), otherwise hold_moving_ms.  Events are
-        emitted only on state transitions (entering held, expiring to clear) so
+        v0.11.5 dynamic hold (default): fresh speed <= stop_speed_kmh holds for
+        hold_stopped_ms (300 s); otherwise limit = clamp(100/(v_eff/3.6)*1000 *
+        hold_safety + hold_margin_ms, hold_moving_ms, hold_stopped_ms) where
+        v_eff = max(v, stop_speed_kmh); missing/stale speed uses hold_moving_ms.
+        hold_mode='static' keeps the old stopped/moving two-window behaviour.
+        holdUntil is monotonic while held (never shrinks). Events are emitted
+        only on state transitions (entering held, expiring to clear) so
         consumers do not see per-tick event spam.
         """
         now_ms = int(now_ms)
@@ -353,26 +384,51 @@ class NavTracker:
             state["held"] = False
             state["holdMode"] = ""
             state["holdUntil"] = 0
+            state["holdBudgetMs"] = 0
+            state["holdBaseMode"] = ""
             state["sourceAgeMs"] = max(0, int(age))
             if was_held or was_stale:
                 return [{"event": "nav", "reason": "fresh", "state": self.snapshot()}]
             return []
 
-        stopped = False
-        if speed_fresh and isinstance(speed_kmh, (int, float)) and not isinstance(speed_kmh, bool):
-            stopped = float(speed_kmh) <= self.stop_speed_kmh
-        limit = self.hold_stopped_ms if stopped else self.hold_moving_ms
-        if age <= limit:
+        speed_ok = (speed_fresh and isinstance(speed_kmh, (int, float))
+                    and not isinstance(speed_kmh, bool))
+        stopped = bool(speed_ok and float(speed_kmh) <= self.stop_speed_kmh)
+        if self.hold_mode == "static":
+            limit = self.hold_stopped_ms if stopped else self.hold_moving_ms
+        else:
+            if stopped:
+                limit = self.hold_stopped_ms
+            elif speed_ok:
+                v_eff = max(float(speed_kmh), self.stop_speed_kmh)
+                if v_eff <= 0.0:
+                    v_eff = self.stop_speed_kmh
+                dyn = 100.0 / (v_eff / 3.6) * 1000.0 * self.hold_safety + self.hold_margin_ms
+                limit = int(max(self.hold_moving_ms, min(self.hold_dynamic_max_ms, dyn)))
+            else:
+                limit = self.hold_moving_ms
+        limit = int(max(0, limit))
+        # holdUntil is monotonic while held: a speed change may extend the
+        # budget but never shrinks an already granted deadline.
+        prev_until = 0
+        if state.get("held"):
+            prev_until = int(state.get("holdUntil") or 0)
+        new_until = int(self.last_update_ms + limit)
+        hold_until = max(prev_until, new_until) if prev_until > 0 else new_until
+        if now_ms <= hold_until:
             mode = "stopped" if stopped else "moving"
             entering = not bool(state.get("held"))
             state["stale"] = True
             state["held"] = True
             state["holdMode"] = mode
-            state["holdUntil"] = int(self.last_update_ms + limit)
+            state["holdUntil"] = int(hold_until)
+            state["holdBudgetMs"] = int(limit)
+            state["holdBaseMode"] = self.hold_mode
             state["sourceAgeMs"] = int(age)
             if entering:
                 return [{"event": "hold", "reason": "source_silent",
                          "holdMode": mode, "holdUntil": state["holdUntil"],
+                         "holdBudgetMs": int(limit), "holdBaseMode": self.hold_mode,
                          "state": self.snapshot()}]
             return []
 

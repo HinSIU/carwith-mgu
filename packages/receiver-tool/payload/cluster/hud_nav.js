@@ -11,6 +11,7 @@
  * Node 8.16.2 / ES2017 only.
  */
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
@@ -23,11 +24,11 @@ const mediaMod = require('./cluster_media.js');
 const { ClusterRender } = require('./cluster_render_client.js');
 
 const NAV_MAX_AGE_MS = 7000;
-const NAV_HARD_MAX_AGE_MS = 120000;
+const NAV_HARD_MAX_AGE_MS = 300000;
 const NAV_CONFIRM_POLLS = 2;
-const LANES_MAX_AGE_MS = 8000;
+const LANES_MAX_AGE_MS = 14000;
 const LANES_MAX_AGE_MIN_MS = 2000;
-const LANES_MAX_AGE_MAX_MS = 15000;
+const LANES_MAX_AGE_MAX_MS = 20000;
 const NAV_HARD_MAX_AGE_MIN_MS = 30000;
 const NAV_HARD_MAX_AGE_MAX_MS = 600000;
 const CLAIM_TOUCH_MS = 2000;
@@ -176,7 +177,7 @@ function lanesMaxAgeMs(tuning) {
 /**
  * Nav acceptance shared by hud / cluster-eta / vision:
  *   - active + maneuver(actionCode 1|2) required;
- *   - held===true && holdUntil > now && 0 <= age <= hardMax(120s) is VALID
+ *   - held===true && holdUntil > now && 0 <= age <= hardMax(300s) is VALID
  *     (held keeps rendering the last guidance while the source is silent);
  *   - otherwise stale===true || age outside [0, 7000] is stale_failsafe.
  * Held never advances the stage machine because nav.timestamp does not change.
@@ -257,7 +258,7 @@ function lanesValidCheck(lanes, now, navActive, settings, tuning) {
     if (lanes.active !== true) { out.reason = 'inactive'; return out; }
     if (lanes.displayable !== true) { out.reason = 'not_displayable'; return out; }
     // Source-side lanes.stale is diagnostic only; the HUD enforces its own age
-    // gate (lanesMaxAgeMs, default 8000 ms) against capturedAt.
+    // gate (lanesMaxAgeMs, default 14000 ms, clamp 2000..20000) against capturedAt.
     out.sourceStale = typeof lanes.stale === 'boolean' ? lanes.stale : null;
     if (lanes.state !== 'S1' && lanes.state !== 'S3') { out.reason = 'state'; return out; }
     if (lanes.navActive !== true || navActive !== true) { out.reason = 'nav_active'; return out; }
@@ -419,9 +420,11 @@ function createHudController(options) {
         claimNames: [],
         claimFailed: false,
         iconKey: '',
+        iconSha: '',
+        iconBytes: 0,
         navIcon: null,
         iconL0Sig: '',
-        iconL0: { usable: false, sig: '', mtimeMs: 0, navTs: 0, bytes: 0, decodedW: 0, decodedH: 0 },
+        iconL0: { usable: false, sig: '', sha1: '', mtimeMs: 0, navTs: 0, bytes: 0, decodedW: 0, decodedH: 0 },
         font: opts.font || null,
         fontLoaded: !!opts.font,
         stageEvaluated: false,
@@ -663,9 +666,12 @@ function createHudController(options) {
     function resetIconL0(nav, extra) {
         const navTs = nav ? Number(nav.timestamp) || 0 : 0;
         self.navIcon = null;
+        self.iconKey = '';
+        self.iconSha = '';
+        self.iconBytes = 0;
         self.iconL0Sig = '';
         self.iconL0 = Object.assign({
-            usable: false, sig: '', mtimeMs: 0, navTs: navTs, bytes: 0, decodedW: 0, decodedH: 0,
+            usable: false, sig: '', sha1: '', mtimeMs: 0, navTs: navTs, bytes: 0, decodedW: 0, decodedH: 0,
         }, extra || {});
     }
 
@@ -677,13 +683,71 @@ function createHudController(options) {
         if (j.mime === 'image/jpeg') file = args.iconJpg;
         else if (j.mime === 'image/png') file = args.icon;
         else { resetIconL0(nav, { bytes: Number(j.bytes) || 0 }); return; }
-        const fk = fileKey(file, fsImpl);
-        if (!fk) { resetIconL0(nav, { bytes: Number(j.bytes) || 0 }); return; }
-        let st;
-        try { st = fsImpl.statSync(file); } catch (e) { resetIconL0(nav, { bytes: Number(j.bytes) || 0 }); return; }
-        const mtime = st.mtime ? new Date(st.mtime).getTime() : 0;
         const navTs = Number(nav.timestamp) || 0;
-        const bytes = Number(st.size) || Number(j.bytes) || 0;
+        const declaredBytes = Number(j.bytes) || 0;
+        const sha = typeof j.sha1 === 'string' && /^[0-9a-f]{40}$/.test(j.sha1) ? j.sha1 : '';
+        if (sha) {
+            // v0.11.5 content-addressed icon identity (navd >= 0.11.5):
+            // freshness = nav sample declares this sha1 and the file matches it.
+            if (self.navIcon && self.iconSha === sha && self.iconBytes === declaredBytes) {
+                const sig = 'L0:' + sha + '|' + declaredBytes;
+                self.iconL0Sig = sig;
+                self.iconL0 = {
+                    usable: true, sig: sig, sha1: sha,
+                    mtimeMs: self.iconL0 ? self.iconL0.mtimeMs : 0,
+                    navTs: navTs, bytes: declaredBytes,
+                    decodedW: self.navIcon.w, decodedH: self.navIcon.h,
+                };
+                return;
+            }
+            let st = null;
+            try { st = fsImpl.statSync(file); } catch (e) { st = null; }
+            if (!st) { resetIconL0(nav, { sha1: sha, bytes: declaredBytes }); return; }
+            const mtime = st.mtime ? new Date(st.mtime).getTime() : 0;
+            if ((Number(st.size) || 0) !== declaredBytes) {
+                resetIconL0(nav, { sha1: sha, mtimeMs: mtime, bytes: declaredBytes });
+                return;
+            }
+            let raw = null;
+            try { raw = fsImpl.readFileSync(file); } catch (e) { raw = null; }
+            let actualSha = '';
+            if (raw) {
+                try { actualSha = crypto.createHash('sha1').update(raw).digest('hex'); } catch (e) { actualSha = ''; }
+            }
+            if (!raw || actualSha !== sha) {
+                resetIconL0(nav, { sha1: sha, mtimeMs: mtime, bytes: declaredBytes });
+                return;
+            }
+            self.iconSha = sha;
+            self.iconBytes = declaredBytes;
+            self.iconKey = '';
+            let decoded = null;
+            try { decoded = mediaMod.decodeCover(raw); } catch (e) { decoded = null; }
+            if (decoded && decoded.w >= 64 && decoded.h >= 64) self.navIcon = decoded;
+            else self.navIcon = null;
+            if (self.navIcon) self.iconL0Sig = 'L0:' + sha + '|' + declaredBytes;
+            else self.iconL0Sig = '';
+            self.iconL0 = {
+                usable: !!self.navIcon,
+                sig: self.iconL0Sig,
+                sha1: sha,
+                mtimeMs: mtime,
+                navTs: navTs,
+                bytes: declaredBytes,
+                decodedW: self.navIcon ? self.navIcon.w : 0,
+                decodedH: self.navIcon ? self.navIcon.h : 0,
+            };
+            return;
+        }
+        // Legacy navd without junctionImage.sha1: mtime-based freshness.
+        self.iconSha = '';
+        self.iconBytes = 0;
+        const fk = fileKey(file, fsImpl);
+        if (!fk) { resetIconL0(nav, { bytes: declaredBytes }); return; }
+        let st;
+        try { st = fsImpl.statSync(file); } catch (e) { resetIconL0(nav, { bytes: declaredBytes }); return; }
+        const mtime = st.mtime ? new Date(st.mtime).getTime() : 0;
+        const bytes = Number(st.size) || declaredBytes || 0;
         const fresh = mtime >= navTs - 1500 && mtime <= now + 1000;
         if (!fresh) { resetIconL0(nav, { mtimeMs: mtime, bytes: bytes }); return; }
         if (self.iconKey !== fk) {
@@ -700,6 +764,7 @@ function createHudController(options) {
         self.iconL0 = {
             usable: !!self.navIcon,
             sig: self.iconL0Sig,
+            sha1: '',
             mtimeMs: mtime,
             navTs: navTs,
             bytes: bytes,
@@ -875,6 +940,7 @@ function createHudController(options) {
             iconL0: {
                 usable: !!(self.iconL0 && self.iconL0.usable),
                 sig: (self.iconL0 && self.iconL0.sig) || '',
+                sha1: (self.iconL0 && self.iconL0.sha1) || '',
                 mtimeMs: (self.iconL0 && self.iconL0.mtimeMs) || 0,
                 navTs: (self.iconL0 && self.iconL0.navTs) || 0,
                 bytes: (self.iconL0 && self.iconL0.bytes) || 0,

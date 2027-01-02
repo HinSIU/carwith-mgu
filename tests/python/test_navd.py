@@ -115,31 +115,38 @@ class NavdServiceTests(unittest.TestCase):
             vehicle = Path(tmp) / "vehicle.json"
             service = NavStateService(Path(tmp), stale_ms=6000, clock=lambda: 1000)
             service.handle({"cmd": "observe", "service": 0x10030, "payloadHex": turn(120).hex(), "now": 1000})
-            # fresh vehicle speed 0 -> stopped hold 60 s
+            # fresh vehicle speed 0 -> stopped hold 300 s (5 minutes, dynamic hold)
             vehicle.write_text(json.dumps({"speedKmh": 0, "updatedAt": 7900}), encoding="utf-8")
             held = service.handle({"cmd": "tick", "now": 8000})
             self.assertEqual(held["events"][0]["holdMode"], "stopped")
-            self.assertEqual(held["state"]["holdUntil"], 1000 + 60000)
+            self.assertEqual(held["state"]["holdUntil"], 1000 + 300000)
+            self.assertEqual(held["state"]["holdBudgetMs"], 300000)
             self.assertTrue(read_state(tmp)["held"])
-            # still held near 60 s (speed fresh at t=60000)
+            # still held near 60 s (speed fresh at t=60000): 5 minute window
             vehicle.write_text(json.dumps({"speedKmh": 2, "updatedAt": 59900}), encoding="utf-8")
             still = service.handle({"cmd": "tick", "now": 60000})
             self.assertEqual(still["events"], [])
             self.assertTrue(still["state"]["held"])
             self.assertEqual(still["state"]["holdMode"], "stopped")
-            # expiry beyond 60 s
-            vehicle.write_text(json.dumps({"speedKmh": 2, "updatedAt": 60900}), encoding="utf-8")
-            expired = service.handle({"cmd": "tick", "now": 61001})
+            # still held at age 300 s
+            vehicle.write_text(json.dumps({"speedKmh": 2, "updatedAt": 300900}), encoding="utf-8")
+            still2 = service.handle({"cmd": "tick", "now": 301000})
+            self.assertEqual(still2["events"], [])
+            self.assertTrue(still2["state"]["held"])
+            # expiry beyond 300 s
+            vehicle.write_text(json.dumps({"speedKmh": 2, "updatedAt": 301900}), encoding="utf-8")
+            expired = service.handle({"cmd": "tick", "now": 301001})
             self.assertEqual(expired["events"][0]["reason"], "hold_expired")
             self.assertFalse(expired["state"]["active"])
 
-            # moving speed (30 km/h) -> 20 s hold limit
+            # moving speed (30 km/h) -> dynamic budget 100/(30/3.6)*1000*1.5+3000 = 21 s
             service.handle({"cmd": "observe", "service": 0x10030, "payloadHex": turn(120).hex(), "now": 100000})
             vehicle.write_text(json.dumps({"speedKmh": 30, "updatedAt": 106900}), encoding="utf-8")
             held = service.handle({"cmd": "tick", "now": 107000})
             self.assertEqual(held["events"][0]["holdMode"], "moving")
-            self.assertEqual(held["state"]["holdUntil"], 100000 + 20000)
-            self.assertEqual(service.handle({"cmd": "tick", "now": 120001})["events"][0]["reason"], "hold_expired")
+            self.assertEqual(held["state"]["holdUntil"], 100000 + 21000)
+            self.assertEqual(held["state"]["holdBudgetMs"], 21000)
+            self.assertEqual(service.handle({"cmd": "tick", "now": 121001})["events"][0]["reason"], "hold_expired")
 
             # stale vehicle updatedAt (>3000 ms) -> moving even if speed 0
             service.handle({"cmd": "observe", "service": 0x10030, "payloadHex": turn(120).hex(), "now": 200000})
@@ -220,12 +227,14 @@ class NavdServiceTests(unittest.TestCase):
                 "now": 1100,
             })
             self.assertTrue(observed["ok"])
+            import hashlib
+            sha = hashlib.sha1(png).hexdigest()
             self.assertEqual(observed["state"]["junctionImage"],
-                             {"mime": "image/png", "bytes": len(png)})
+                             {"mime": "image/png", "bytes": len(png), "sha1": sha})
             state = read_state(tmp)
             self.assertTrue(state["active"])
             self.assertEqual(state["distanceToManeuverMeters"], 120)
-            self.assertEqual(state["junctionImage"], {"mime": "image/png", "bytes": len(png)})
+            self.assertEqual(state["junctionImage"], {"mime": "image/png", "bytes": len(png), "sha1": sha})
             self.assertTrue(icon_path.is_file())
             self.assertEqual(icon_path.read_bytes(), png)
 
@@ -326,6 +335,80 @@ class NavdServiceTests(unittest.TestCase):
             self.assertTrue(result["ok"])
             self.assertTrue(read_state(runtime3)["active"])
             self.assertTrue((runtime3 / "nav-icon.png").is_file())
+
+    def test_icon_file_content_dedupe_and_nav_json_sha1(self):
+        import os
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = Path(tmp) / "run"
+            service = NavStateService(runtime, stale_ms=6000, clock=lambda: 1000,
+                                      icon_archive_dir=None)
+            icon_path = runtime / "nav-icon.png"
+            first = service.handle({"cmd": "observe", "service": 0x10030,
+                                    "payloadHex": icon_payload(distance=120, seed=5).hex(), "now": 1100})
+            self.assertTrue(first["ok"])
+            sha_a = first["state"]["junctionImage"]["sha1"]
+            st1 = read_state(runtime)
+            self.assertEqual(st1["junctionImage"]["sha1"], sha_a)
+            self.assertEqual(len(sha_a), 40)
+            mtime1 = os.stat(icon_path).st_mtime_ns
+            inode1 = os.stat(icon_path).st_ino
+            # same icon bytes, different distance and later timestamp (fresh
+            # state, not held): icon file is NOT rewritten (mtime unchanged)
+            second = service.handle({"cmd": "observe", "service": 0x10030,
+                                     "payloadHex": icon_payload(distance=80, seed=5).hex(), "now": 1500})
+            self.assertEqual(second["state"]["distanceToManeuverMeters"], 80)
+            self.assertEqual(second["state"]["junctionImage"]["sha1"], sha_a)
+            self.assertEqual(read_state(runtime)["junctionImage"]["sha1"], sha_a)
+            self.assertEqual(os.stat(icon_path).st_mtime_ns, mtime1,
+                             "identical icon bytes must not rewrite nav-icon.png")
+            self.assertEqual(icon_path.stat().st_ino, inode1)
+            # same icon while held: still not rewritten
+            service.handle({"cmd": "tick", "now": 1500 + 6001})
+            self.assertTrue(read_state(runtime)["held"])
+            self.assertEqual(os.stat(icon_path).st_mtime_ns, mtime1)
+            # icon bytes change -> written, sha1 changes in nav.json
+            third = service.handle({"cmd": "observe", "service": 0x10030,
+                                    "payloadHex": icon_payload(distance=70, seed=6).hex(), "now": 12000})
+            sha_b = third["state"]["junctionImage"]["sha1"]
+            self.assertNotEqual(sha_b, sha_a)
+            self.assertEqual(read_state(runtime)["junctionImage"]["sha1"], sha_b)
+            self.assertEqual(icon_path.read_bytes(), b"\x89PNG\r\n\x1a\n" + bytes([6]) * 8)
+            self.assertNotEqual(os.stat(icon_path).st_mtime_ns, mtime1)
+            # icon file missing -> rewritten even if bytes match last icon
+            icon_path.unlink()
+            service.handle({"cmd": "observe", "service": 0x10030,
+                            "payloadHex": icon_payload(distance=60, seed=6).hex(), "now": 12500})
+            self.assertTrue(icon_path.is_file())
+            self.assertEqual(icon_path.read_bytes(), b"\x89PNG\r\n\x1a\n" + bytes([6]) * 8)
+            # no icon -> junctionImage null
+            no_icon = service.handle({"cmd": "observe", "service": 0x10030,
+                                      "payloadHex": turn(50).hex(), "now": 13000})
+            self.assertIsNone(no_icon["state"]["junctionImage"])
+            self.assertIsNone(read_state(runtime)["junctionImage"])
+
+    def test_static_hold_mode_service(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            vehicle = Path(tmp) / "vehicle.json"
+            service = NavStateService(Path(tmp), stale_ms=6000, clock=lambda: 1000,
+                                      hold_mode="static", hold_stopped_ms=60000)
+            service.handle({"cmd": "observe", "service": 0x10030, "payloadHex": turn(120).hex(), "now": 1000})
+            vehicle.write_text(json.dumps({"speedKmh": 0, "updatedAt": 7900}), encoding="utf-8")
+            held = service.handle({"cmd": "tick", "now": 8000})
+            self.assertEqual(held["state"]["holdUntil"], 1000 + 60000)
+            self.assertEqual(held["state"]["holdBaseMode"], "static")
+            expired = service.handle({"cmd": "tick", "now": 61001})
+            self.assertEqual(expired["events"][0]["reason"], "hold_expired")
+            # default dynamic: holdUntil persists in nav.json while held
+            dyn_dir = Path(tmp) / "dyn"
+            service2 = NavStateService(dyn_dir, stale_ms=6000, clock=lambda: 1000)
+            service2.handle({"cmd": "observe", "service": 0x10030, "payloadHex": turn(120).hex(), "now": 1000})
+            (dyn_dir / "vehicle.json").write_text(json.dumps({"speedKmh": 8, "updatedAt": 7900}), encoding="utf-8")
+            held2 = service2.handle({"cmd": "tick", "now": 8000})
+            self.assertEqual(held2["state"]["holdUntil"], 1000 + 70500)
+            persisted = json.loads((Path(tmp) / "dyn" / "nav.json").read_text(encoding="utf-8"))
+            self.assertEqual(persisted["holdUntil"], 1000 + 70500)
+            self.assertEqual(persisted["holdBudgetMs"], 70500)
+            self.assertEqual(persisted["holdBaseMode"], "dynamic")
 
     def test_per_frame_commands_are_not_logged(self):
         # observe/tick/status are chatty per-frame commands: no journal log line

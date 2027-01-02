@@ -38,6 +38,22 @@ CHAR_GAP_MERGE_DEFAULT = 0.0
 VALLEY_RATIO_DEFAULT = 0.15
 EXPECTED_CHAR_W_FACTOR = 0.75
 SPLIT_MAX_WIDTH_FACTOR = 1.15
+# v0.11.5 character width model (per line, from kept components)
+CJK_WIDTH_FALLBACK_FACTOR = 0.9
+DIGIT_WIDTH_FACTOR = 0.58
+PUNCT_WIDTH_FRAC = 0.22
+PUNCT_HEIGHT_FRAC = 0.6
+CJK_WIDTH_MIN_FRAC = 0.85
+SPLIT_CJK_TOLERANCE = 1.05
+SPLIT_MIN_PIECE_FRAC = 0.35
+SOFT_NCC_MIN_DEFAULT = 0.60
+SOFT_MARGIN_MIN_DEFAULT = 0.015
+SOFT_MAX_GLYPHS_DEFAULT = 2
+SOFT_REPEAT_FRAMES_DEFAULT = 2
+ROW_LINE_INK_MIN_FRAC = 0.08
+SPANNING_BLANK_FRAC = 0.20
+SPANNING_TALL_FACTOR = 1.25
+SPANNING_MAX_DIAG = 8
 MAX_GLYPH_MATCHES = 32
 MAX_KEPT_COMPONENTS = 32
 SUBSET_KM = "0123456789.公里到达时"
@@ -47,7 +63,8 @@ SUBSET_FULL_LINE1 = "0123456789.<分钟公里到达时"
 SUBSET_FULL_LINE2 = SUBSET_ARRIVE
 EARLY_EXIT_NCC = 0.93
 EARLY_EXIT_MARGIN = 0.15
-STALE_MS = 15000
+STALE_MS = 20000
+SOFT_PENDING_MAX_MS = 30000
 CONTINUITY_GAP_MS = 6000
 MAX_KM_DELTA = 0.30
 MAX_ARRIVAL_DELTA_S = 120
@@ -65,6 +82,7 @@ REJECT_ENUM = (
     "ocr_missing", "format", "range", "continuity", "cross",
     "templates_missing", "templates_invalid", "low_confidence",
     "nav_inactive", "disabled", "stale", "roi_not_text", "not_nav_screen",
+    "soft_pending",
 )
 
 
@@ -85,6 +103,17 @@ def text_guard_metrics(mask_pixels, components, area_px):
         "maxCompRatio": round(max_comp_ratio, 4),
         "guard": bool(tripped),
     }
+
+
+def _median(values):
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    n = len(ordered)
+    mid = n // 2
+    if n % 2 == 1:
+        return float(ordered[mid])
+    return (ordered[mid - 1] + ordered[mid]) / 2.0
 
 
 def circular_minute_diff(a, b):
@@ -376,9 +405,21 @@ class EtaProcessor:
         vr = eta_cfg.get("valleyRatio", VALLEY_RATIO_DEFAULT)
         self.valley_ratio = max(0.01, min(0.5, float(vr))) if isinstance(vr, (int, float)) and not isinstance(vr, bool) else VALLEY_RATIO_DEFAULT
         self.multi_threshold = eta_cfg.get("multiThreshold", False) is True
+        self.soft_glyph = eta_cfg.get("softGlyph", True) is not False
+        sn = eta_cfg.get("softNccMin", SOFT_NCC_MIN_DEFAULT)
+        self.soft_ncc_min = max(0.4, min(0.78, float(sn))) if isinstance(sn, (int, float)) and not isinstance(sn, bool) else SOFT_NCC_MIN_DEFAULT
+        sm = eta_cfg.get("softMarginMin", SOFT_MARGIN_MIN_DEFAULT)
+        self.soft_margin_min = max(0.0, min(0.1, float(sm))) if isinstance(sm, (int, float)) and not isinstance(sm, bool) else SOFT_MARGIN_MIN_DEFAULT
+        sg = eta_cfg.get("softMaxGlyphs", SOFT_MAX_GLYPHS_DEFAULT)
+        self.soft_max_glyphs = max(0, min(4, int(sg))) if isinstance(sg, (int, float)) and not isinstance(sg, bool) else SOFT_MAX_GLYPHS_DEFAULT
+        sr = eta_cfg.get("softRepeatFrames", SOFT_REPEAT_FRAMES_DEFAULT)
+        self.soft_repeat_frames = max(1, min(4, int(sr))) if isinstance(sr, (int, float)) and not isinstance(sr, bool) else SOFT_REPEAT_FRAMES_DEFAULT
+        self.soft_pending = None
         self._seam_x = None
         self._last_components = []
         self._last_group_meta = {}
+        self._last_spanning = []
+        self._last_char_model = {}
         self.templates = None
         self.template_chars = None
         self.templates_error = ""
@@ -433,6 +474,16 @@ class EtaProcessor:
             self.valley_ratio = max(0.01, min(0.5, float(eta_cfg["valleyRatio"])))
         if "multiThreshold" in eta_cfg and isinstance(eta_cfg.get("multiThreshold"), bool):
             self.multi_threshold = eta_cfg["multiThreshold"]
+        if "softGlyph" in eta_cfg and isinstance(eta_cfg.get("softGlyph"), bool):
+            self.soft_glyph = eta_cfg["softGlyph"]
+        if "softNccMin" in eta_cfg and isinstance(eta_cfg.get("softNccMin"), (int, float)) and not isinstance(eta_cfg.get("softNccMin"), bool):
+            self.soft_ncc_min = max(0.4, min(0.78, float(eta_cfg["softNccMin"])))
+        if "softMarginMin" in eta_cfg and isinstance(eta_cfg.get("softMarginMin"), (int, float)) and not isinstance(eta_cfg.get("softMarginMin"), bool):
+            self.soft_margin_min = max(0.0, min(0.1, float(eta_cfg["softMarginMin"])))
+        if "softMaxGlyphs" in eta_cfg and isinstance(eta_cfg.get("softMaxGlyphs"), (int, float)) and not isinstance(eta_cfg.get("softMaxGlyphs"), bool):
+            self.soft_max_glyphs = max(0, min(4, int(eta_cfg["softMaxGlyphs"])))
+        if "softRepeatFrames" in eta_cfg and isinstance(eta_cfg.get("softRepeatFrames"), (int, float)) and not isinstance(eta_cfg.get("softRepeatFrames"), bool):
+            self.soft_repeat_frames = max(1, min(4, int(eta_cfg["softRepeatFrames"])))
 
     # ---------- diagnostics ----------
 
@@ -468,6 +519,18 @@ class EtaProcessor:
             "valleyRatio": getattr(self, "valley_ratio", VALLEY_RATIO_DEFAULT),
             "multiThreshold": bool(getattr(self, "multi_threshold", False)),
             "altThreshold": None,
+            "softGlyph": bool(getattr(self, "soft_glyph", True)),
+            "softNccMin": getattr(self, "soft_ncc_min", SOFT_NCC_MIN_DEFAULT),
+            "softMarginMin": getattr(self, "soft_margin_min", SOFT_MARGIN_MIN_DEFAULT),
+            "softMaxGlyphs": getattr(self, "soft_max_glyphs", SOFT_MAX_GLYPHS_DEFAULT),
+            "softRepeatFrames": getattr(self, "soft_repeat_frames", SOFT_REPEAT_FRAMES_DEFAULT),
+            "softGlyphs": [],
+            "bandMeta": {},
+            "spanningComponents": [],
+            "charModel": dict(getattr(self, "_last_char_model", {}) or {}),
+            "charModels": [],
+            "mergedComponents": 0,
+            "splitComponents": 0,
             "lastSuccessAt": getattr(self, "last_success_ts", None),
         }
 
@@ -484,6 +547,12 @@ class EtaProcessor:
         d["charGapMergePx"] = self.char_gap_merge_px
         d["valleyRatio"] = self.valley_ratio
         d["multiThreshold"] = bool(self.multi_threshold)
+        d["softGlyph"] = bool(self.soft_glyph)
+        d["softNccMin"] = self.soft_ncc_min
+        d["softMarginMin"] = self.soft_margin_min
+        d["softMaxGlyphs"] = self.soft_max_glyphs
+        d["softRepeatFrames"] = self.soft_repeat_frames
+        d["charModel"] = dict(getattr(self, "_last_char_model", {}) or {})
         d["lastSuccessAt"] = self.last_success_ts
         if extra:
             d.update(extra)
@@ -565,6 +634,15 @@ class EtaProcessor:
             doc["rejectReason"] = reason
             doc["detail"] = detail
             doc["diagnostics"] = diag
+            return doc
+        if reason == "soft_pending":
+            doc = self._base_doc(now_ms, layout, state, timestamp=now_ms)
+            doc["checks"] = dict(checks)
+            doc["rejectReason"] = reason
+            doc["detail"] = detail or ""
+            doc["diagnostics"] = diag
+            if roi_pct is not None:
+                doc["roi"] = self._roi_json(roi_pct)
             return doc
         ts = self.last_success_ts if self.last_success_ts else now_ms
         doc = self._base_doc(now_ms, layout, state, timestamp=ts)
@@ -795,20 +873,55 @@ class EtaProcessor:
                 r1 = yy
         return c0, c1, r0, r1
 
-    def _split_wide_candidate(self, mask, w, cand, band_h):
-        """Split a too-wide component aggregate at vertical-projection valleys."""
-        expected_w = max(6.0, band_h * EXPECTED_CHAR_W_FACTOR)
+    @staticmethod
+    def _char_width_model(comps, band_h):
+        """v0.11.5 per-line character width model from kept components."""
+        digit_w = max(4.0, float(band_h) * DIGIT_WIDTH_FACTOR)
+        full_h = [c for c in (comps or []) if (c["y1"] - c["y0"] + 1) >= 0.8 * band_h]
+        wide = sorted(float(c["x1"] - c["x0"] + 1) for c in full_h
+                      if (c["x1"] - c["x0"] + 1) >= CJK_WIDTH_MIN_FRAC * band_h)
+        if wide:
+            cjk_w = _median(wide)
+        else:
+            cjk_w = max(digit_w, float(band_h) * CJK_WIDTH_FALLBACK_FACTOR)
+        return {"cjkW": round(cjk_w, 2), "digitW": round(digit_w, 2)}
+
+    @staticmethod
+    def _pick_split_class(cw, cjk_w, digit_w):
+        """Choose the model width that best explains a too-wide candidate."""
+        k_d = max(2, int(round(cw / digit_w)))
+        k_c = max(2, int(round(cw / cjk_w)))
+        err_d = abs(cw - k_d * digit_w) / digit_w
+        err_c = abs(cw - k_c * cjk_w) / cjk_w
+        if err_d <= err_c:
+            return digit_w, k_d
+        return cjk_w, k_c
+
+    def _split_wide_candidate(self, mask, w, cand, band_h, cjk_w=None, digit_w=None):
+        """Split a too-wide component aggregate at vertical-projection valleys.
+
+        v0.11.5 width model: only split when the candidate is wider than
+        1.05 * the class width (so a real 30 px CJK glyph like 午 is never cut)
+        and keep pieces >= 0.35 * class width.
+        """
+        digit_w = float(digit_w) if digit_w else max(4.0, float(band_h) * DIGIT_WIDTH_FACTOR)
+        cjk_w = float(cjk_w) if cjk_w else max(digit_w, float(band_h) * CJK_WIDTH_FALLBACK_FACTOR)
         out = []
         queue = [dict(cand)]
-        min_piece = max(2, int(expected_w * 0.25))
+        splits = 0
         guard = 0
         while queue and guard < 32:
             guard += 1
             c = queue.pop(0)
             cw = c["x1"] - c["x0"] + 1
-            if cw <= expected_w * SPLIT_MAX_WIDTH_FACTOR:
+            if cw <= SPLIT_CJK_TOLERANCE * cjk_w:
                 out.append(c)
                 continue
+            class_w, _k = self._pick_split_class(float(cw), cjk_w, digit_w)
+            if cw <= SPLIT_CJK_TOLERANCE * class_w:
+                out.append(c)
+                continue
+            min_piece = max(2, int(math.floor(class_w * SPLIT_MIN_PIECE_FRAC)))
             cols = [0] * cw
             for yy in range(c["y0"], c["y1"] + 1):
                 base = yy * w
@@ -822,7 +935,7 @@ class EtaProcessor:
             for i in range(min_piece, cw - min_piece + 1):
                 if cols[i] <= thr:
                     # prefer the deepest valley; tie-break nearest expected width
-                    cand_key = (cols[i], abs(i - expected_w))
+                    cand_key = (cols[i], abs(i - class_w))
                     if best is None or cand_key < best[0]:
                         best = (cand_key, i)
             if best is None:
@@ -834,6 +947,7 @@ class EtaProcessor:
             if right_x0 > right_x1:
                 out.append(c)
                 continue
+            splits += 1
             for (px0, px1) in ((left_x0, left_x1), (right_x0, right_x1)):
                 c0, c1, r0, r1 = self._ink_extent(mask, w, px0, px1, c["y0"], c["y1"])
                 if c0 is None:
@@ -841,16 +955,23 @@ class EtaProcessor:
                 queue.append({"x0": c0, "x1": c1, "y0": r0, "y1": r1, "size": 0})
         out.extend(queue)
         out.sort(key=lambda q: q["x0"])
+        self._last_split_count = int(getattr(self, "_last_split_count", 0)) + splits
         return out
 
     def _components_glyphs(self, mask, alpha, w, h, band):
         ly0, ly1 = band
         bh = ly1 - ly0 + 1
         min_h = max(2.0, 0.25 * bh)
+        spanning = set()
+        for sc in self._last_spanning or []:
+            spanning.add((int(sc["x0"]), int(sc["x1"]), int(sc["y0"]), int(sc["y1"]), int(sc.get("size", 0))))
         comps = []
         for c in self._last_components or []:
             ov = min(c["y1"], ly1) - max(c["y0"], ly0) + 1
             if ov <= 0:
+                continue
+            key = (int(c["x0"]), int(c["x1"]), int(c["y0"]), int(c["y1"]), int(c.get("size", 0)))
+            if key in spanning:
                 continue
             hh = c["y1"] - c["y0"] + 1
             # keep small punctuation (e.g. '.'/'<') near the baseline; only
@@ -861,22 +982,40 @@ class EtaProcessor:
                 continue
             comps.append(c)
         comps.sort(key=lambda c: (c["x0"], c["y0"]))
+        if comps:
+            # effective text-line height from the non-spanning glyph components
+            # (a spanning block must not inflate bh / the width model)
+            ey0 = min(c["y0"] for c in comps)
+            ey1 = max(c["y1"] for c in comps)
+            bh = max(1, int(ey1 - ey0 + 1))
+        model = self._char_width_model(comps, bh)
+        cjk_w = model["cjkW"]
+        digit_w = model["digitW"]
         merged = []
         merge_px = self.char_gap_merge_px
-        expected_w = max(6.0, bh * EXPECTED_CHAR_W_FACTOR)
+        merged_count = 0
         for c in comps:
             do_merge = False
             if merged:
                 cur = merged[-1]
                 gap_px = c["x0"] - cur["x1"] - 1
-                if gap_px <= merge_px:
+                cw = c["x1"] - c["x0"] + 1
+                ch = c["y1"] - c["y0"] + 1
+                combined_w = max(cur["x1"], c["x1"]) - min(cur["x0"], c["x0"]) + 1
+                if gap_px < 0:
+                    # horizontally overlapping pieces are vertically stacked
+                    # strokes of the same character (e.g. 到/达/colon dots)
+                    punct = False
+                else:
+                    # punctuation (: .) to the right is never merged into the
+                    # preceding character
+                    punct = (cw <= PUNCT_WIDTH_FRAC * bh) and (ch < PUNCT_HEIGHT_FRAC * bh)
+                if not punct and gap_px <= merge_px and combined_w <= cjk_w:
                     do_merge = True
-                elif gap_px <= 2:
+                elif not punct and gap_px <= 2 and combined_w <= cjk_w:
                     # intra-character strokes (e.g. 到/达) may leave a 1-2 px
                     # gap; merge only when the union still fits one character.
-                    combined_w = max(cur["x1"], c["x1"]) - min(cur["x0"], c["x0"]) + 1
-                    if combined_w <= expected_w * SPLIT_MAX_WIDTH_FACTOR:
-                        do_merge = True
+                    do_merge = True
             if do_merge:
                 cur = merged[-1]
                 cur["x1"] = max(cur["x1"], c["x1"])
@@ -884,12 +1023,25 @@ class EtaProcessor:
                 cur["y0"] = min(cur["y0"], c["y0"])
                 cur["y1"] = max(cur["y1"], c["y1"])
                 cur["size"] += c["size"]
+                merged_count += 1
             else:
                 merged.append({"x0": c["x0"], "x1": c["x1"], "y0": c["y0"], "y1": c["y1"],
                                "size": c["size"]})
+        prev_split = int(getattr(self, "_last_split_count", 0))
+        self._last_split_count = 0
         candidates = []
         for m in merged:
-            candidates.extend(self._split_wide_candidate(mask, w, m, bh))
+            candidates.extend(self._split_wide_candidate(mask, w, m, bh, cjk_w=cjk_w, digit_w=digit_w))
+        split_count = int(getattr(self, "_last_split_count", 0))
+        self._last_split_count = prev_split
+        self._last_char_model = {
+            "cjkW": model["cjkW"], "digitW": model["digitW"],
+            "merged": merged_count, "split": split_count, "glyphs": len(candidates),
+        }
+        self._diag["charModel"] = dict(self._last_char_model)
+        self._diag.setdefault("charModels", []).append(dict(self._last_char_model, band=[ly0, ly1]))
+        self._diag["mergedComponents"] = int(self._diag.get("mergedComponents", 0)) + merged_count
+        self._diag["splitComponents"] = int(self._diag.get("splitComponents", 0)) + split_count
         glyphs = []
         for cand in sorted(candidates, key=lambda q: q["x0"]):
             x0 = max(0, cand["x0"])
@@ -902,7 +1054,16 @@ class EtaProcessor:
 
     def _line_spans(self, mask, alpha, w, h, filter_noise=None):
         filter_noise = self.filter_noise if filter_noise is None else filter_noise
-        rows = [any(mask[y * w:(y + 1) * w]) for y in range(h)]
+        # v0.11.5: pixel-count row projection (a single speckle pixel no longer
+        # creates a line row); solid blocks that span between lines are removed
+        # as spanning components below.
+        rc = [0] * h
+        for y in range(h):
+            base = y * w
+            rc[y] = sum(mask[base:base + w])
+        max_rc = max(rc) if rc else 0
+        row_min = max(2, int(ROW_LINE_INK_MIN_FRAC * max_rc))
+        rows = [rc[y] >= row_min for y in range(h)]
         lines = []
         last = -100
         y0 = None
@@ -919,7 +1080,10 @@ class EtaProcessor:
                     last = yy
         if y0 is not None:
             lines.append((y0, last))
-        band_meta = {"bandsBefore": len(lines), "droppedBands": 0, "expectedLineH": 0, "heights": []}
+        band_meta = {
+            "bandsBefore": len(lines), "droppedBands": 0, "expectedLineH": 0,
+            "heights": [], "rowMin": int(row_min), "maxRowInk": int(max_rc),
+        }
         if filter_noise and len(lines) > 1:
             heights = [b - a + 1 for (a, b) in lines]
             expected = max(heights)
@@ -930,7 +1094,70 @@ class EtaProcessor:
                 band_meta["expectedLineH"] = expected
                 band_meta["heights"] = heights
                 lines = kept_lines
+        # spanning components: a component that reaches into two adjacent bands,
+        # intrudes > 20% of its height into the blank rows between bands, or is
+        # clearly taller than a text glyph (solid block / icon) is marked and
+        # dropped from every band assignment; bands left with no normal ink are
+        # dropped as well.
+        spanning = []
+        comps = list(self._last_components or [])
+        if len(lines) >= 2 and comps:
+            gaps = []
+            for i in range(len(lines) - 1):
+                gy0 = lines[i][1] + 1
+                gy1 = lines[i + 1][0] - 1
+                if gy1 >= gy0:
+                    gaps.append((gy0, gy1))
+            tall_heights = [c["y1"] - c["y0"] + 1 for c in comps
+                            if (c["y1"] - c["y0"] + 1) >= 8]
+            typical_h = _median(tall_heights) if tall_heights else 24.0
+            tall_max = SPANNING_TALL_FACTOR * typical_h if typical_h > 0 else 1e9
+            for c in comps:
+                hh = c["y1"] - c["y0"] + 1
+                if hh <= 0:
+                    continue
+                spans_two = False
+                for i in range(len(lines) - 1):
+                    if c["y0"] < lines[i][1] and c["y1"] > lines[i + 1][0]:
+                        spans_two = True
+                        break
+                gap_overlap = 0
+                for (gy0, gy1) in gaps:
+                    ov = min(c["y1"], gy1) - max(c["y0"], gy0) + 1
+                    if ov > gap_overlap:
+                        gap_overlap = ov
+                intrudes = gap_overlap > SPANNING_BLANK_FRAC * hh
+                if spans_two or intrudes or hh > tall_max:
+                    spanning.append(c)
+            if spanning:
+                span_keys = set((int(c["x0"]), int(c["x1"]), int(c["y0"]), int(c["y1"]),
+                                 int(c.get("size", 0))) for c in spanning)
+                normal = [c for c in comps
+                          if (int(c["x0"]), int(c["x1"]), int(c["y0"]), int(c["y1"]),
+                              int(c.get("size", 0))) not in span_keys]
+                kept_lines = []
+                for band in lines:
+                    has_ink = False
+                    for c in normal:
+                        if min(c["y1"], band[1]) - max(c["y0"], band[0]) + 1 > 0:
+                            has_ink = True
+                            break
+                    if has_ink:
+                        kept_lines.append(band)
+                if len(kept_lines) != len(lines):
+                    band_meta["droppedBandsSpanning"] = len(lines) - len(kept_lines)
+                    lines = kept_lines
+                band_meta["typicalGlyphH"] = round(float(typical_h), 2)
+        self._last_spanning = spanning
+        band_meta["bandsAfter"] = len(lines)
+        band_meta["spanning"] = len(spanning)
         self._last_band_meta = band_meta
+        self._diag["bandMeta"] = dict(band_meta)
+        self._diag["spanningComponents"] = [
+            {"x0": int(c["x0"]), "x1": int(c["x1"]), "y0": int(c["y0"]), "y1": int(c["y1"]),
+             "size": int(c.get("size", 0))}
+            for c in spanning[:SPANNING_MAX_DIAG]
+        ]
         out = []
         use_components = self.segment_mode == "components" and self._last_components
         for (ly0, ly1) in lines:
@@ -983,6 +1210,11 @@ class EtaProcessor:
         chars = []
         scores = []
         matches = []
+        soft_list = []
+        strong_count = 0
+        soft_count = 0
+        soft_max_glyphs = int(self.soft_max_glyphs)
+        allow_soft = bool(self.soft_glyph) and soft_max_glyphs > 0
         first_err = None
         first_detail = None
         matcher = self.matcher
@@ -996,7 +1228,11 @@ class EtaProcessor:
                          "x0": int(g["x0"]), "x1": int(g["x1"])}
                 if len(matches) < MAX_GLYPH_MATCHES:
                     matches.append(entry)
-                if best < self.ncc_min or (best - second) < NCC_MARGIN:
+                margin = best - second
+                is_strong = (best >= self.ncc_min and margin >= NCC_MARGIN)
+                is_soft = (not is_strong and allow_soft and best >= self.soft_ncc_min
+                           and margin >= self.soft_margin_min)
+                if not is_strong and not is_soft:
                     if first_err is None:
                         first_err = "low_confidence"
                         first_detail = {"char": ch, "best": round(best, 3), "second": round(second, 3)}
@@ -1005,14 +1241,34 @@ class EtaProcessor:
                 scores.append(best)
                 g["char"] = ch
                 g["score"] = best
+                if is_strong:
+                    strong_count += 1
+                    g["tier"] = "strong"
+                else:
+                    soft_count += 1
+                    soft_list.append({"char": ch, "best": round(best, 3), "second": round(second, 3),
+                                      "x0": int(g["x0"]), "x1": int(g["x1"])})
+                    g["tier"] = "soft"
         finally:
             if callable(set_candidates):
                 set_candidates(None)
         line["matches"] = matches
         line["text"] = "".join(chars)
         line["avgScore"] = (sum(scores) / float(len(scores))) if scores else 0.0
-        if first_err:
+        line["softCount"] = int(soft_count)
+        line["strongCount"] = int(strong_count)
+        line["softChars"] = soft_list
+        if first_err is not None:
             return None, first_err, first_detail
+        if soft_count > 0:
+            self._diag.setdefault("softGlyphs", []).extend(soft_list[:max(0, MAX_GLYPH_MATCHES - len(self._diag.get("softGlyphs", [])))])
+        if soft_count > soft_max_glyphs:
+            detail = {"reason": "soft_glyphs_over_limit", "soft": soft_count, "max": soft_max_glyphs}
+            return None, "low_confidence", detail
+        if strong_count < 2:
+            detail = {"reason": "strong_anchors_insufficient", "strong": strong_count,
+                      "strongChar": line.get("text", ""), "soft": soft_count}
+            return None, "low_confidence", detail
         return line["text"], "", ""
 
     # ---------- parsing ----------
@@ -1106,8 +1362,10 @@ class EtaProcessor:
             epoch -= 86400
         return epoch
 
-    def _check_and_doc(self, now_ms, layout, roi_px, frame_info, line_texts, glyph_scores, nav):
+    def _check_and_doc(self, now_ms, layout, roi_px, frame_info, line_texts, glyph_scores, nav,
+                       soft_info=None):
         checks = self._checks_false()
+        soft_info = soft_info if isinstance(soft_info, dict) else {}
         now_s = int(now_ms // 1000)
         roi_json = self._roi_json(roi_px)
         full = layout == "full"
@@ -1208,6 +1466,24 @@ class EtaProcessor:
             return fail("cross", "cross check failed: arrival %02d:%02d vs now+%d differs > %d min" % (
                 hh24, mm, t_val, CROSS_TOLERANCE_MIN))
 
+        # v0.11.5 soft-glyph confirmation: a km/km-line reading that uses soft
+        # glyphs is held pending until the next frame reproduces the same km
+        # token (or a stronger read arrives). Other groups accept immediately
+        # with a naturally lowered confidence.
+        if soft_info.get("kmSoft"):
+            prev = self.soft_pending if isinstance(self.soft_pending, dict) else None
+            same = bool(prev is not None and prev.get("km") == d_tok
+                        and 0 <= now_ms - int(prev.get("at", -10 ** 12)) <= SOFT_PENDING_MAX_MS)
+            if not same:
+                self.soft_pending = {"km": d_tok, "at": now_ms, "layout": layout}
+                detail = "soft_pending: km group '%s' uses soft glyphs, awaiting confirmation" % d_tok
+                self.last_detail = detail
+                return self._fail_doc(now_ms, layout, "soft_pending", checks, roi_json, detail,
+                                      "soft_pending", self._diag_snapshot("soft_pending", detail))
+            self.soft_pending = None
+        else:
+            self.soft_pending = None
+
         # success
         avg_score = sum(glyph_scores) / float(max(1, len(glyph_scores)))
         confidence = round(min(avg_score, 0.95), 3)
@@ -1230,7 +1506,10 @@ class EtaProcessor:
             "rejectReason": "",
             "frame": dict(frame_info),
             "detail": "",
-            "diagnostics": self._diag_snapshot("ok", ""),
+            "diagnostics": self._diag_snapshot("ok", "", {
+                "softUsed": int(soft_info.get("softUsed", 0)),
+                "softPendingConfirmed": bool(soft_info.get("kmSoft")),
+            }),
         })
         return doc
 
@@ -1295,6 +1574,7 @@ class EtaProcessor:
         saved_meta = self._last_read_meta
         saved_comps = self._last_components
         saved_band = self._last_band_meta
+        saved_spanning = self._last_spanning
         saved_diag = self._diag
         try:
             self._diag = self._empty_diag()
@@ -1318,6 +1598,7 @@ class EtaProcessor:
             self._last_read_meta = saved_meta
             self._last_components = saved_comps
             self._last_band_meta = saved_band
+            self._last_spanning = saved_spanning
 
     def process(self, frame, now_ms, nav_active=True, layout="full", state_confidence=0.9,
                 display=None, nav=None, seam_x=None):
@@ -1351,6 +1632,9 @@ class EtaProcessor:
                        display=None, nav=None):
         self._diag = self._empty_diag()
         self._last_alt_ctx = None
+        self._last_char_model = {}
+        self._last_split_count = 0
+        self._last_spanning = []
         if frame is not None:
             self.last_frame_info = {"w": frame.w, "h": frame.h, "seq": frame.seq, "captureMs": frame.capture_ms}
         if not nav_active:
@@ -1455,7 +1739,12 @@ class EtaProcessor:
                 return self._fail_doc(now_ms, layout, reason, self._checks_false(), roi_json,
                                       detail_text, stage, self._diag_snapshot(stage, detail_text))
             texts = ["".join(g.get("char", "") for g in ln["glyphs"]) for ln in line_texts]
-            return self._check_and_doc(now_ms, layout, roi_px, dict(self.last_frame_info), texts, scores, nav)
+            soft_used = sum(int(ln.get("softCount", 0) or 0) for ln in line_texts)
+            # full line 1 carries both minutes and km: any soft glyph on it is
+            # treated like the split km group (needs next-frame confirmation).
+            km_soft = bool(line_texts and int(line_texts[0].get("softCount", 0) or 0) > 0)
+            return self._check_and_doc(now_ms, layout, roi_px, dict(self.last_frame_info), texts, scores,
+                                       nav, {"softUsed": soft_used, "kmSoft": km_soft})
 
         # split: one line, locate the three groups by large x gaps, then match
         # each group with its restricted character subset.
@@ -1477,11 +1766,13 @@ class EtaProcessor:
                                   detail, "split", self._diag_snapshot("split", detail))
         subsets = (SUBSET_KM, SUBSET_MIN, SUBSET_ARRIVE)
         group_texts = []
+        group_soft = []
         for gi, (a, b) in enumerate(ranges):
             sub = {"y0": line["y0"], "y1": line["y1"], "glyphs": line["glyphs"][a:b]}
             text, err, detail = self._ocr_line(sub, candidates=subsets[gi])
             self._diag["glyphMatches"].extend((sub.get("matches") or [])[:MAX_GLYPH_MATCHES])
             self._diag["glyphMatches"] = self._diag["glyphMatches"][:MAX_GLYPH_MATCHES]
+            group_soft.append(int(sub.get("softCount", 0) or 0))
             if err and first_err is None:
                 self.last_detail = str(detail)
                 first_err = ("low_confidence", "low_confidence %s" % (detail,), "ocr")
@@ -1494,13 +1785,15 @@ class EtaProcessor:
             else:
                 group_texts.append("".join(g.get("char", "") for g in sub["glyphs"] if "char" in g))
         self._diag["groups"] = list(group_texts)
+        self._diag["groupSoft"] = list(group_soft)
         line["text"] = "".join(group_texts)
         self._set_diag_lines(lines)
         if first_err is not None:
             reason, detail_text, stage = first_err
             return self._fail_doc(now_ms, layout, reason, self._checks_false(), roi_json,
                                   detail_text, stage, self._diag_snapshot(stage, detail_text))
-        return self._check_and_doc(now_ms, layout, roi_px, dict(self.last_frame_info), group_texts, scores, nav)
+        return self._check_and_doc(now_ms, layout, roi_px, dict(self.last_frame_info), group_texts, scores,
+                                   nav, {"softUsed": sum(group_soft), "kmSoft": bool(group_soft and group_soft[0] > 0)})
 
     def snapshot(self):
         return {

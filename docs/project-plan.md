@@ -1,7 +1,7 @@
-# CarWith MGU Bridge — 项目计划（v0.11.4-dev 基线）
+# CarWith MGU Bridge — 项目计划（v0.11.5-dev 基线）
 
 - 更新日期：2027-01-02
-- 当前基线：`v0.11.4-dev`（导航态 HUD 图标 / 中控视觉车道 / 仪表盘底部 ETA v6 对齐 xView；车机卡顿优化（CarWith 前台画面门控 + 重复帧快路径 + AIMD 降频 2.5 s + ETA 每 2 帧 + held 不抓帧）、移除 HUD banner 并改用路名/动作文案、partial 上传修复、autoCalib 默认关、netd/navd 诊断降载；基于 `v0.11.3-dev` 的停车静默保持、车道/ETA 识别与自动标定、长距离拆分与图标归档、重启诊断增强 A+B+C；最近正式发布 `v0.10.7`）
+- 当前基线：`v0.11.5-dev`（导航态 HUD 图标 / 中控视觉车道 / 仪表盘底部 ETA v6 对齐 xView；动态导航保持（动态 hold 默认启用、停止保持 5 分钟、消费者硬上限 300 s）、直道 modifier 1 不拆分 + full 纯路名副文案、navd 图标字节去重 + sha1、ETA 字宽模型/软字符两级门限/行分割/stale 20 s、车道多形态模板/单格弱容错/`coloredGuard` hue opt-in；基于 `v0.11.4-dev` 的卡顿优化（CarWith 前台画面门控 + 重复帧快路径 + AIMD 降频 2.5 s + ETA 每 2 帧 + held 不抓帧）、移除 HUD banner 并改用路名/动作文案、partial 上传修复、autoCalib 默认关、netd/navd 诊断降载；最近正式发布 `v0.10.7`）
 - 目标车型：2023 BMW G32 630GT，MGU / iDrive 7，带 HUD
 - 固件基线：`P18_23w44.2-1-3`
 - 手机基线：小米 CarWith `4.0.25-20261125`，CarLife+ `8.8.5`
@@ -27,6 +27,7 @@
 - v0.11.2-dev 实车调试包修复（HUD `status.txt` 结构化解析/车道内缩环双簇/ETA 诊断与噪声过滤/`vision_calib.py` 标定/调试包 10 服务补全）：[v0.11.2-changes.md](v0.11.2-changes.md)、[debug-20270101-rootcause.md](debug-20270101-rootcause.md)
 - v0.11.3-dev 停车静默保持/车道与 ETA 识别及自动标定/长距离拆分与图标归档/重启诊断 A+B+C：[v0.11.3-changes.md](v0.11.3-changes.md)、[reboot-diagnostics.md](reboot-diagnostics.md)
 - v0.11.4-dev 卡顿优化（CarWith 前台门控/重复帧快路径/降频）/去 HUD banner 与路名文案/partial 上传修复/autoCalib 默认关/诊断降载：[v0.11.4-changes.md](v0.11.4-changes.md)、[hud-design-plan.md](hud-design-plan.md)（§11）、[hud-implementation-notes.md](hud-implementation-notes.md)（§10）
+- v0.11.5-dev 动态导航保持/直道不拆与纯路名副文案/图标内容去重/ETA 字宽与软字符/行分割/车道多形态模板与弱容错：[v0.11.5-changes.md](v0.11.5-changes.md)、[hud-design-plan.md](hud-design-plan.md)（§12）、[hud-implementation-notes.md](hud-implementation-notes.md)（§11）、[v0.11.0-vehicle-verify.md](v0.11.0-vehicle-verify.md)（第 13 节）
 
 ---
 
@@ -233,7 +234,7 @@ HUD 后续只做 **导航相关数据展示**，不投放 CarLife 视频流、�
 - v0.10.2 `display` 配置校验修复：[v0.10.2-fixes.md](v0.10.2-fixes.md)
 - v0.10.3 开发变更：[v0.10.3-changes.md](v0.10.3-changes.md)
 - v0.10.6 顶部 ETA 删除/xView 旋钮/音频修复：[v0.10.6-changes.md](v0.10.6-changes.md)
-- v0.11.0 HUD/车道/底部 ETA、v0.11.1 底部 ETA v6 改版、v0.11.2 实车调试包修复、v0.11.3 停车静默保持/识别标定/长距离拆分/重启诊断与 v0.11.4 卡顿优化/前台门控/去 banner 路名文案：[v0.11.0-changes.md](v0.11.0-changes.md)、[v0.11.1-changes.md](v0.11.1-changes.md)、[v0.11.2-changes.md](v0.11.2-changes.md)、[v0.11.3-changes.md](v0.11.3-changes.md)、[v0.11.4-changes.md](v0.11.4-changes.md)、[debug-20270101-rootcause.md](debug-20270101-rootcause.md)、[reboot-diagnostics.md](reboot-diagnostics.md)
+- v0.11.0 HUD/车道/底部 ETA、v0.11.1 底部 ETA v6 改版、v0.11.2 实车调试包修复、v0.11.3 停车静默保持/识别标定/长距离拆分/重启诊断、v0.11.4 卡顿优化/前台门控/去 banner 路名文案与 v0.11.5 动态保持/直道不拆/图标去重/ETA 与车道修复：[v0.11.0-changes.md](v0.11.0-changes.md)、[v0.11.1-changes.md](v0.11.1-changes.md)、[v0.11.2-changes.md](v0.11.2-changes.md)、[v0.11.3-changes.md](v0.11.3-changes.md)、[v0.11.4-changes.md](v0.11.4-changes.md)、[v0.11.5-changes.md](v0.11.5-changes.md)、[debug-20270101-rootcause.md](debug-20270101-rootcause.md)、[reboot-diagnostics.md](reboot-diagnostics.md)
 - 顶部实际渲染预览：[top-bar-compass.png](top-bar-compass.png)
 - 项目进度：[progress.md](progress.md)
 - 第一阶段实施方案（历史）：[phase1-implementation-plan.md](phase1-implementation-plan.md)

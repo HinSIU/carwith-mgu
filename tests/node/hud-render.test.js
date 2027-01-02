@@ -468,6 +468,82 @@ const isDark = function (r, g, b, a) { return a > 100 && r < 60 && g < 60 && b <
     assert.strictEqual(count(hcv, 205, 84, 208, 108, isWhite), 0, 'half action clamped to layer width 208');
 }
 
+/* ---------- v0.11.5 straight (modifier 1) + scheme B road-name sub copy ---------- */
+{
+    // L2 straight action: orange straight icon + distance + 直行 + plain road sub copy
+    const straightState = function (over) {
+        return baseState(Object.assign({
+            profile: 'full', layout: 'L2', lanes: null,
+            kind: 'straight', variant: 'action', actionText: '直行', label: '直行',
+            goalHint: null, hintSource: 'roadName', hintText: '环城西路', roadName: '环城西路',
+            distanceInfo: layout.formatDistance(19000), progressQ: Math.round(19000 / 24600 * 64),
+        }, over || {}));
+    };
+    const st = straightState();
+    const out = render.renderState(st, font);
+    assert.deepStrictEqual(out.layers.map(function (l) { return l.name; }), ['main']);
+    const cv = out.byName.main.canvas;
+    // straight action icon at (4,42) size 104 is the ORANGE action recipe (L0 not used)
+    assert.ok(count(cv, 4, 42, 108, 146, isOrange) > 100, 'straight action main icon orange');
+    assert.ok(count(cv, 4, 42, 108, 146, isDark) > 50, 'straight action icon outline');
+    // no L0 icon even when navIcon is available (kind straight is not unknown)
+    assert.strictEqual(count(cv, 4, 42, 108, 146, function (r, g, b, a) { return g > 150 && r < 80 && b < 120 && a > 150; }), 0);
+    // distance 19 km (L2 baseline 122 size 60)
+    assert.ok(count(cv, 120, 66, 260, 132, isWhite) > 100, 'L2 distance 19');
+    assert.ok(count(cv, 190, 90, 260, 132, isBlue) > 5, 'distance unit km blue');
+    // action text 直行 at x=134 baseline 158 size 24 white
+    assert.ok(count(cv, 132, 136, 190, 164, isWhite) > 30, 'action 直行 white');
+    // scheme B: plain road name at subCopy (x=64, baseline=218) small blue #8EA6BF,
+    // left aligned, NO "随后" prefix and NO white action copy in the sub row
+    assert.ok(count(cv, 64, 202, 140, 224, isBlue) > 40, 'plain road name sub copy blue');
+    assert.strictEqual(count(cv, 60, 200, 244, 224, isWhite), 0, 'no white 随后/action in plain road sub copy');
+    // 4 CJK chars at 18px = 72px wide starting at x=64: nothing to the right of x=150
+    assert.strictEqual(count(cv, 150, 200, 244, 224, isBlue), 0, 'plain road text starts at subCopy.x (left aligned)');
+    assert.strictEqual(count(cv, 54, 200, 63, 224, isBlue), 0, 'nothing drawn left of subCopy.x');
+    // sub copy content is exactly the road name (hintText) and hintSig tracks it
+    assert.ok(render.hintSigOf(st).indexOf('roadName') >= 0);
+    assert.ok(render.hintSigOf(st).indexOf('环城西路') >= 0);
+    // distance change with straight + road name -> partial upload with subCopy rect
+    const st2 = straightState({ distanceInfo: layout.formatDistance(15000), progressQ: Math.round(15000 / 24600 * 64) });
+    const dm = render.diffMode(st, st2);
+    assert.strictEqual(dm.mode, 'partial');
+    assert.strictEqual(dm.rects.length, 3, 'distance + progress + road subCopy rects');
+    const subRect = dm.rects[2];
+    assert.ok(subRect.x <= 64 && subRect.x + subRect.w >= 240 && subRect.y <= 218 && subRect.y + subRect.h >= 218,
+        'subCopy rect covers the plain road name area');
+    const prect = render.partialRects(st2);
+    assert.strictEqual(prect.length, 3);
+    // road name change -> full redraw
+    const renamed = straightState({ hintText: '新路', roadName: '新路' });
+    assert.strictEqual(render.diffMode(st, renamed).mode, 'full', 'straight road name change -> full');
+    // long road name: 18 -> 16 px then ellipsis, stays inside subCopy.maxRight 240
+    const longRoad = '环城西路东段南段西段北段东段南段';
+    const lst = straightState({ hintText: longRoad, roadName: longRoad });
+    const lcv = render.renderState(lst, font).byName.main.canvas;
+    assert.ok(count(lcv, 62, 202, 244, 224, isBlue) > 40, 'long plain road drawn with ellipsis');
+    assert.strictEqual(count(lcv, 242, 198, 268, 226, isBlue) + count(lcv, 242, 198, 268, 226, isWhite), 0,
+        'long plain road stays inside subCopy.maxRight 240');
+    // L1 straight (lanes valid) also shows the plain road sub copy at subCopy.x=60 baseline 146
+    const l1 = straightState({ layout: 'L1', lanes: baseState().lanes });
+    const l1cv = render.renderState(l1, font).byName.main.canvas;
+    assert.ok(count(l1cv, 60, 130, 140, 152, isBlue) > 30, 'L1 plain road sub copy');
+    assert.strictEqual(count(l1cv, 56, 128, 228, 152, isWhite), 0, 'L1 plain road sub copy has no white text');
+    // L3 has no subCopy: plain road only drives the action/label, no sub copy row drawn
+    const l3 = straightState({ layout: 'L3' });
+    const l3cv = render.renderState(l3, font).byName.main.canvas;
+    assert.strictEqual(count(l3cv, 0, 190, 268, 240, isBlue), 0, 'L3 draws no plain road sub copy');
+    // half L2h keeps existing header logic (随后 + action + road) for goalHint, roadName-only
+    // header shows the road name text via hintText
+    const hst = baseState({
+        profile: 'half', layout: 'L2h', lanes: null, kind: 'straight', variant: 'action',
+        actionText: '直行', label: '直行', goalHint: null, hintSource: 'roadName',
+        hintText: '环城西路', roadName: '环城西路',
+        distanceInfo: layout.formatDistance(19000), progressQ: 49,
+    });
+    const hcv = render.renderState(hst, font).byName.main_h.canvas;
+    assert.ok(count(hcv, 0, 0, 204, 22, isWhite) > 20, 'half header shows road name');
+}
+
 /* ---------- PNG encode roundtrip ---------- */
 {
     const cv = render.renderState(baseState(), font).byName.main.canvas;

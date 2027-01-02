@@ -31,6 +31,7 @@ DEFAULT_LANE_CONFIG = {
     "rimWidthFrac": 0.32,
     "rimRowRejectFrac": 0.30,
     "rimExtremeFrac": 0.85,
+    "coloredGuard": "count",
 }
 DEFAULT_ETA_CONFIG = {
     "exclude": [],
@@ -42,6 +43,11 @@ DEFAULT_ETA_CONFIG = {
     "valleyRatio": 0.15,
     "multiThreshold": False,
     "everyFrames": 2,
+    "softGlyph": True,
+    "softNccMin": 0.60,
+    "softMarginMin": 0.015,
+    "softMaxGlyphs": 2,
+    "softRepeatFrames": 2,
 }
 DEFAULT_CALIB_CONFIG = {
     "autoDump": False,
@@ -161,6 +167,12 @@ def parse_config(config_path=None):
                         out["lane"][key] = v
                     else:
                         out["errors"].append("lane.%s ignored: %r" % (key, v))
+            if "coloredGuard" in lane:
+                v = lane.get("coloredGuard")
+                if v in ("count", "hue"):
+                    out["lane"]["coloredGuard"] = v
+                else:
+                    out["errors"].append("lane.coloredGuard ignored: %r" % (v,))
             for key, lo, hi in (("rimWidthFrac", 0.05, 0.9),
                                 ("rimRowRejectFrac", 0.05, 1.0),
                                 ("rimExtremeFrac", 0.5, 1.0)):
@@ -232,6 +244,28 @@ def parse_config(config_path=None):
                     out["eta"]["everyFrames"] = int(v)
                 else:
                     out["errors"].append("eta.everyFrames ignored: %r" % (v,))
+            for key in ("softGlyph",):
+                if key in eta:
+                    v = eta.get(key)
+                    if isinstance(v, bool):
+                        out["eta"][key] = v
+                    else:
+                        out["errors"].append("eta.%s ignored: %r" % (key, v))
+            for key, lo, hi in (("softNccMin", 0.4, 0.78),
+                                ("softMarginMin", 0.0, 0.1)):
+                if key in eta:
+                    v = eta.get(key)
+                    if _is_number(v) and lo <= float(v) <= hi:
+                        out["eta"][key] = float(v)
+                    else:
+                        out["errors"].append("eta.%s ignored: %r" % (key, v))
+            for key, lo, hi in (("softMaxGlyphs", 0, 4), ("softRepeatFrames", 1, 4)):
+                if key in eta:
+                    v = eta.get(key)
+                    if _is_number(v) and float(v) == int(v) and lo <= int(v) <= hi:
+                        out["eta"][key] = int(v)
+                    else:
+                        out["errors"].append("eta.%s ignored: %r" % (key, v))
 
     calib = cfg.get("calib")
     if calib is not None:
@@ -278,6 +312,11 @@ def effective_config(parsed):
         "valleyRatio": eta_parsed.get("valleyRatio", DEFAULT_ETA_CONFIG["valleyRatio"]),
         "multiThreshold": eta_parsed.get("multiThreshold", DEFAULT_ETA_CONFIG["multiThreshold"]),
         "everyFrames": eta_parsed.get("everyFrames", DEFAULT_ETA_CONFIG["everyFrames"]),
+        "softGlyph": eta_parsed.get("softGlyph", DEFAULT_ETA_CONFIG["softGlyph"]),
+        "softNccMin": eta_parsed.get("softNccMin", DEFAULT_ETA_CONFIG["softNccMin"]),
+        "softMarginMin": eta_parsed.get("softMarginMin", DEFAULT_ETA_CONFIG["softMarginMin"]),
+        "softMaxGlyphs": eta_parsed.get("softMaxGlyphs", DEFAULT_ETA_CONFIG["softMaxGlyphs"]),
+        "softRepeatFrames": eta_parsed.get("softRepeatFrames", DEFAULT_ETA_CONFIG["softRepeatFrames"]),
     }
     calib = dict(DEFAULT_CALIB_CONFIG)
     calib.update(parsed.get("calib") or {})

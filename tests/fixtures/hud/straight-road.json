@@ -1,0 +1,28 @@
+{
+  "name": "straight-road",
+  "profile": "auto",
+  "now": 1798700000000,
+  "display": {
+    "hud": true,
+    "hudShowLanes": true,
+    "hudGoalHint": true
+  },
+  "nav": {
+    "version": 1,
+    "active": true,
+    "stale": false,
+    "timestamp": 1798699999580,
+    "maneuver": {
+      "actionCode": 2,
+      "modifierCode": 1,
+      "roundaboutExit": 0
+    },
+    "distanceToManeuverMeters": 19000,
+    "segmentTotalMeters": 24600,
+    "roadName": "环城西路"
+  },
+  "vehicle": {
+    "speedKmh": 60,
+    "updatedAt": 1798699999900
+  }
+}

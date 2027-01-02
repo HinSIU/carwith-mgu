@@ -801,5 +801,205 @@ class RimDualBgSeamPaneTests(unittest.TestCase):
             self.assertEqual(eff["calib"]["autoDump"], False)
 
 
+class V0115LaneTests(unittest.TestCase):
+    def _patch_match(self, overrides):
+        """overrides: {call_index: [(kind, score), ...]}"""
+        real = vision_lanes.match_cell_template
+
+        def fake(mask):
+            idx = fake.calls
+            fake.calls += 1
+            if idx in overrides:
+                return list(overrides[idx])
+            return real(mask)
+
+        fake.calls = 0
+        vision_lanes.match_cell_template = fake
+        self.addCleanup(setattr, vision_lanes, "match_cell_template", real)
+
+    def test_template_variants_and_carwith_style_arrows(self):
+        self.assertEqual(len(vision_lanes.TEMPLATES_VARIANTS["straight"]), 2)
+        self.assertNotEqual(vision_lanes.TEMPLATES_VARIANTS["straight"][0],
+                            vision_lanes.TEMPLATES_VARIANTS["straight"][1])
+        for kinds, expect in [
+            (["straight", "left", "right"], [["straight"], ["left"], ["right"]]),
+            (["right", "straight", "left", "straight"],
+             [["right"], ["straight"], ["left"], ["straight"]]),
+            (["left", "straight"], [["left"], ["straight"]]),
+        ]:
+            fr = F.build_carwith_arrow_frame(kinds)
+            cand = vision_lanes.analyze_roi(fr, F.roi_px("laneFullCard"))
+            with self.subTest(kinds=kinds):
+                self.assertTrue(cand.get("ok"), cand)
+                self.assertEqual([l["follows"] for l in cand["lanes"]], expect)
+                self.assertEqual(cand["quality"]["weakCells"], [])
+        # negative fixtures still reject with the multi-form templates
+        for fr in (F.build_cover_menu_frame(), F.build_limit_circle_frame(),
+                   F.build_light_card_frame(), F.build_colored_card_frame(),
+                   F.build_road_spray_frame(), F.build_wide_spray_frame()):
+            cand = vision_lanes.analyze_roi(fr, F.roi_px("laneFullCard"))
+            if fr is None:
+                pass
+            self.assertFalse(cand.get("ok"), "negative must still reject")
+
+    def test_weak_cell_single_ok_and_limits(self):
+        frame = F.build_lane_frame(kinds=["straight", "left", "straight", "right"],
+                                   colors=["optional", "highlight", "optional", "optional"])
+        roi = F.roi_px("laneFullCard")
+        # 1 weak cell (0.50, margin 0.11) -> ok, weakCells=[1]
+        self._patch_match({1: [("left", 0.50), ("sharp_left", 0.39), ("slight_left", 0.3)]})
+        cand = vision_lanes.analyze_roi(frame, roi)
+        self.assertTrue(cand.get("ok"), cand)
+        self.assertEqual(cand["quality"]["weakCells"], [1])
+        self.assertTrue(cand["quality"]["weakPath"])
+        self.assertTrue(cand["cells"][1].get("weak"))
+        self.assertFalse(cand["cells"][0].get("weak", False))
+        self.assertEqual(cand["quality"]["confidenceThreshold"], 0.70)
+        self.assertEqual(cand["lanes"][1]["follows"], ["left"])
+        # recognizer uses the 0.70 gate on the weak path and still confirms in 2 frames
+        rec = vision_lanes.LaneRecognizer(LANE_ROIS)
+        vision_lanes.match_cell_template.calls = 0
+        d1 = rec.process(frame, 1000, True, "full", 0.9)
+        self.assertFalse(d1["active"])
+        self.assertEqual(d1["confidenceThreshold"], 0.70)
+        vision_lanes.match_cell_template.calls = 0
+        d2 = rec.process(frame, 3000, True, "full", 0.9)
+        self.assertTrue(d2["active"], d2.get("rejectReason"))
+        self.assertEqual(d2["confidenceThreshold"], 0.70)
+
+    def test_weak_cell_rejections(self):
+        frame4 = F.build_lane_frame(kinds=["straight", "left", "straight", "right"],
+                                    colors=["optional", "highlight", "optional", "optional"])
+        roi = F.roi_px("laneFullCard")
+        # 2 weak cells -> low_confidence
+        self._patch_match({
+            1: [("left", 0.51), ("sharp_left", 0.40), ("slight_left", 0.3)],
+            2: [("straight", 0.50), ("straight_left", 0.39), ("straight_right", 0.3)],
+        })
+        cand = vision_lanes.analyze_roi(frame4, roi)
+        self.assertFalse(cand.get("ok"))
+        self.assertEqual(cand.get("reject"), "low_confidence")
+        self.assertIn("weak cells 2 > 1", cand.get("detail", ""))
+        # weak margin below 0.08 -> low_confidence
+        self._patch_match({1: [("left", 0.50), ("sharp_left", 0.45), ("slight_left", 0.3)]})
+        cand = vision_lanes.analyze_roi(frame4, roi)
+        self.assertFalse(cand.get("ok"))
+        self.assertEqual(cand.get("reject"), "low_confidence")
+        self.assertIn("weak cell margin", cand.get("detail", ""))
+        # below hard min 0.40 -> low_confidence
+        self._patch_match({1: [("left", 0.35), ("sharp_left", 0.10), ("slight_left", 0.05)]})
+        cand = vision_lanes.analyze_roi(frame4, roi)
+        self.assertFalse(cand.get("ok"))
+        self.assertEqual(cand.get("reject"), "low_confidence")
+        self.assertIn("cell template score 0.35 < 0.40", cand.get("detail", ""))
+        # weak path average template score < 0.50 -> low_confidence
+        frame2 = F.build_lane_frame(kinds=["straight", "left"], colors=["highlight", "optional"])
+        self._patch_match({
+            0: [("straight", 0.55), ("straight_left", 0.30), ("straight_right", 0.25)],
+            1: [("left", 0.41), ("sharp_left", 0.30), ("slight_left", 0.25)],
+        })
+        cand = vision_lanes.analyze_roi(frame2, roi)
+        self.assertFalse(cand.get("ok"))
+        self.assertEqual(cand.get("reject"), "low_confidence")
+        self.assertIn("avg template score", cand.get("detail", ""))
+
+    def test_weak_path_confidence_gate_070_in_recognizer(self):
+        rec = vision_lanes.LaneRecognizer(LANE_ROIS)
+        roi = F.roi_px("laneFullCard")
+        cand = {
+            "ok": True, "roi_name": "laneFullCard", "roi": dict(roi, pct={"x": 6.0, "y": 15.5, "w": 36.0, "h": 15.0}),
+            "bgClass": "dark", "bgLuma": 24.0, "perimeterMatch": 0.9,
+            "lanes": [{"info": "NONE", "follows": ["straight"], "others": [], "hi": False}],
+            "signature": "fake|1|NONE:straight::0",
+            "confidence": 0.66, "geometryOk": True, "highlightAdopted": False,
+            "recommendedLaneIndex": None,
+            "quality": {"geometryOk": True, "weakCells": [0], "weakPath": True,
+                        "confidenceThreshold": 0.70},
+        }
+        rec.try_rois = lambda frame, layout, sc, seam_x=None: (dict(cand), "", roi)
+        rec.last_attempts = []
+        rec.last_reject = None
+
+        # 0.66 >= 0.65 (strong gate) but weak path requires 0.70 -> low_confidence
+        d1 = rec.process(None, 1000, True, "full", 0.9)
+        self.assertFalse(d1["active"])
+        self.assertEqual(d1["rejectReason"], "low_confidence")
+        self.assertIn("weak cell path", d1["detail"])
+        self.assertIn("0.660 < 0.70", d1["detail"])
+        # same candidate with confidence 0.71 passes the weak path (normal 2-frame confirm)
+        cand["confidence"] = 0.71
+        d2 = rec.process(None, 2000, True, "full", 0.9)
+        self.assertFalse(d2["active"])
+        self.assertEqual(d2["rejectReason"], "unstable")
+        d3 = rec.process(None, 3000, True, "full", 0.9)
+        self.assertTrue(d3["active"], d3.get("rejectReason"))
+        self.assertEqual(d3["confidenceThreshold"], 0.70)
+        self.assertEqual(d3["confidence"], 0.71)
+
+    def test_colored_guard_hue_opt_in_and_default_count(self):
+        hue_opts = {"coloredGuard": "hue"}
+        # single blue arrow, single green arrow, blue+green two-colour arrows:
+        # rejected by count (legacy default), accepted by hue guard
+        for colors, expect_first in [
+            ([(60, 120, 240), "optional", "highlight"], ["straight"]),
+            ([(70, 200, 100), "optional", "highlight"], ["straight"]),
+            ([(60, 120, 240), (70, 200, 100), "highlight"], ["straight"]),
+        ]:
+            fr = F.build_lane_frame(kinds=["straight", "left", "right"], colors=colors)
+            with self.subTest(first=colors[0]):
+                count_cand = vision_lanes.analyze_roi(fr, F.roi_px("laneFullCard"))
+                self.assertFalse(count_cand.get("ok"), "count guard keeps legacy reject")
+                self.assertEqual(count_cand.get("reject"), "geometry_reject")
+                self.assertIn("colored=", count_cand.get("detail", ""))
+                hue_cand = vision_lanes.analyze_roi(fr, F.roi_px("laneFullCard"), hue_opts)
+                self.assertTrue(hue_cand.get("ok"), hue_cand)
+                self.assertEqual(hue_cand["quality"]["coloredGuard"], "hue")
+                clusters = hue_cand["quality"]["coloredClusters"]
+                self.assertGreaterEqual(len(clusters), 1)
+                self.assertLessEqual(len([c for c in clusters if c["share"] >= 0.15]), 2)
+                for c in clusters:
+                    self.assertTrue(c["ui"], c)
+                self.assertEqual(hue_cand["lanes"][0]["follows"], expect_first)
+        # rainbow (>=3 significant non-UI hue clusters) -> rejected in hue mode
+        fr_rainbow = F.build_lane_frame(kinds=["straight", "left", "right"],
+                                        colors=[(230, 60, 60), (230, 220, 60), (170, 70, 220)])
+        cand = vision_lanes.analyze_roi(fr_rainbow, F.roi_px("laneFullCard"), hue_opts)
+        self.assertFalse(cand.get("ok"))
+        self.assertEqual(cand.get("reject"), "geometry_reject")
+        self.assertIn("colored hue guard", cand.get("detail", ""))
+        self.assertGreaterEqual(cand.get("quality", {}).get("coloredSignificant", 0), 3)
+        # 2 non-UI clusters with non-UI accent share > 60% -> rejected in hue mode
+        fr_two = F.build_lane_frame(kinds=["straight", "left", "right"],
+                                    colors=[(230, 60, 60), (170, 70, 220), "highlight"])
+        cand2 = vision_lanes.analyze_roi(fr_two, F.roi_px("laneFullCard"), hue_opts)
+        self.assertFalse(cand2.get("ok"))
+        self.assertEqual(cand2.get("reject"), "geometry_reject")
+        self.assertIn("non-UI accent share", cand2.get("detail", ""))
+        # colored photo/menu background negative still rejected in hue mode
+        for fr in (F.build_cover_menu_frame(), F.build_colored_card_frame()):
+            cand3 = vision_lanes.analyze_roi(fr, F.roi_px("laneFullCard"), hue_opts)
+            self.assertFalse(cand3.get("ok"))
+        # default guard is count (legacy behaviour)
+        self.assertEqual(vision_lanes.analyze_roi(F.build_lane_frame(), F.roi_px("laneFullCard"))
+                         ["quality"]["coloredGuard"], "count")
+
+    def test_colored_guard_config_validation_and_recognizer_opt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "vision-config.json"
+            cfg.write_text(json.dumps({"lane": {"coloredGuard": "rainbow"}}), encoding="utf-8")
+            parsed = vision_rois.parse_config(str(cfg))
+            self.assertNotIn("coloredGuard", parsed["lane"])
+            self.assertEqual(len(parsed["errors"]), 1)
+            self.assertIn("lane.coloredGuard", parsed["errors"][0])
+            cfg.write_text(json.dumps({"lane": {"coloredGuard": "hue"}}), encoding="utf-8")
+            rec = vision_lanes.LaneRecognizer(LANE_ROIS, str(cfg))
+            self.assertEqual(rec.analyze_opts["coloredGuard"], "hue")
+            self.assertEqual(rec.config_errors, [])
+            rec_default = vision_lanes.LaneRecognizer(LANE_ROIS)
+            self.assertEqual(rec_default.analyze_opts["coloredGuard"], "count")
+            eff = vision_rois.effective_config(vision_rois.parse_config(None))
+            self.assertEqual(eff["lane"]["coloredGuard"], "count")
+
+
 if __name__ == "__main__":
     unittest.main()

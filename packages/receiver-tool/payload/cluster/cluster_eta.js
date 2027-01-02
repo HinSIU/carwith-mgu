@@ -39,9 +39,9 @@ const LAYER_Z = 22;
 const DEFAULT_Y = 668;
 const Y_MIN = 600;
 const Y_MAX = 690;
-const ETA_MAX_AGE_MS = 15000;
+const ETA_MAX_AGE_MS = 20000;
 const NAV_MAX_AGE_MS = 7000;
-const NAV_HARD_MAX_AGE_MS = 120000;
+const NAV_HARD_MAX_AGE_MS = 300000;
 
 /* style v6 ("xview-v1") tokens and geometry (all in 400x40 layer pixels) */
 const C_WHITE = [242, 246, 251, 255];      // #F2F6FB value text

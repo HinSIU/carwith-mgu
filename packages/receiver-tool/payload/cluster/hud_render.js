@@ -110,7 +110,9 @@ function partialRects(state) {
     }
     const g = s.goalHint;
     const roadValid = !!(g && stageMod.validRoadName(g.roadName || ''));
-    if (g && s.hintSource === 'goalHint' && !roadValid) {
+    const roadSub = !g && s.hintSource === 'roadName' &&
+        !!stageMod.validRoadName(s.hintText || s.roadName || '');
+    if ((g && s.hintSource === 'goalHint' && !roadValid) || roadSub) {
         if (spec.subCopy) {
             const sc = spec.subCopy;
             const x0 = Math.max(0, Math.round(sc.x - 8));
@@ -201,11 +203,24 @@ function goalDistanceInfo(state) {
 
 function drawSubCopy(cv, font, spec, state) {
     if (!spec.subCopy) return;
-    const g = state.goalHint;
-    if (!g || state.hintSource !== 'goalHint') return;
     const x0 = spec.subCopy.x;
     const baseline = spec.subCopy.baseline;
     const maxRight = spec.subCopy.maxRight;
+    const g = state.goalHint;
+    if (!g || state.hintSource !== 'goalHint') {
+        // v0.11.5 scheme B: straight/action without goalHint shows the plain road
+        // name in the full L1/L2 subCopy slot (small #8EA6BF, left aligned at
+        // subCopy.x, no "随后" prefix, shrink 18 -> 16 px then ellipsis).
+        if (state.hintSource !== 'roadName') return;
+        const plainRoad = stageMod.validRoadName(state.hintText || state.roadName || '');
+        if (!plainRoad) return;
+        const avail = maxRight - x0;
+        if (avail <= 0) return;
+        let roadSize = 18;
+        if (util.textWidth(font, plainRoad, roadSize) > avail) roadSize = 16;
+        drawOutlinedText(cv, font, plainRoad, x0, baseline, avail, roadSize, C_UNIT, 'left', false);
+        return;
+    }
     const pre = '随后';
     const action = g.text || '';
     const preSize = 18, actionSize = 22;
@@ -402,6 +417,7 @@ function renderMainLayer(state, font, spec, rect) {
     const subCopyAllowed = !!(spec.subCopy && state.goalHint && state.hintSource === 'goalHint');
     drawMainIcon(cv, font, spec, state);
     if (subCopyAllowed) drawSubIcon(cv, font, spec, state);
+    // drawSubCopy also renders the plain road-name sub copy (hintSource roadName)
     drawDistance(cv, font, spec, state);
     drawAction(cv, font, spec, state);
     drawProgress(cv, spec, state.progressQ);

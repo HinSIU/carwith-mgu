@@ -119,7 +119,8 @@ class VisionServiceTests(unittest.TestCase):
         return str(cfg)
 
     def make_service(self, capture_fn=None, eta_processor=None, no_grab=False, calib_dir=None,
-                     eta_rois_path=None, templates_path=None, config_path=None, eta_processor_override=None):
+                     eta_rois_path=None, templates_path=None, config_path=None, eta_processor_override=None,
+                     capture_interval_ms=None):
         if config_path is None:
             config_path = self.default_config()
         if capture_fn is None:
@@ -138,6 +139,7 @@ class VisionServiceTests(unittest.TestCase):
             templates_override=None, config_path=config_path,
             capture_fn=capture_fn, clock=lambda: self.clock["now"],
             eta_processor=eta_processor, no_grab=no_grab, calib_dir=calib_dir,
+            **({"capture_interval_ms": capture_interval_ms} if capture_interval_ms is not None else {})
         )
         return service
 
@@ -1062,10 +1064,19 @@ class VisionTimestampHoldConfigCalibTests(unittest.TestCase):
         self.assertFalse(v["navHeld"])
         self.assertEqual(self.read_json("lanes.json")["rejectReason"], "nav_inactive")
         self.assertEqual(eta.inactive_calls, 1)
-        # held beyond hard max age 120 s is inactive even with future holdUntil
+        # v0.11.5: held age 250 s is inside the 300 s hard max -> still active (held)
         self.clock["now"] = t0 + 40000
-        self.write_nav_doc(dict(held_doc, holdUntil=t0 + 900000, sourceAgeMs=200000,
-                                timestamp=t0 + 40000 - 200000))
+        self.write_nav_doc(dict(held_doc, holdUntil=t0 + 900000, sourceAgeMs=250000,
+                                timestamp=t0 + 40000 - 250000))
+        svc.tick(t0 + 40000)
+        v = self.read_json("vision.json")
+        self.assertTrue(v["navActive"])
+        self.assertTrue(v["navHeld"])
+        self.assertEqual(len(calls), 0, "held inside 300 s hard max still does not capture")
+        # held beyond hard max age 300 s is inactive even with future holdUntil
+        self.clock["now"] = t0 + 40000
+        self.write_nav_doc(dict(held_doc, holdUntil=t0 + 900000, sourceAgeMs=400000,
+                                timestamp=t0 + 40000 - 400000))
         svc.tick(t0 + 40000)
         self.assertFalse(self.read_json("vision.json")["navActive"])
         self.assertEqual(len(calls), 0)
@@ -1116,6 +1127,46 @@ class VisionTimestampHoldConfigCalibTests(unittest.TestCase):
         v = self.read_json("vision.json")
         self.assertTrue(v["navHeld"])
         self.assertFalse(v["shouldCapture"])
+
+    def test_eta_every_frames_dynamic_for_slow_capture_interval(self):
+        # default 2.5 s capture interval: configured eta.everyFrames applies (2)
+        self.write_display(hud=True, hudShowLanes=True, etaOnCluster=True)
+        self.write_nav(active=True)
+        eta = DummyEta()
+        svc = self.make_service(eta_processor=eta)
+        t0 = self.clock["now"]
+        for i in range(2):
+            self.clock["now"] = t0 + i * 2500
+            self.write_nav(active=True)
+            svc.tick(self.clock["now"])
+        v = self.read_json("vision.json")
+        self.assertEqual(v["etaEveryFrames"], 2)
+        self.assertEqual(v["etaEveryFramesEffective"], 2)
+        self.assertEqual(len(eta.process_calls), 1)
+        self.assertEqual(v["etaSkips"], 1)
+        # captureIntervalMs >= 4500 -> ETA runs every analyzed frame (effective 1)
+        cfg = self.root / "slow-vision-config.json"
+        cfg.write_text(json.dumps({"calib": {"autoDump": False}, "eta": {"everyFrames": 3}}),
+                       encoding="utf-8")
+        eta2 = DummyEta()
+        svc2 = self.make_service(eta_processor=eta2, config_path=str(cfg),
+                                 extra={"capture_interval_ms": 5000})
+        for i in range(3):
+            self.clock["now"] = t0 + i * 5000
+            self.write_nav(active=True)
+            svc2.tick(self.clock["now"])
+        v2 = self.read_json("vision.json")
+        self.assertEqual(v2["etaEveryFrames"], 3, "configured value kept")
+        self.assertEqual(v2["etaEveryFramesEffective"], 1, "dynamic 1 for slow capture interval")
+        self.assertEqual(len(eta2.process_calls), 3, "ETA processed on every captured frame")
+        self.assertEqual(v2["etaSkips"], 0)
+        # service-level helper thresholds
+        self.assertEqual(svc2._eta_every_effective(), 1)
+        svc2.capture_interval_ms = 3000
+        svc2.current_interval_ms = 3000
+        self.assertEqual(svc2._eta_every_effective(), 3)
+        svc2.current_interval_ms = 6000  # adaptive AIMD ceiling reached -> every frame
+        self.assertEqual(svc2._eta_every_effective(), 1)
 
     def test_config_hot_reload_and_invalid_keeps_old_values(self):
         cfg = self.root / "vision-config.json"

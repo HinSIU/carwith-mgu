@@ -35,6 +35,12 @@ const KIND_WHITELIST = [
     'merge', 'fork', 'fork_left', 'destination', 'unknown',
 ];
 
+// v0.11.5 built-in code mappings. Only modifier 1 (straight) is mapped; unknown
+// codes (2/3/11...) keep the unknown-split behaviour and must not be guessed.
+const DEFAULT_CODES = {
+    '1': { kind: 'straight', label: '直行' },
+};
+
 const DEFAULT_KINDS = {
     straight: { label: '直行', split: false },
     slight_left: { label: '稍左', split: true },
@@ -64,7 +70,7 @@ function normalizeMap(raw) {
         version: 1,
         defaultKind: 'unknown',
         kinds: clone(DEFAULT_KINDS),
-        codes: {},
+        codes: clone(DEFAULT_CODES),
     };
     if (raw && typeof raw === 'object') {
         if (typeof raw.defaultKind === 'string' && KIND_WHITELIST.indexOf(raw.defaultKind) >= 0) map.defaultKind = raw.defaultKind;
@@ -81,9 +87,13 @@ function normalizeMap(raw) {
             }
         }
         if (raw.codes && typeof raw.codes === 'object' && !Array.isArray(raw.codes)) {
-            map.codes = clone(raw.codes);
+            // Built-in DEFAULT_CODES is the base; map/override codes win.
+            const keys = Object.keys(raw.codes);
+            for (let i = 0; i < keys.length; i++) map.codes[keys[i]] = clone(raw.codes[keys[i]]);
         }
     }
+    // modifier 1 -> straight is always present (merged when missing).
+    if (!map.codes['1']) map.codes['1'] = clone(DEFAULT_CODES['1']);
     return map;
 }
 
@@ -587,6 +597,7 @@ module.exports = {
     DEFAULT_TUNING: DEFAULT_TUNING,
     KIND_WHITELIST: KIND_WHITELIST,
     DEFAULT_KINDS: DEFAULT_KINDS,
+    DEFAULT_CODES: DEFAULT_CODES,
     ROAD_PLACEHOLDERS: ROAD_PLACEHOLDERS,
     ROAD_NAME_MAX_CHARS: ROAD_NAME_MAX_CHARS,
     validRoadName: validRoadName,

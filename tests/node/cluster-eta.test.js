@@ -282,7 +282,7 @@ function main() {
         // E. eta gating conditions
         const hiddenCases = [
             [{ stale: true }, 'eta_stale'],
-            [{ timestamp: now - 15001 }, 'eta_stale'],
+            [{ timestamp: now - 20001 }, 'eta_stale'],
             [{ active: false }, 'eta_inactive'],
             [{ rejectReason: 'cross' }, 'eta_reject'],
             [{ version: 0 }, 'eta_missing'],
@@ -305,13 +305,27 @@ function main() {
             assert.strictEqual(cr.pxCalls.length, framesBefore, 'hidden never uploads placeholder');
             assert.ok(!/--/.test(JSON.stringify(d)));
         }
-        // timestamp exactly at 15000ms is still fresh
+        // v0.11.5: ETA stale threshold 20000; 15 s old was stale before, now fresh
         advance(120);
         writeNav();
         writeEta({ timestamp: now - 15000 });
         controller.step(now);
-        assert.strictEqual(diag().visible, true, 'age <= 15000 still visible');
+        assert.strictEqual(diag().visible, true, 'age 15000 within 20000 still visible');
         assert.strictEqual(diag().reason, '');
+        // timestamp exactly at 20000ms is still fresh
+        advance(120);
+        writeNav();
+        writeEta({ timestamp: now - 20000 });
+        controller.step(now);
+        assert.strictEqual(diag().visible, true, 'age <= 20000 still visible');
+        assert.strictEqual(diag().reason, '');
+        // 20001 ms -> stale
+        advance(120);
+        writeNav();
+        writeEta({ timestamp: now - 20001 });
+        controller.step(now);
+        assert.strictEqual(diag().visible, false);
+        assert.strictEqual(diag().reason, 'eta_stale');
         // missing eta file
         fs.unlinkSync(files.eta);
         advance(120);
@@ -576,8 +590,12 @@ function main() {
             { visible: true, reason: '' });
         assert.strictEqual(clusterEta.navActiveNow(Object.assign({}, heldNav, { holdUntil: now - 1 }), now), false,
             'holdUntil expired -> nav_inactive');
-        assert.strictEqual(clusterEta.navActiveNow(Object.assign({}, heldNav, { timestamp: now - 200000 }), now), false,
-            'held age > hard max 120s -> nav_inactive');
+        assert.strictEqual(clusterEta.NAV_HARD_MAX_AGE_MS, 300000);
+        assert.strictEqual(clusterEta.ETA_MAX_AGE_MS, 20000);
+        assert.strictEqual(clusterEta.navActiveNow(Object.assign({}, heldNav, { timestamp: now - 250000 }), now), true,
+            'held age 250 s inside 300 s hard max -> still active');
+        assert.strictEqual(clusterEta.navActiveNow(Object.assign({}, heldNav, { timestamp: now - 350000 }), now), false,
+            'held age > hard max 300 s -> nav_inactive');
         assert.strictEqual(clusterEta.navActiveNow(Object.assign({}, heldNav, { held: undefined }), now), false,
             'stale without held flag -> nav_inactive');
         // controller-level held diagnostics

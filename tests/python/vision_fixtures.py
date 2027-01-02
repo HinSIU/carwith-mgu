@@ -303,6 +303,79 @@ def build_lane_all_horizontal_lines_frame(seq=1):
     return b.frame(seq=seq)
 
 
+def _carwith_arrow_inside(kind, px, py, stem=4.8, head_half=10.0, head_len=9.0):
+    """CarWith-style lane arrow geometry in normalised 24x24 arrow space."""
+    if kind == "straight":
+        if 0.5 <= py <= 0.5 + head_len:
+            t = (py - 0.5) / head_len
+            if abs(px - 12.0) <= head_half * t:
+                return True
+        return 0.5 + head_len <= py <= 23.5 and abs(px - 12.0) <= stem / 2.0
+    if kind == "left":
+        if 8.8 <= py <= 23.5 and abs(px - 21.0) <= stem / 2.0:
+            return True
+        if 8.8 - stem / 2.0 <= py <= 8.8 + stem / 2.0 and 9.0 <= px <= 21.0 + stem / 2.0:
+            return True
+        if 0.5 <= px <= 0.5 + head_len:
+            t = (px - 0.5) / head_len
+            return abs(py - 8.8) <= head_half * t
+        return False
+    if kind == "right":
+        if 8.8 <= py <= 23.5 and abs(px - 3.0) <= stem / 2.0:
+            return True
+        if 8.8 - stem / 2.0 <= py <= 8.8 + stem / 2.0 and 3.0 - stem / 2.0 <= px <= 15.0:
+            return True
+        if 23.5 - head_len <= px <= 23.5:
+            t = (23.5 - px) / head_len
+            return abs(py - 8.8) <= head_half * t
+        return False
+    return False
+
+
+def draw_carwith_arrow(builder, kind, x0, y0, x1, y1, rgb, edge_rgb=(146, 160, 176), supers=3):
+    """Draw a CarWith-style arrow: thick 6-7 px stem, wide round head, AA grey edge."""
+    bw = max(1, x1 - x0)
+    bh = max(1, y1 - y0)
+    for py in range(y0, y1):
+        for px in range(x0, x1):
+            cnt = 0
+            for sy in range(supers):
+                for sx in range(supers):
+                    u = (px - x0 + (sx + 0.5) / supers) * 24.0 / bw
+                    v = (py - y0 + (sy + 0.5) / supers) * 24.0 / bh
+                    if _carwith_arrow_inside(kind, u, v):
+                        cnt += 1
+            cov = cnt / float(supers * supers)
+            if cov >= 0.5:
+                builder.set_pixel(px, py, rgb)
+            elif cov > 0.05:
+                builder.set_pixel(px, py, edge_rgb)
+
+
+def build_carwith_arrow_frame(kinds=("straight", "left", "right"), colors=None, seq=1):
+    """CarWith-style lane strip (real-stroke arrows with AA grey edges)."""
+    n = len(kinds)
+    cols = _cell_colors(n, colors if colors is not None else ["highlight", "optional", "optional"])
+    b = FrameBuilder(_W, _H, "bgra32", (18, 22, 28))
+    roi = roi_px("laneFullCard")
+    b.fill_rect(roi["x"], roi["y"], roi["x"] + roi["w"], roi["y"] + roi["h"], (26, 30, 38))
+    cell_w = 48
+    cell_h = 48
+    strip_w = n * cell_w
+    sx0 = roi["x"] + (roi["w"] - strip_w) // 2
+    sy0 = roi["y"] + (roi["h"] - cell_h) // 2
+    sep_color = (95, 104, 116)
+    for i in range(n + 1):
+        b.fill_vline(sx0 + i * cell_w - 1, sy0 - 6, sy0 + cell_h + 6, 2, sep_color)
+    for i, kind in enumerate(kinds):
+        cx0 = sx0 + i * cell_w + 7
+        cx1 = sx0 + (i + 1) * cell_w - 7
+        cy0 = sy0 + 4
+        cy1 = sy0 + cell_h - 4
+        draw_carwith_arrow(b, kind, cx0, cy0, cx1, cy1, cols[i])
+    return b.frame(seq=seq)
+
+
 def build_road_spray_frame(seq=1):
     # split layout with no lane strip in either split ROI; sprayed arrow outside
     b = FrameBuilder(_W, _H, "bgra32", (18, 22, 28))

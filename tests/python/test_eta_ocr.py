@@ -835,5 +835,312 @@ class EtaSegmentationDiagTests(unittest.TestCase):
         self.assertLess(pieces[0]["x1"], pieces[1]["x0"])
 
 
+class EtaV0115Tests(unittest.TestCase):
+    """v0.11.5: width model / soft glyph path / pixel row projection / spanning blocks."""
+
+    def make_proc(self, cfg=None):
+        if cfg is None:
+            return eta_ocr.EtaProcessor(ETA_ROIS, TEMPLATES)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "vision-config.json"
+        path.write_text(json.dumps(cfg), encoding="utf-8")
+        return eta_ocr.EtaProcessor(ETA_ROIS, TEMPLATES, config_path=str(path))
+
+    @staticmethod
+    def now_ms(hh, mm, ss=0):
+        return local_ms(2026, 12, 31, hh, mm, ss)
+
+    def split_frame_custom(self, km="52公里", mn="46分钟", parts=("下午", "6", ":", "42到达"),
+                           gap6=1, x3=None, seq=1):
+        b = F.FrameBuilder(1920, 720, "bgra32", (18, 22, 28))
+        roi = F.eta_roi_px("F-split")
+        b.fill_rect(roi["x"], roi["y"], roi["x"] + roi["w"], roi["y"] + roi["h"], (26, 28, 34))
+        y = roi["y"] + 20
+        F.draw_eta_text(b, roi["x"] + 40, y, km)
+        F.draw_eta_text(b, roi["x"] + 430, y, mn)
+        pen = roi["x"] + (780 if x3 is None else x3)
+        pen, _ = F.draw_eta_text(b, pen, y, parts[0])
+        pen, _ = F.draw_eta_text(b, pen, y, parts[1])
+        pen += gap6
+        pen, _ = F.draw_eta_text(b, pen, y, parts[2])
+        F.draw_eta_text(b, pen, y, parts[3])
+        return b.frame(seq=seq, capture_ms=120)
+
+    def full_frame_with_blocks(self, blocks, extra_left=0):
+        b = F.FrameBuilder(1920, 720, "bgra32", (18, 22, 28))
+        roi = F.eta_roi_px("F-full")
+        b.fill_rect(roi["x"] - extra_left, roi["y"], roi["x"] + roi["w"], roi["y"] + roi["h"], (26, 28, 34))
+        x0 = roi["x"] + 16
+        F.draw_eta_text(b, x0, roi["y"] + 14, "13分钟 8.6公里", fg=(240, 244, 248), bg=(20, 22, 26))
+        F.draw_eta_text(b, x0, roi["y"] + 66, "下午1:02到达", fg=(240, 244, 248), bg=(20, 22, 26))
+        for (bx0, by0) in blocks:
+            b.fill_rect(bx0, by0, bx0 + 36, by0 + 38, (240, 244, 248))
+        return b.frame(seq=1, capture_ms=120)
+
+    def test_split_realistic_text_and_punctuation_boundaries(self):
+        # 52公里 46分钟 下午6:42到达 -> strict path success
+        proc = self.make_proc()
+        now = self.now_ms(17, 56)
+        doc = proc.process(F.build_eta_split_frame(groups=("52公里", "46分钟", "下午6:42到达")),
+                           now, True, "split", 0.9, {}, nav_doc())
+        self.assertTrue(doc["active"], doc.get("rejectReason") + " " + str(doc.get("detail")))
+        self.assertEqual(doc["remainingMinutes"], 46)
+        self.assertEqual(doc["remainingKm"], 52)
+        self.assertEqual(doc["etaText"], "46分钟 · 52公里 · 18:42到达")
+        # 6 + ':' with 0/1/2 px gap: '6:' must stay two glyphs (not merged)
+        for gap in (0, 1, 2):
+            proc = self.make_proc()
+            frame = self.split_frame_custom(gap6=gap)
+            doc = proc.process(frame, now, True, "split", 0.9, {}, nav_doc())
+            with self.subTest(gap=gap):
+                self.assertTrue(doc["active"], doc.get("rejectReason") + " " + str(doc.get("detail")))
+                diag = doc["diagnostics"]
+                self.assertEqual(diag["groups"], ["52公里", "46分钟", "下午6:42到达"])
+                self.assertEqual(diag["lines"][0]["glyphs"], 16, "6 and : remain separate glyphs")
+                self.assertEqual(doc["remainingKm"], 52)
+                self.assertEqual(doc["remainingMinutes"], 46)
+
+    def test_width_model_keeps_cjk_and_splits_glued(self):
+        proc = self.make_proc()
+        # model from kept components: digits ~14 px, CJK ~30 px at bh=32
+        comps = [
+            {"x0": 0, "x1": 13, "y0": 0, "y1": 31},
+            {"x0": 20, "x1": 33, "y0": 0, "y1": 31},
+            {"x0": 40, "x1": 69, "y0": 0, "y1": 31},
+            {"x0": 80, "x1": 109, "y0": 0, "y1": 31},
+        ]
+        model = proc._char_width_model(comps, 32)
+        self.assertEqual(model["cjkW"], 30.0)
+        self.assertEqual(model["digitW"], 18.56)
+        # empty wide -> fallback 0.9*bh
+        self.assertEqual(proc._char_width_model([], 30)["cjkW"], 27.0)
+        # a 30 px wide CJK glyph (like 午) at bh=32 is NOT valley-split
+        w, h = 60, 40
+        mask = [0] * (w * h)
+        for y in range(2, 34):
+            for x in range(6, 36):
+                mask[y * w + x] = 1
+        # light middle column so a naive splitter would cut it
+        for y in range(10, 26):
+            for x in range(20, 23):
+                mask[y * w + x] = 0
+        cand = {"x0": 6, "x1": 35, "y0": 2, "y1": 33, "size": 0}
+        pieces = proc._split_wide_candidate(mask, w, cand, 32, cjk_w=30.0, digit_w=18.56)
+        self.assertEqual(len(pieces), 1, "30px CJK glyph must not be split")
+        # two glued 14 px digits (combined 34 px > 1.05*cjk) are split in two
+        w2, h2 = 80, 40
+        mask2 = [0] * (w2 * h2)
+        for y in range(2, 34):
+            for x in list(range(4, 18)) + list(range(22, 36)):
+                mask2[y * w2 + x] = 1
+        for y in range(2, 34):
+            mask2[y * w2 + 19] = 1
+        mask2[2 * w2 + 19] = 1
+        cand2 = {"x0": 4, "x1": 35, "y0": 2, "y1": 33, "size": 0}
+        pieces2 = proc._split_wide_candidate(mask2, w2, cand2, 32, cjk_w=30.0, digit_w=18.56)
+        self.assertEqual(len(pieces2), 2, pieces2)
+        self.assertEqual((pieces2[0]["x0"], pieces2[1]["x1"]), (4, 35))
+
+    def _soft_wrapper(self, proc, soft_chars, best=0.71, second=0.66):
+        real = proc.matcher.match
+        calls = {"n": 0}
+
+        def wrapped(glyph):
+            ch, b, s = real(glyph)
+            if ch in soft_chars:
+                return ch, best, second
+            return ch, b, s
+
+        proc.matcher.match = wrapped
+        return calls
+
+    def test_soft_glyph_km_pending_then_confirmed(self):
+        now = self.now_ms(17, 56)
+        proc = self.make_proc()
+        self._soft_wrapper(proc, ("5",), best=0.71, second=0.66)  # margin 0.05 >= 0.015
+        frame = self.split_frame_custom()
+        d1 = proc.process(frame, now, True, "split", 0.9, {}, nav_doc())
+        self.assertFalse(d1["active"])
+        self.assertEqual(d1["rejectReason"], "soft_pending")
+        self.assertEqual(d1["checks"], {"present": True, "format": True, "range": True,
+                                        "continuity": True, "cross": True})
+        self.assertIsNone(d1["remainingKm"])
+        self.assertIsNone(d1["remainingMinutes"])
+        self.assertIsNone(d1["etaText"])
+        self.assertEqual(d1["diagnostics"]["groupSoft"], [1, 0, 0])
+        self.assertEqual(d1["diagnostics"]["stage"], "soft_pending")
+        self.assertIn("soft_pending", d1["detail"])
+        self.assertTrue(d1["diagnostics"]["softGlyphs"])
+        # next frame reproduces the same km token (still soft) -> accepted
+        d2 = proc.process(self.split_frame_custom(seq=2), now + 5000, True, "split", 0.9, {}, nav_doc())
+        self.assertTrue(d2["active"], d2.get("rejectReason") + " " + str(d2.get("detail")))
+        self.assertEqual(d2["remainingKm"], 52)
+        self.assertEqual(d2["remainingMinutes"], 46)
+        self.assertEqual(d2["etaText"], "46分钟 · 52公里 · 18:42到达")
+        self.assertEqual(d2["diagnostics"]["softUsed"], 1)
+        self.assertTrue(d2["diagnostics"]["softPendingConfirmed"])
+        self.assertLessEqual(d2["confidence"], 0.95)
+        self.assertIsNone(proc.soft_pending)
+
+    def test_soft_glyph_km_pending_different_answer_keeps_waiting(self):
+        now = self.now_ms(17, 56)
+        proc = self.make_proc()
+        self._soft_wrapper(proc, ("5",), best=0.71, second=0.66)
+        d1 = proc.process(self.split_frame_custom(km="52公里"), now, True, "split", 0.9, {}, nav_doc())
+        self.assertEqual(d1["rejectReason"], "soft_pending")
+        # second frame reads a different km (54) with a soft glyph: never publish,
+        # stay pending with the new candidate value
+        d2 = proc.process(self.split_frame_custom(km="54公里", seq=2), now + 5000, True, "split",
+                          0.9, {}, nav_doc())
+        self.assertFalse(d2["active"])
+        self.assertEqual(d2["rejectReason"], "soft_pending")
+        self.assertIsNone(d2["remainingKm"])
+        self.assertEqual(proc.soft_pending["km"], "54")
+        # a third frame reproduces 54 -> accepted
+        d3 = proc.process(self.split_frame_custom(km="54公里", seq=3), now + 10000, True, "split",
+                          0.9, {}, nav_doc())
+        self.assertTrue(d3["active"], d3.get("rejectReason"))
+        self.assertEqual(d3["remainingKm"], 54)
+
+    def test_soft_glyph_minute_group_accepts_immediately(self):
+        now = self.now_ms(17, 56)
+        proc = self.make_proc()
+        # '4' soft in the minute group: km group all strong -> published
+        self._soft_wrapper(proc, ("4",), best=0.72, second=0.66)
+        proc.matcher.set_candidates = proc.matcher.set_candidates
+        doc = proc.process(self.split_frame_custom(), now, True, "split", 0.9, {}, nav_doc())
+        # '4' also appears in the arrival group; both are soft -> 2 soft total
+        self.assertTrue(doc["active"], doc.get("rejectReason") + " " + str(doc.get("detail")))
+        self.assertEqual(doc["remainingMinutes"], 46)
+        self.assertEqual(doc["etaText"], "46分钟 · 52公里 · 18:42到达")
+        self.assertEqual(doc["diagnostics"]["softUsed"], 2)
+        self.assertLessEqual(doc["confidence"], 0.95)
+        self.assertEqual(doc["diagnostics"]["groupSoft"], [0, 1, 1])
+
+    def test_soft_limits_and_margin_rejections(self):
+        now = self.now_ms(17, 56)
+        # soft glyphs over softMaxGlyphs (2) in one group -> low_confidence
+        proc = self.make_proc()
+        self._soft_wrapper(proc, ("5", "2", "公"), best=0.71, second=0.66)
+        doc = proc.process(self.split_frame_custom(), now, True, "split", 0.9, {}, nav_doc())
+        self.assertFalse(doc["active"])
+        self.assertEqual(doc["rejectReason"], "low_confidence")
+        self.assertIn("soft_glyphs_over_limit", str(doc["detail"]) + str(doc["diagnostics"].get("softGlyphs")))
+        # strong anchors < 2 in a group -> low_confidence
+        proc = self.make_proc()
+        self._soft_wrapper(proc, ("5", "公"), best=0.71, second=0.66)
+        frame = self.split_frame_custom(km="5公里", mn="46分钟")
+        doc = proc.process(frame, self.now_ms(17, 55), True, "split", 0.9, {}, nav_doc())
+        self.assertFalse(doc["active"])
+        self.assertEqual(doc["rejectReason"], "low_confidence")
+        self.assertEqual(len(doc["diagnostics"]["softGlyphs"]), 2)
+        # softGlyph=false disables the soft path
+        proc = self.make_proc({"eta": {"softGlyph": False}})
+        self.assertFalse(proc.soft_glyph)
+        self._soft_wrapper(proc, ("5",), best=0.71, second=0.66)
+        doc = proc.process(self.split_frame_custom(), now, True, "split", 0.9, {}, nav_doc())
+        self.assertFalse(doc["active"])
+        self.assertEqual(doc["rejectReason"], "low_confidence")
+        # margin below softMarginMin (0.015) is rejected (0.71 - 0.70 = 0.01)
+        proc = self.make_proc()
+        self._soft_wrapper(proc, ("5",), best=0.71, second=0.70)
+        doc = proc.process(self.split_frame_custom(), now, True, "split", 0.9, {}, nav_doc())
+        self.assertFalse(doc["active"])
+        self.assertEqual(doc["rejectReason"], "low_confidence")
+
+    def test_full_layout_soft_line_pending_and_confirm(self):
+        now = self.now_ms(12, 49)
+        proc = self.make_proc()
+        self._soft_wrapper(proc, ("6",), best=0.71, second=0.66)
+        d1 = proc.process(F.build_eta_full_frame(), now, True, "full", 0.9, {}, nav_doc())
+        self.assertFalse(d1["active"])
+        self.assertEqual(d1["rejectReason"], "soft_pending")
+        d2 = proc.process(F.build_eta_full_frame(seq=2), now + 5000, True, "full", 0.9, {}, nav_doc())
+        self.assertTrue(d2["active"], d2.get("rejectReason"))
+        self.assertEqual(d2["etaText"], "13分钟 · 8.6公里 · 13:02到达")
+        self.assertLessEqual(d2["confidence"], 0.95)
+        # soft in arrival line (line 2) accepts immediately with lower confidence
+        proc2 = self.make_proc()
+        self._soft_wrapper(proc2, ("下",), best=0.72, second=0.66)
+        d3 = proc2.process(F.build_eta_full_frame(), now, True, "full", 0.9, {}, nav_doc())
+        self.assertTrue(d3["active"], d3.get("rejectReason"))
+        self.assertEqual(d3["diagnostics"]["softUsed"], 1)
+        self.assertLessEqual(d3["confidence"], 0.95)
+
+    def test_soft_config_validation(self):
+        parsed = eta_ocr.vision_rois.parse_config(None)
+        eff = eta_ocr.vision_rois.effective_config(parsed)["eta"]
+        self.assertIs(eff["softGlyph"], True)
+        self.assertEqual(eff["softNccMin"], 0.60)
+        self.assertEqual(eff["softMarginMin"], 0.015)
+        self.assertEqual(eff["softMaxGlyphs"], 2)
+        self.assertEqual(eff["softRepeatFrames"], 2)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "vision-config.json"
+            path.write_text(json.dumps({"eta": {
+                "softGlyph": "yes", "softNccMin": 0.9, "softMarginMin": 2,
+                "softMaxGlyphs": 9, "softRepeatFrames": 0,
+            }}), encoding="utf-8")
+            proc = eta_ocr.EtaProcessor(ETA_ROIS, TEMPLATES, config_path=str(path))
+            self.assertEqual(len(proc.config_errors), 5, proc.config_errors)
+            self.assertTrue(proc.soft_glyph)
+            self.assertEqual(proc.soft_ncc_min, 0.60)
+            path.write_text(json.dumps({"eta": {
+                "softGlyph": False, "softNccMin": 0.7, "softMarginMin": 0.05,
+                "softMaxGlyphs": 1, "softRepeatFrames": 3,
+            }}), encoding="utf-8")
+            proc = eta_ocr.EtaProcessor(ETA_ROIS, TEMPLATES, config_path=str(path))
+            self.assertEqual(proc.config_errors, [])
+            self.assertFalse(proc.soft_glyph)
+            self.assertEqual(proc.soft_ncc_min, 0.7)
+            self.assertEqual(proc.soft_margin_min, 0.05)
+            self.assertEqual(proc.soft_max_glyphs, 1)
+            self.assertEqual(proc.soft_repeat_frames, 3)
+            self.assertEqual(proc._diag_snapshot("ok")["softMaxGlyphs"], 1)
+
+    def test_full_spanning_block_excluded_and_still_parses(self):
+        now = self.now_ms(12, 49)
+        roi = F.eta_roi_px("F-full")
+        x0 = roi["x"] + 16
+        y0 = roi["y"]
+
+        def pct(x, y, w, h):
+            return {"x": x * 100.0 / 1920, "y": y * 100.0 / 720,
+                    "w": w * 100.0 / 1920, "h": h * 100.0 / 720}
+
+        cases = [
+            ("line_end", [(x0 + 260, y0 + 8)], 0),
+            ("line2_end", [(x0 + 300, y0 + 62)], 0),
+            ("line_start", [(roi["x"] - 32, y0 + 10)], 40),
+            ("below_text_columns", [(x0 + 120, y0 + 96)], 0),
+        ]
+        for name, blocks, extra_left in cases:
+            with self.subTest(case=name):
+                proc = self.make_proc() if not extra_left else self.make_proc({"eta": {"textAreas": [
+                    pct(roi["x"] - extra_left, roi["y"], roi["w"] + extra_left, roi["h"])]}})
+                doc = proc.process(self.full_frame_with_blocks(blocks, extra_left), now, True,
+                                   "full", 0.9, {}, nav_doc())
+                self.assertTrue(doc["active"], name + " " + str(doc.get("rejectReason")) + " " +
+                                str(doc.get("detail")))
+                self.assertEqual(doc["remainingMinutes"], 13)
+                self.assertAlmostEqual(doc["remainingKm"], 8.6, places=2)
+                diag = doc["diagnostics"]
+                self.assertEqual(diag["lineCount"], 2)
+                self.assertEqual(len(diag["spanningComponents"]), 1)
+                sc = diag["spanningComponents"][0]
+                self.assertEqual((sc["x1"] - sc["x0"] + 1, sc["y1"] - sc["y0"] + 1), (36, 38))
+                self.assertIn("bandMeta", diag)
+                self.assertEqual(diag["bandMeta"]["spanning"], 1)
+        # clean frame has no spanning components
+        proc = self.make_proc()
+        doc = proc.process(self.full_frame_with_blocks([]), now, True, "full", 0.9, {}, nav_doc())
+        self.assertTrue(doc["active"])
+        self.assertEqual(doc["diagnostics"]["spanningComponents"], [])
+        self.assertEqual(doc["diagnostics"]["bandMeta"]["spanning"], 0)
+        self.assertGreater(doc["diagnostics"]["bandMeta"]["rowMin"], 0)
+        self.assertGreater(doc["diagnostics"]["bandMeta"]["maxRowInk"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

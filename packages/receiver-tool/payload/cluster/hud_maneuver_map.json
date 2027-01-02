@@ -22,5 +22,7 @@
     "destination": { "label": "到达目的地", "split": false },
     "unknown": { "label": "前方路口", "split": false }
   },
-  "codes": {}
+  "codes": {
+    "1": { "kind": "straight", "label": "直行", "split": false }
+  }
 }

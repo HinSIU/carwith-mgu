@@ -55,12 +55,31 @@ assert.strictEqual(stageMod.normalizeTuning({ T: 999 }).T, 30, 'T clamped');
 assert.strictEqual(stageMod.normalizeTuning({ MIN: 800, MAX: 500 }).MAX >= stageMod.normalizeTuning({ MIN: 800, MAX: 500 }).MIN, true);
 assert.strictEqual(stageMod.normalizeTuning({ transition: 100 }).transition, 0, 'transition only 0 or 150..300');
 
-// default map: no preset code mappings, code 3/11 -> unknown
-assert.strictEqual(Object.keys(stageMod.normalizeMap(baseMap).codes).length, 0);
+// v0.11.5 default map: only modifier 1 (straight) is built in; 3/11 stay unknown
+assert.deepStrictEqual(Object.keys(stageMod.normalizeMap(baseMap).codes), ['1']);
+assert.deepStrictEqual(stageMod.normalizeMap(null).codes, { '1': { kind: 'straight', label: '直行' } });
+assert.deepStrictEqual(stageMod.DEFAULT_CODES, { '1': { kind: 'straight', label: '直行' } });
+assert.strictEqual(stageMod.kindForCode(1, baseMap), 'straight');
+assert.strictEqual(stageMod.labelForKind('straight', baseMap), '直行');
+assert.strictEqual(stageMod.splitForCode(1, 'straight', baseMap), false);
 assert.strictEqual(stageMod.kindForCode(3, baseMap), 'unknown');
 assert.strictEqual(stageMod.kindForCode(11, baseMap), 'unknown');
 assert.strictEqual(stageMod.kindForCode(null, baseMap), 'unknown');
 assert.strictEqual(stageMod.labelForKind('unknown', baseMap), '前方路口');
+// map codes missing '1' are merged with the built-in default
+assert.strictEqual(stageMod.kindForCode(1, stageMod.mergeManeuverMap({ codes: {} }, null)), 'straight');
+assert.strictEqual(stageMod.kindForCode(1, stageMod.mergeManeuverMap({ codes: { '5': 'left' } }, null)), 'straight');
+// override may override '1' while still keeping the mapping
+const oneOverride = stageMod.mergeManeuverMap(baseMap, { codes: { '1': { kind: 'straight', label: '直行路', split: false } } });
+assert.strictEqual(stageMod.labelForKind('straight', oneOverride, 1), '直行路');
+assert.strictEqual(stageMod.kindForCode(1, oneOverride), 'straight');
+// override may not remove '1'
+assert.strictEqual(stageMod.kindForCode(1, stageMod.mergeManeuverMap(baseMap, { codes: { '5': 'left' } })), 'straight');
+// 2/3/11 are not guessed: still unknown
+for (const code of [2, 3, 11]) {
+    assert.strictEqual(stageMod.kindForCode(code, baseMap), 'unknown', 'code ' + code + ' stays unknown');
+    assert.strictEqual(stageMod.splitForCode(code, 'unknown', baseMap), false);
+}
 assert.strictEqual(stageMod.kindForCode(5, map), 'left');
 assert.strictEqual(stageMod.labelForKind('left', map, 5), '左转');
 assert.strictEqual(stageMod.isSplitKind('left', baseMap), true);
@@ -88,7 +107,8 @@ for (const bad of [
     { kinds: { bogus: { label: 'x' } } },
 ]) {
     const m = stageMod.mergeManeuverMap(baseMap, bad);
-    assert.strictEqual(Object.keys(m.codes).length, 0, 'illegal override ignored: ' + JSON.stringify(bad));
+    assert.deepStrictEqual(Object.keys(m.codes), ['1'], 'illegal override ignored: ' + JSON.stringify(bad));
+    assert.strictEqual(stageMod.kindForCode(1, m), 'straight');
     assert.strictEqual(stageMod.isSplitKind('left', m), true);
     assert.strictEqual(stageMod.labelForKind('left', m), '左转');
 }
@@ -113,6 +133,69 @@ assert.strictEqual(stageMod.computeThreshold(100, stageMod.DEFAULT_TUNING).thres
     assert.strictEqual(st.hintSource, 'roadName');
     assert.strictEqual(st.hintText, '东平大道');
     assert.strictEqual(st.stageReason, 'no_split_action');
+}
+{
+    // v0.11.5 modifier 1 built-in straight with the bare base map (no override):
+    // mapped straight action, no goalHint / 随后, road name as sub copy, straight icon
+    let st = stageMod.createStageState();
+    st = stageMod.stepStage(st, {
+        nav: navOf({ timestamp: 1000, roadName: '环城西路', segmentTotalMeters: 24600,
+                     maneuver: { actionCode: 2, modifierCode: 1 }, distanceToManeuverMeters: 19000 }),
+        vehicle: veh(60, 950), map: baseMap,
+    }, 1000);
+    assert.strictEqual(st.kind, 'straight');
+    assert.strictEqual(st.split, false);
+    assert.strictEqual(st.splitSource, 'mapped');
+    assert.strictEqual(st.unknownSplit, false);
+    assert.strictEqual(st.stage, 'action');
+    assert.strictEqual(st.variant, 'action');
+    assert.strictEqual(st.displayKind, 'straight');
+    assert.strictEqual(st.displayLabel, '直行');
+    assert.strictEqual(st.label, '直行');
+    assert.strictEqual(st.goalHint, null);
+    assert.strictEqual(st.hintSource, 'roadName');
+    assert.strictEqual(st.hintText, '环城西路');
+    assert.strictEqual(st.stageReason, 'no_split_action');
+    assert.strictEqual(st.roadNameValid, '环城西路');
+    // straight action never reverts to approach on later samples (no split)
+    st = stageMod.stepStage(st, {
+        nav: navOf({ timestamp: 2000, roadName: '环城西路', segmentTotalMeters: 24600,
+                     maneuver: { actionCode: 2, modifierCode: 1 }, distanceToManeuverMeters: 500 }),
+        vehicle: veh(60, 1950), map: baseMap,
+    }, 2000);
+    assert.strictEqual(st.stage, 'action');
+    assert.strictEqual(st.variant, 'action');
+    assert.strictEqual(st.hintSource, 'roadName');
+    assert.strictEqual(st.hintText, '环城西路');
+    // modifier 1 -> 3 (unmapped) goes back to unknown_split approach (not straight action)
+    st = stageMod.stepStage(st, {
+        nav: navOf({ timestamp: 3000, roadName: '环城西路', segmentTotalMeters: 24600,
+                     maneuver: { actionCode: 2, modifierCode: 3 }, distanceToManeuverMeters: 500 }),
+        vehicle: veh(60, 2950), map: baseMap,
+    }, 3000);
+    assert.strictEqual(st.kind, 'unknown');
+    assert.strictEqual(st.split, true, 'modifier 3 stays unknown split');
+    assert.strictEqual(st.unknownSplit, true);
+    assert.strictEqual(st.splitSource, 'unknown_split');
+    assert.strictEqual(st.stage, 'approach');
+    assert.strictEqual(st.variant, 'approach');
+    assert.strictEqual(st.displayKind, 'straight');
+    assert.strictEqual(st.goalHint.kind, 'unknown');
+    assert.strictEqual(st.goalHint.l0, true);
+    assert.strictEqual(st.hintSource, 'goalHint');
+    assert.strictEqual(st.hintText, '随后 前往 环城西路');
+    assert.strictEqual(st.displayLabel, '直行');
+    // and back to 1 -> straight action again
+    st = stageMod.stepStage(st, {
+        nav: navOf({ timestamp: 4000, roadName: '环城西路', segmentTotalMeters: 24600,
+                     maneuver: { actionCode: 2, modifierCode: 1 }, distanceToManeuverMeters: 500 }),
+        vehicle: veh(60, 3950), map: baseMap,
+    }, 4000);
+    assert.strictEqual(st.kind, 'straight');
+    assert.strictEqual(st.stage, 'action');
+    assert.strictEqual(st.goalHint, null);
+    assert.strictEqual(st.hintSource, 'roadName');
+    assert.strictEqual(st.hintText, '环城西路');
 }
 {
     let st = stageMod.createStageState();
