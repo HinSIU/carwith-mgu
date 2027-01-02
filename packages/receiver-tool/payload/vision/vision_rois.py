@@ -8,7 +8,9 @@ reported in configErrors):
     "eta":  {"exclude": [{"x":..,"y":..,"w":..,"h":..}],             // cleared before OCR
              "textAreas": [{"x":..,"y":..,"w":..,"h":..}],            // full-frame % text clip
              "filterNoise": true,                                     // border/tiny-row filter
-             "nccMin": 0.78}                                          // 0.5..0.99
+             "nccMin": 0.78,                                          // 0.5..0.99
+             "everyFrames": 2},                                       // ETA OCR every N frames (1..4)
+    "calib": {"autoDump": false, "includeFullThumb": false, ...}      // defaults since v0.11.4
   }
 """
 
@@ -39,14 +41,15 @@ DEFAULT_ETA_CONFIG = {
     "charGapMergePx": 0,
     "valleyRatio": 0.15,
     "multiThreshold": False,
+    "everyFrames": 2,
 }
 DEFAULT_CALIB_CONFIG = {
-    "autoDump": True,
+    "autoDump": False,
     "outDir": "/var/opt/carwith/calib",
     "minIntervalMs": 300000,
     "maxEntries": 6,
     "maxTotalBytes": 12582912,
-    "includeFullThumb": True,
+    "includeFullThumb": False,
     "includeFullHd": False,
     "includeMasks": True,
 }
@@ -223,6 +226,12 @@ def parse_config(config_path=None):
                     out["eta"]["multiThreshold"] = v
                 else:
                     out["errors"].append("eta.multiThreshold ignored: %r" % (v,))
+            if "everyFrames" in eta:
+                v = eta.get("everyFrames")
+                if _is_number(v) and float(v) == int(v) and 1 <= int(v) <= 4:
+                    out["eta"]["everyFrames"] = int(v)
+                else:
+                    out["errors"].append("eta.everyFrames ignored: %r" % (v,))
 
     calib = cfg.get("calib")
     if calib is not None:
@@ -268,6 +277,7 @@ def effective_config(parsed):
         "charGapMergePx": eta_parsed.get("charGapMergePx", DEFAULT_ETA_CONFIG["charGapMergePx"]),
         "valleyRatio": eta_parsed.get("valleyRatio", DEFAULT_ETA_CONFIG["valleyRatio"]),
         "multiThreshold": eta_parsed.get("multiThreshold", DEFAULT_ETA_CONFIG["multiThreshold"]),
+        "everyFrames": eta_parsed.get("everyFrames", DEFAULT_ETA_CONFIG["everyFrames"]),
     }
     calib = dict(DEFAULT_CALIB_CONFIG)
     calib.update(parsed.get("calib") or {})

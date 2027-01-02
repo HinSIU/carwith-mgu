@@ -1,5 +1,7 @@
+import json
 import statistics
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -11,7 +13,9 @@ for p in (str(VISION_DIR), str(TESTS_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+import carwith_vision  # noqa: E402
 import eta_ocr  # noqa: E402
+import vision_gate  # noqa: E402
 import vision_lanes  # noqa: E402
 import vision_fixtures as F  # noqa: E402
 
@@ -67,6 +71,68 @@ class VisionPerfTests(unittest.TestCase):
             statistics.median(lanes), statistics.median(etas), median_total, BUDGET_MS))
         self.assertLessEqual(median_total, BUDGET_MS,
                              "single tick lane+eta %.1f ms > %.0f ms" % (median_total, BUDGET_MS))
+
+    def test_screen_gate_is_cheap(self):
+        frame = build_perf_frame()
+        gate = vision_gate.screen_gate(frame)
+        self.assertTrue(gate["ok"])
+        times = []
+        for _ in range(5):
+            t0 = time.perf_counter()
+            vision_gate.screen_gate(frame)
+            times.append((time.perf_counter() - t0) * 1000.0)
+        med = statistics.median(times)
+        print("vision perf: screen gate median %.2f ms" % med)
+        self.assertLess(med, 60.0, "screen gate %.1f ms too expensive" % med)
+
+    def test_repeat_frame_tick_skips_heavy_work(self):
+        frame = build_perf_frame()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runtime = root / "run"
+            runtime.mkdir()
+            nav = root / "nav.json"
+            disp = root / "display.json"
+            clock = {"now": 1798790000000}
+            disp.write_text(json.dumps({"hud": True, "hudShowLanes": True, "etaOnCluster": True}), encoding="utf-8")
+
+            def write_nav():
+                nav.write_text(json.dumps({
+                    "version": 1, "active": True, "stale": False, "timestamp": clock["now"],
+                    "maneuver": {"actionCode": 2, "modifierCode": 5, "roundaboutExit": 0},
+                    "distanceToManeuverMeters": 300, "segmentTotalMeters": 1000, "roadName": "东平大道",
+                }), encoding="utf-8")
+
+            svc = carwith_vision.VisionService(
+                nav_path=str(nav), display_path=str(disp), runtime_dir=str(runtime),
+                shm_dir=str(root / "shm"), lane_rois_path=str(VISION_DIR / "lane_rois.json"),
+                eta_rois_path=str(VISION_DIR / "eta_rois.json"),
+                templates_path=str(VISION_DIR / "eta_templates.json"),
+                config_path=None, capture_fn=lambda: frame, clock=lambda: clock["now"],
+                eta_processor=None)
+            t0 = clock["now"]
+            for i in range(4):
+                clock["now"] = t0 + i * 2500
+                write_nav()
+                svc.tick(clock["now"])
+            v = json.loads((runtime / "vision.json").read_text(encoding="utf-8"))
+            self.assertTrue(v["screenGate"]["ok"])
+            self.assertGreaterEqual(v["framesRepeated"], 1, "identical frame uses fast path")
+            lanes_before = v["laneRuns"]
+            eta_before = v["etaRuns"]
+            times = []
+            for k in range(4, 9):
+                clock["now"] = t0 + k * 2500
+                write_nav()
+                t_s = time.perf_counter()
+                svc.tick(clock["now"])
+                times.append((time.perf_counter() - t_s) * 1000.0)
+            v2 = json.loads((runtime / "vision.json").read_text(encoding="utf-8"))
+            self.assertEqual(v2["laneRuns"], lanes_before, "repeat frames skip lane analysis")
+            self.assertEqual(v2["etaRuns"], eta_before, "repeat frames skip ETA OCR")
+            med = statistics.median(times)
+            print("vision perf: repeated-frame tick median %.2f ms" % med)
+            self.assertLess(med, 100.0, "repeat-frame tick %.1f ms too slow" % med)
 
 
 if __name__ == "__main__":

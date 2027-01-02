@@ -288,12 +288,18 @@ function buildRenderState(input) {
     const stage = stageMod.stepStage(input.stageState, {
         nav: nav, vehicle: input.vehicle, map: map, tuning: input.tuning, hudGoalHint: settings.hudGoalHint,
     }, now);
-    const stabilizedRoad = (stage && typeof stage.roadNameEffective === 'string' && stage.roadNameEffective)
-        ? stage.roadNameEffective : '';
-    const roadName = stabilizedRoad || ((nav && typeof nav.roadName === 'string') ? nav.roadName : '');
-    const hasRoadOrHint = !!(roadName || stage.hintSource || stage.hintText);
+    const stabilizedRoad = (stage && typeof stage.roadNameEffective === 'string') ? stage.roadNameEffective : '';
+    const rawRoad = (nav && typeof nav.roadName === 'string') ? nav.roadName : '';
+    // v0.11.4: placeholders ("无名道路"/"目的地") are never treated as a road name.
+    const roadName = stageMod.validRoadName(stabilizedRoad) || stageMod.validRoadName(rawRoad);
+    // L1 needs valid lanes; L2 when there is a road/hint OR an unknown-action
+    // fallback ("前方路口"); otherwise L3. Unknown action always selects L2.
+    const hasRoadOrHint = !!(stage.hintSource || stage.hintText || roadName ||
+        (stage.stage === 'action' && stage.kind === 'unknown'));
     const stageLayout = layout.selectLayout(profile, lanesCheck.valid, hasRoadOrHint);
-    const actionText = stage.stage === 'approach' ? stageMod.labelForKind('straight', map) : stage.label;
+    const actionText = stage.stage === 'approach'
+        ? stageMod.labelForKind('straight', map)
+        : (stage.displayLabel || stage.label || '');
     const renderState = {
         profile: profile,
         layout: stageLayout,
@@ -301,6 +307,8 @@ function buildRenderState(input) {
         variant: stage.variant,
         actionText: actionText,
         label: stage.label,
+        displayLabel: stage.displayLabel || stage.label || '',
+        roadNameValid: stage.roadNameValid || '',
         distanceMeters: stage.distanceMeters,
         distanceInfo: stage.distanceInfo,
         progressQ: stage.progressQ,
@@ -389,6 +397,7 @@ function createHudController(options) {
         hudSize: opts.hudSize || (cr && cr.hudSize) || null,
         buildBlocked: false,
         layers: {},            // name -> { ref, rect, w, h }
+        layerNeedFull: {},     // per-layer: send a complete frame before partials
         layerProfile: '',
         layersReady: false,
         needFullResend: false,
@@ -417,7 +426,17 @@ function createHudController(options) {
         fontLoaded: !!opts.font,
         stageEvaluated: false,
         statusDiag: null,
-        upload: { bytesTotal: 0, lastFrameBytes: 0, frames: 0 },
+        upload: {
+            bytesTotal: 0, lastFrameBytes: 0, frames: 0,
+            full: 0, partial: 0, partialFailed: 0, none: 0,
+            byLayer: {
+                banner: { writes: 0, bytes: 0 },
+                main: { writes: 0, bytes: 0 },
+                then: { writes: 0, bytes: 0 },
+                main_h: { writes: 0, bytes: 0 },
+            },
+            lastMode: '', lastReason: '',
+        },
         errors: [],
         lastHudJson: '',
         lastHudWriteAt: 0,
@@ -497,6 +516,7 @@ function createHudController(options) {
 
     function createLayersFor(profile, rendered) {
         self.layers = {};
+        self.layerNeedFull = {};
         for (let i = 0; i < rendered.layers.length; i++) {
             const l = rendered.layers[i];
             const r = l.rect;
@@ -505,7 +525,10 @@ function createHudController(options) {
                 target: 'hud', klass: 'overlay', z: r.z, x: r.x, y: r.y, w: r.w, h: r.h,
                 iw: r.w, ih: r.h, visible: false, contend: false,
             });
-            if (ref) self.layers[l.name] = { ref: ref, rect: r, w: r.w, h: r.h };
+            if (ref) {
+                self.layers[l.name] = { ref: ref, rect: r, w: r.w, h: r.h };
+                self.layerNeedFull[l.name] = true; // first frame of a new layer is always complete
+            }
         }
         self.layerProfile = profile;
         self.layersReady = true;
@@ -520,6 +543,7 @@ function createHudController(options) {
             }
         }
         self.layers = {};
+        self.layerNeedFull = {};
         self.layerProfile = '';
         self.layersReady = false;
         self.visibleLayers = {};
@@ -530,43 +554,99 @@ function createHudController(options) {
         const names = Object.keys(self.layers);
         for (let i = 0; i < names.length; i++) {
             const name = names[i];
-            if (self.visibleLayers[name] !== false) {
+            if (self.visibleLayers[name] === true) {
                 try { cr.set(self.layers[name].ref, { visible: false }); } catch (e) {}
+                self.visibleLayers[name] = false;
             }
+            // after hidden -> shown each layer needs a complete first frame
+            // before partial dirty-rect uploads are allowed again
+            self.layerNeedFull[name] = true;
         }
-        self.visibleLayers = {};
+    }
+
+    function markAllLayersNeedFull() {
+        const names = Object.keys(self.layers);
+        for (let i = 0; i < names.length; i++) self.layerNeedFull[names[i]] = true;
     }
 
     function uploadRendered(rendered, mode, dirtyRects, forceFull) {
         if (!cr) return;
+        const diag = self.upload;
         for (let i = 0; i < rendered.layers.length; i++) {
             const layer = rendered.layers[i];
-            const entry = self.layers[layer.name];
+            const layerName = layer.name;
+            const entry = self.layers[layerName];
             if (!entry) continue;
-            // Partial distance/progress updates only touch the main layer;
-            // banner / other layers are unchanged in that path.
-            if (!forceFull && mode === 'partial' && layer.name !== 'main' && layer.name !== 'main_h') continue;
+            const isMain = layerName === 'main' || layerName === 'main_h';
+            const needFull = !!forceFull || self.layerNeedFull[layerName] !== false;
+            // Partial distance/progress updates only touch the main layer.
+            if (!needFull && mode === 'partial' && !isMain) continue;
             let sent = null;
-            if (!forceFull && mode === 'partial' && dirtyRects && dirtyRects.length && self.renderedKey && self.visibleLayers[layer.name]) {
+            let how = '';
+            let reason = '';
+            let partialFailedHere = false;
+            if (!needFull && mode === 'partial' && dirtyRects && dirtyRects.length && self.renderedKey) {
                 const packed = packRects(layer, dirtyRects);
-                if (packed && cr.pixels(entry.ref, packed.rects, packed.data)) {
-                    sent = packed.data;
+                if (packed) {
+                    if (cr.pixels(entry.ref, packed.rects, packed.data)) {
+                        sent = packed.data;
+                        how = 'partial';
+                        reason = 'partial';
+                    } else {
+                        // multi-rect upload refused by the renderer: retry each
+                        // dirty rect as its own single-rect call, full only if
+                        // that still fails.
+                        partialFailedHere = true;
+                        diag.partialFailed++;
+                        diag.lastReason = 'partial_multi_failed';
+                        let ok = true;
+                        for (let r = 0; r < packed.rects.length; r++) {
+                            const one = packRects(layer, [packed.rects[r]]);
+                            if (!one || !cr.pixels(entry.ref, one.rects, one.data)) { ok = false; break; }
+                        }
+                        if (ok) {
+                            sent = packed.data;
+                            how = 'partial';
+                            reason = 'partial_split_rects';
+                        }
+                    }
                 }
             }
             if (!sent) {
-                if (cr.pixels(entry.ref, null, layer.buffer)) sent = layer.buffer;
+                const fullReason = needFull ? 'need_full' : (mode === 'partial' ? 'partial_fallback' : (mode === 'none' ? 'ready_resend' : 'full'));
+                if (cr.pixels(entry.ref, null, layer.buffer)) {
+                    sent = layer.buffer;
+                    how = 'full';
+                    reason = fullReason;
+                    if (mode === 'partial' && !needFull) {
+                        if (!partialFailedHere) diag.partialFailed++;
+                        reason = 'partial_fallback_full';
+                    }
+                }
             }
             if (sent) {
-                self.upload.frames++;
-                self.upload.lastFrameBytes = sent.length;
-                self.upload.bytesTotal += sent.length;
+                const by = diag.byLayer[layerName] || (diag.byLayer[layerName] = { writes: 0, bytes: 0 });
+                by.writes++;
+                by.bytes += sent.length;
+                diag.frames++;
+                diag.lastFrameBytes = sent.length;
+                diag.bytesTotal += sent.length;
+                if (how === 'partial') diag.partial++;
+                else diag.full++;
+                diag.lastMode = how;
+                diag.lastReason = reason;
+                self.layerNeedFull[layerName] = false;
+            } else {
+                diag.none++;
+                diag.lastMode = 'none';
+                if (!diag.lastReason) diag.lastReason = 'send_failed';
             }
-            if (self.visibleLayers[layer.name] !== true) {
+            if (self.visibleLayers[layerName] !== true) {
                 cr.set(entry.ref, { visible: true });
-                self.visibleLayers[layer.name] = true;
+                self.visibleLayers[layerName] = true;
             }
         }
-        // Hide layers that this layout no longer renders (e.g. banner hidden in L3).
+        // Hide layers that this layout no longer renders.
         const present = {};
         for (let i = 0; i < rendered.layers.length; i++) present[rendered.layers[i].name] = true;
         const names = Object.keys(self.layers);
@@ -575,6 +655,7 @@ function createHudController(options) {
             if (!present[n] && self.visibleLayers[n] === true) {
                 cr.set(self.layers[n].ref, { visible: false });
                 self.visibleLayers[n] = false;
+                self.layerNeedFull[n] = true;
             }
         }
     }
@@ -636,9 +717,11 @@ function createHudController(options) {
         const lanesFile = lanes.file || {};
         const vision = readJsonCached(cache, 'vision', path.join(args.runtimeDir, 'vision.json'), fsImpl) || {};
         const layerNames = Object.keys(self.layers);
+        // v0.11.4: the banner layer is removed; banner stays false for schema compat.
         const layersObj = { banner: false, main: false, then: false, main_h: false };
         for (let i = 0; i < layerNames.length; i++) {
             const n = layerNames[i];
+            if (n === 'banner') continue;
             if (n in layersObj) layersObj[n] = self.visibleLayers[n] === true || (self.mode === 'nav' && self.layers[n] && self.rendered && self.rendered.byName[n]);
         }
         const maneuverPlan = {
@@ -646,7 +729,9 @@ function createHudController(options) {
             split: !!stageObj.split,
             stage: stageObj.stage || '',
             displayKind: stageObj.displayKind || 'unknown',
-            displayLabel: stageObj.label || '',
+            displayLabel: stageObj.displayLabel || stageObj.label || '',
+            actionLabel: stageObj.label || '',
+            roadNameValid: stageObj.roadNameValid || '',
             stageThresholdM: stageObj.thresholdM === undefined ? null : stageObj.thresholdM,
             stageThresholdRawM: stageObj.thresholdRawM === undefined ? null : stageObj.thresholdRawM,
             hysteresisM: (stageObj.tuning && stageObj.tuning.hysteresis !== undefined) ? stageObj.tuning.hysteresis : stageMod.DEFAULT_TUNING.hysteresis,
@@ -756,6 +841,18 @@ function createHudController(options) {
                 bytesTotal: self.upload.bytesTotal,
                 lastFrameBytes: self.upload.lastFrameBytes,
                 frames: self.upload.frames,
+                full: self.upload.full,
+                partial: self.upload.partial,
+                partialFailed: self.upload.partialFailed,
+                none: self.upload.none,
+                byLayer: {
+                    banner: Object.assign({}, self.upload.byLayer.banner),
+                    main: Object.assign({}, self.upload.byLayer.main),
+                    then: Object.assign({}, self.upload.byLayer.then),
+                    main_h: Object.assign({}, self.upload.byLayer.main_h),
+                },
+                lastMode: self.upload.lastMode || '',
+                lastReason: self.upload.lastReason || '',
             },
             claim: {
                 held: !!self.claimHeld,
@@ -1015,6 +1112,10 @@ function createHudController(options) {
             uploadRendered(rendered, uploadMode, dirty, uploadMode === 'full');
             self.needFullResend = false;
             if (uploadMode !== 'none') self.renderedKey = rendered.visualKey;
+        } else {
+            self.upload.none++;
+            self.upload.lastMode = 'none';
+            self.upload.lastReason = 'unchanged';
         }
         self.rendered = rendered;
         self.prevState = built.renderState;
@@ -1035,6 +1136,7 @@ function createHudController(options) {
     self.handleReady = function () {
         self.ready = true;
         self.needFullResend = true;
+        markAllLayersNeedFull();
         if (self.buildBlocked) return;
         if (self.layerProfile) {
             // Reconnected: layers replayed by the client; resend full frames.

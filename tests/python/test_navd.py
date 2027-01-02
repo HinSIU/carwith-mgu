@@ -327,6 +327,15 @@ class NavdServiceTests(unittest.TestCase):
             self.assertTrue(read_state(runtime3)["active"])
             self.assertTrue((runtime3 / "nav-icon.png").is_file())
 
+    def test_per_frame_commands_are_not_logged(self):
+        # observe/tick/status are chatty per-frame commands: no journal log line
+        self.assertFalse(navd_mod.should_log_command("observe"))
+        self.assertFalse(navd_mod.should_log_command("tick"))
+        self.assertFalse(navd_mod.should_log_command("status"))
+        self.assertTrue(navd_mod.should_log_command("clear"))
+        self.assertTrue(navd_mod.should_log_command("connect"))
+        self.assertTrue(navd_mod.should_log_command(None))
+
 
 if __name__ == "__main__":
     unittest.main()

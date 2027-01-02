@@ -31,9 +31,9 @@ function baseState(over) {
             { info: 'NONE', follows: ['straight'], others: [], hi: false },
             { info: 'NONE', follows: ['right'], others: [], hi: false },
         ],
-        goalHint: { kind: 'left', actionCode: 2, modifierCode: 5, text: '左转', distanceMeters: 2000 },
+        goalHint: { kind: 'left', actionCode: 2, modifierCode: 5, text: '左转', distanceMeters: 2000, roadName: '东平大道' },
         hintSource: 'goalHint',
-        hintText: '随后 左转 2.0 km',
+        hintText: '随后 左转 东平大道',
         roadName: '东平大道',
         roundaboutExit: 0,
         navIcon: null,
@@ -60,16 +60,13 @@ const isDark = function (r, g, b, a) { return a > 100 && r < 60 && g < 60 && b <
 {
     const st = baseState();
     const out = render.renderState(st, font);
-    assert.deepStrictEqual(out.layers.map(function (l) { return l.name; }), ['banner', 'main']);
-    const banner = out.byName.banner;
-    assert.deepStrictEqual({ x: banner.rect.x, y: banner.rect.y, w: banner.rect.w, h: banner.rect.h, z: banner.rect.z },
-        { x: 132, y: 100, w: 544, h: 38, z: 20 });
+    // v0.11.4: no banner layer; only main
+    assert.deepStrictEqual(out.layers.map(function (l) { return l.name; }), ['main']);
+    assert.strictEqual(out.byName.banner, undefined, 'banner layer removed');
     const main = out.byName.main;
     assert.deepStrictEqual({ x: main.rect.x, y: main.rect.y, w: main.rect.w, h: main.rect.h, z: main.rect.z },
         { x: 408, y: 140, w: 268, h: 240, z: 21 });
     assert.strictEqual(main.buffer.length, 268 * 240 * 4);
-    // banner road name drawn
-    assert.ok(count(banner.canvas, 0, 0, 544, 38, isWhite) > 100, 'banner road name');
     // primary approach straight + orange target around local (4+48, 4+13.7)
     assert.ok(count(main.canvas, 20, 20, 100, 100, isWhite) > 100, 'main icon white');
     assert.ok(count(main.canvas, 35, 4, 80, 30, isOrange) > 10, 'approach target dot orange');
@@ -90,9 +87,10 @@ const isDark = function (r, g, b, a) { return a > 100 && r < 60 && g < 60 && b <
     assert.ok(count(main.canvas, 134, 114, 254, 118, isBlue) > 20, 'progress track');
     assert.ok(count(main.canvas, 134, 114, 134 + 65, 118, isOrange) > 20, 'progress fill accent');
     assert.strictEqual(count(main.canvas, 134 + 70, 114, 254, 118, isOrange), 0, 'progress fill ends near 35/64');
-    // sub copy at x=60 baseline 146: 随后 blue + 左转 white + 2.0 km blue
+    // sub copy at x=60 baseline 146: 随后 blue + 左转 white + 东平大道 blue (no distance)
     assert.ok(count(main.canvas, 58, 130, 120, 150, isBlue) > 10, 'sub copy 随后 blue');
     assert.ok(count(main.canvas, 110, 124, 190, 150, isWhite) > 30, 'sub copy action white');
+    assert.ok(count(main.canvas, 145, 130, 232, 150, isBlue) > 30, 'sub copy road name blue');
     // lanes strip x14..254 y160..210: hi capsule orange, optional arrows blue
     assert.ok(count(main.canvas, 14, 160, 254, 210, isOrange) > 100, 'lane hi capsule + head orange');
     assert.ok(count(main.canvas, 14, 160, 254, 210, isBlue) > 100, 'optional lane arrows blue');
@@ -112,7 +110,7 @@ const isDark = function (r, g, b, a) { return a > 100 && r < 60 && g < 60 && b <
 {
     const st = baseState({ layout: 'L2', progressQ: 35 });
     const out = render.renderState(st, font);
-    assert.deepStrictEqual(out.layers.map(function (l) { return l.name; }), ['banner', 'main']);
+    assert.deepStrictEqual(out.layers.map(function (l) { return l.name; }), ['main']);
     const cv = out.byName.main.canvas;
     // icon 104 at (4,42)
     assert.ok(count(cv, 4, 42, 108, 146, isWhite) > 100, 'L2 main icon');
@@ -124,8 +122,9 @@ const isDark = function (r, g, b, a) { return a > 100 && r < 60 && g < 60 && b <
     assert.ok(count(cv, 132, 136, 200, 162, isWhite) > 30, 'L2 action text');
     // progress at (134,170,126,4)
     assert.ok(count(cv, 134, 170, 260, 174, isOrange) > 20, 'L2 progress fill');
-    // sub copy baseline 218
+    // sub copy baseline 218: 随后 blue + 左转 white + 东平大道 blue
     assert.ok(count(cv, 62, 204, 124, 222, isBlue) > 10, 'L2 sub copy');
+    assert.ok(count(cv, 150, 204, 244, 222, isBlue) > 30, 'L2 sub copy road name');
 }
 
 /* ---------- L3 (icon+distance only, no banner layer) ---------- */
@@ -251,26 +250,59 @@ const isDark = function (r, g, b, a) { return a > 100 && r < 60 && g < 60 && b <
     assert.strictEqual(render.diffMode(a, b).mode, 'none');
     assert.strictEqual(render.diffMode(null, a).mode, 'full');
 
-    // distance only -> partial with layer-local dirty rects
+    // distance only -> partial with dirty rects computed from the layout spec
+    // (v0.11.4: real L1/L2 baselines; road name valid -> no sub-copy rect)
     const dist = baseState({ distanceInfo: layout.formatDistance(1500), progressQ: 26 });
     const d1 = render.diffMode(a, dist);
     assert.strictEqual(d1.mode, 'partial');
-    assert.deepStrictEqual(d1.rects, [{ x: 120, y: 4, w: 144, h: 84 }, { x: 130, y: 110, w: 132, h: 12 }]);
-    // L2 distance only -> same full rects
+    assert.deepStrictEqual(d1.rects, [{ x: 120, y: 12, w: 144, h: 79 }, { x: 130, y: 110, w: 128, h: 12 }]);
+    // L1 dirty rects really cover the drawn distance (baseline 72 size 52) and progress (114..118)
+    const r0 = d1.rects[0], r1 = d1.rects[1];
+    assert.ok(r0.x <= 120 && r0.x + r0.w >= 262 && r0.y <= 20 && r0.y + r0.h >= 80, 'L1 distance rect covers glyphs');
+    assert.ok(r1.x <= 134 && r1.x + r1.w >= 254 && r1.y <= 114 && r1.y + r1.h >= 118, 'L1 progress rect covers bar');
+    // L2 distance only -> L2-specific rects (baseline 122, size 60, progress y=170)
     const l2a = baseState({ layout: 'L2', lanes: null });
     const l2b = baseState({ layout: 'L2', lanes: null, distanceInfo: layout.formatDistance(1500), progressQ: 26 });
     const d2 = render.diffMode(l2a, l2b);
     assert.strictEqual(d2.mode, 'partial');
-    assert.deepStrictEqual(d2.rects, [{ x: 120, y: 4, w: 144, h: 84 }, { x: 130, y: 110, w: 132, h: 12 }]);
+    assert.deepStrictEqual(d2.rects, [{ x: 120, y: 54, w: 144, h: 88 }, { x: 130, y: 166, w: 134, h: 12 }]);
+    assert.ok(d2.rects[0].y + d2.rects[0].h >= 130, 'L2 distance rect covers baseline 122 glyphs');
+    assert.ok(d2.rects[1].y <= 170 && d2.rects[1].y + d2.rects[1].h >= 174, 'L2 progress rect covers y=170 bar');
     // half distance only -> half rects
     const ha = baseState({ profile: 'half', layout: 'L1h' });
     const hb = baseState({ profile: 'half', layout: 'L1h', distanceInfo: layout.formatDistance(1500), progressQ: 26 });
     const d3 = render.diffMode(ha, hb);
     assert.strictEqual(d3.mode, 'partial');
-    assert.deepStrictEqual(d3.rects, [{ x: 92, y: 4, w: 116, h: 66 }, { x: 92, y: 92, w: 112, h: 12 }]);
+    assert.deepStrictEqual(d3.rects, [{ x: 64, y: 10, w: 144, h: 69 }, { x: 92, y: 92, w: 108, h: 12 }]);
     const h2a = baseState({ profile: 'half', layout: 'L2h', lanes: null });
     const h2b = baseState({ profile: 'half', layout: 'L2h', lanes: null, distanceInfo: layout.formatDistance(1500), progressQ: 26 });
-    assert.deepStrictEqual(render.diffMode(h2a, h2b).rects, [{ x: 92, y: 4, w: 116, h: 66 }, { x: 92, y: 92, w: 112, h: 12 }]);
+    assert.deepStrictEqual(render.diffMode(h2a, h2b).rects, [{ x: 64, y: 20, w: 144, h: 74 }, { x: 100, y: 108, w: 108, h: 12 }]);
+    // road name invalid -> distance is part of the 随后 copy: sub-copy rect included
+    const nrGoal = { kind: 'left', actionCode: 2, modifierCode: 5, text: '左转', distanceMeters: 2000, roadName: '' };
+    const nra = baseState({ goalHint: nrGoal, hintText: '随后 左转 2.0 km' });
+    const nrb = baseState({ goalHint: nrGoal, hintText: '随后 左转 1.5 km', distanceInfo: layout.formatDistance(1500), progressQ: 26 });
+    const dnr = render.diffMode(nra, nrb);
+    assert.strictEqual(dnr.mode, 'partial', 'distance-only with invalid road name still partial');
+    assert.strictEqual(dnr.rects.length, 3, 'sub-copy rect added');
+    const subRect = dnr.rects[2];
+    assert.ok(subRect.x <= 60 && subRect.x + subRect.w >= 228 && subRect.y <= 146 && subRect.y + subRect.h >= 146,
+        'sub-copy rect covers 随后 左转 2.0 km area');
+    // half invalid road name -> header rect included
+    const hGoal = { kind: 'left', actionCode: 2, modifierCode: 5, text: '左转', distanceMeters: 2000, roadName: '无名道路' };
+    const hna = baseState({ profile: 'half', layout: 'L1h', goalHint: hGoal, hintText: '随后 左转 2.0 km' });
+    const hnb = baseState({ profile: 'half', layout: 'L1h', goalHint: hGoal, hintText: '随后 左转 1.5 km', distanceInfo: layout.formatDistance(1500), progressQ: 26 });
+    const dhn = render.diffMode(hna, hnb);
+    assert.strictEqual(dhn.mode, 'partial');
+    assert.strictEqual(dhn.rects.length, 3, 'header rect added for invalid road name');
+    assert.deepStrictEqual(dhn.rects[2], { x: 0, y: 0, w: 208, h: 24 });
+    // distance change with valid road name never changes hintSig
+    assert.strictEqual(render.hintSigOf(a), render.hintSigOf(dist));
+    assert.strictEqual(render.goalHintSigOf(a), render.goalHintSigOf(dist));
+    // road-name change changes hintSig -> full redraw
+    const renamed = baseState({ goalHint: Object.assign({}, a.goalHint, { roadName: '湖畔北路' }) });
+    assert.notStrictEqual(render.hintSigOf(a), render.hintSigOf(renamed));
+    assert.ok(render.hintSigOf(a).indexOf('东平大道') >= 0, 'hintSigOf carries goalHint.roadName');
+    assert.strictEqual(render.diffMode(a, renamed).mode, 'full', 'road-name change -> full');
     // L3 / L3h distance only -> full layer
     const l3a = baseState({ layout: 'L3', lanes: null });
     const l3b = baseState({ layout: 'L3', lanes: null, distanceInfo: layout.formatDistance(1500), progressQ: 26 });
@@ -356,6 +388,84 @@ const isDark = function (r, g, b, a) { return a > 100 && r < 60 && g < 60 && b <
         lanes: Array.from({ length: 8 }).map(function () { return { info: 'NONE', follows: ['straight'], others: [], hi: false }; }),
     }), font);
     assert.ok(narrow.byName.main, '8 lanes still renders');
+}
+
+/* ---------- v0.11.4 sub copy / header road-name copy ---------- */
+{
+    // invalid road name ('' / 无名道路 / 目的地) -> distance fallback kept
+    for (const bad of ['', '无名道路', '目的地']) {
+        const st = baseState({ goalHint: { kind: 'left', text: '左转', distanceMeters: 2000, roadName: bad }, hintText: '随后 左转 2.0 km' });
+        const cv = render.renderState(st, font).byName.main.canvas;
+        // 随后 blue, 左转 white, 2.0 km blue on the right of 左转
+        assert.ok(count(cv, 58, 130, 120, 150, isBlue) > 10, 'fallback 随后 blue ' + bad);
+        assert.ok(count(cv, 110, 124, 165, 150, isWhite) > 30, 'fallback action white ' + bad);
+        assert.ok(count(cv, 170, 130, 236, 150, isBlue) > 20, 'fallback distance blue ' + bad);
+        assert.ok(st.hintText.indexOf('2.0 km') >= 0, 'fallback hintText keeps distance');
+    }
+    // valid 4/5/6-char road names: 随后 + action + road, all fit within maxRight 228
+    for (const road of ['竹园路', '东平大道', '湖畔北路了']) {
+        const st = baseState({ goalHint: { kind: 'left', text: '左转', distanceMeters: 2000, roadName: road }, hintText: '随后 左转 ' + road });
+        const cv = render.renderState(st, font).byName.main.canvas;
+        assert.ok(count(cv, 58, 130, 120, 150, isBlue) > 10, '随后 blue ' + road);
+        assert.ok(count(cv, 110, 124, 150, 150, isWhite) > 20, 'action white ' + road);
+        assert.ok(count(cv, 150, 130, 232, 150, isBlue) > 20, 'road name blue ' + road);
+        // nothing drawn in the sub-copy row beyond maxRight 228 (to layer edge 268)
+        assert.strictEqual(count(cv, 232, 128, 268, 152, isBlue) + count(cv, 232, 128, 268, 152, isWhite), 0,
+            'sub copy stays inside maxRight ' + road);
+        // distance text is not shown when road name is valid
+        assert.strictEqual(st.hintText, '随后 左转 ' + road);
+    }
+    // long road name: 18px -> 16px, then ellipsis; 随后 + action kept first
+    const longRoad = '湖畔北路东路南路西路北路东路';
+    const lst = baseState({ goalHint: { kind: 'left', text: '左转', distanceMeters: 2000, roadName: longRoad }, hintText: '随后 左转 ' + longRoad });
+    const lcv = render.renderState(lst, font).byName.main.canvas;
+    assert.ok(count(lcv, 58, 130, 120, 150, isBlue) > 10, 'long road: 随后 kept');
+    assert.ok(count(lcv, 110, 124, 150, 150, isWhite) > 20, 'long road: action kept');
+    assert.ok(count(lcv, 150, 130, 232, 150, isBlue) > 40, 'long road: ellipsized road drawn');
+    assert.strictEqual(count(lcv, 232, 128, 268, 152, isBlue) + count(lcv, 232, 128, 268, 152, isWhite), 0,
+        'long road stays inside maxRight 228');
+    // 16-char road name truncation helper (stage) is covered in hud-stage.test.js
+}
+
+{
+    // half header: valid road -> 随后 + action + road (no distance)
+    const st = baseState({ profile: 'half', layout: 'L1h' });
+    const out = render.renderState(st, font);
+    assert.strictEqual(out.byName.main_h, out.layers[0]);
+    // header row text drawn white inside 0..200
+    assert.ok(count(out.byName.main_h.canvas, 0, 0, 204, 20, isWhite) > 20, 'half header with road name');
+    // invalid road -> distance fallback, then dropped when too wide (existing logic)
+    const bad = baseState({ profile: 'half', layout: 'L1h', goalHint: { kind: 'left', text: '左转', distanceMeters: 2000, roadName: '无名道路' }, hintText: '随后 左转 2.0 km' });
+    const bcv = render.renderState(bad, font).byName.main_h.canvas;
+    assert.ok(count(bcv, 0, 0, 204, 20, isWhite) > 20, 'half header distance fallback');
+    // very long valid road name -> shrink to 14px then ellipsis within maxWidth 200
+    const longRoad = '湖畔北路东路南路西路北路东路';
+    const long = baseState({ profile: 'half', layout: 'L1h', goalHint: { kind: 'left', text: '左转', distanceMeters: 2000, roadName: longRoad }, hintText: '随后 左转 ' + longRoad });
+    const lcv = render.renderState(long, font).byName.main_h.canvas;
+    assert.ok(count(lcv, 0, 0, 204, 22, isWhite) > 20, 'half header long road ellipsized');
+    assert.strictEqual(count(lcv, 204, 0, 208, 22, isWhite), 0, 'header maxWidth 200 + x=4 keeps text inside 204');
+}
+
+{
+    // unknown action + valid road name -> 前方路口 replaced by road name in main copy
+    const st = baseState({
+        layout: 'L2', kind: 'unknown', variant: 'action', lanes: null,
+        actionText: '湖畔北路', label: '前方路口',
+        goalHint: null, hintSource: 'roadName', hintText: '湖畔北路',
+    });
+    const cv = render.renderState(st, font).byName.main.canvas;
+    // L2 action text region (x 134.., baseline 158, size 24): road name is 4 CJK chars = 96px -> fits
+    assert.ok(count(cv, 132, 134, 236, 164, isWhite) > 50, 'unknown action shows road name');
+    // half unknown action: maxWidth clamped to half layer width (208 - 96 - 2 = 110)
+    const hst = baseState({
+        profile: 'half', layout: 'L2h', kind: 'unknown', variant: 'action', lanes: null,
+        actionText: '湖畔北路东路南路', label: '湖畔北路东路南路',
+        goalHint: null, hintSource: 'roadName', hintText: '湖畔北路东路南路',
+        distanceInfo: null, distanceMeters: null,
+    });
+    const hcv = render.renderState(hst, font).byName.main_h.canvas;
+    assert.ok(count(hcv, 94, 84, 208, 108, isWhite) > 30, 'half action shows clipped road name');
+    assert.strictEqual(count(hcv, 205, 84, 208, 108, isWhite), 0, 'half action clamped to layer width 208');
 }
 
 /* ---------- PNG encode roundtrip ---------- */

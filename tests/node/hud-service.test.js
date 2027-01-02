@@ -228,7 +228,7 @@ async function main() {
         assert.strictEqual(h.maneuverPlan.displayKind, 'straight');
         assert.strictEqual(h.maneuverPlan.goalHint.kind, 'left');
         assert.strictEqual(h.maneuverPlan.hintSource, 'goalHint');
-        assert.strictEqual(cr.layers.size, 2, 'full layers: banner + main');
+        assert.strictEqual(cr.layers.size, 1, 'full layers: main only (banner removed in v0.11.4)');
         for (const l of cr.layers.values()) {
             assert.strictEqual(l.target, 'hud');
             assert.strictEqual(l.klass, 'overlay');
@@ -242,10 +242,26 @@ async function main() {
             assert.strictEqual(l.preload, undefined);
             assert.strictEqual(l.visible, true, 'shown after ready');
         }
-        assert.ok(Array.from(cr.layers.values()).some(function (l) { return l.z === 20 && l.x === 132 && l.y === 100 && l.w === 544 && l.h === 38; }), 'banner layer');
+        assert.ok(!Array.from(cr.layers.values()).some(function (l) { return l.z === 20; }), 'no banner layer (removed)');
         assert.ok(Array.from(cr.layers.values()).some(function (l) { return l.z === 21 && l.x === 408 && l.y === 140 && l.w === 268 && l.h === 240; }), 'main layer');
-        assert.ok(cr.pxCalls.length >= 2);
+        assert.strictEqual(cr.pxCalls.length, 1, 'one full main upload on first show');
         assert.strictEqual(cr.pxCalls[cr.pxCalls.length - 1].rects, null, 'first upload is a full frame');
+        assert.strictEqual(cr.pxCalls[cr.pxCalls.length - 1].bytes, 268 * 240 * 4);
+        // v0.11.4: banner removed from hud.json; upload diagnostics present
+        assert.strictEqual(h.layers.banner, false, 'hud.json.layers.banner always false');
+        assert.strictEqual(h.layers.main, true);
+        assert.strictEqual(h.upload.full, 1);
+        assert.strictEqual(h.upload.partial, 0);
+        assert.strictEqual(h.upload.partialFailed, 0);
+        assert.strictEqual(h.upload.none, 0);
+        assert.deepStrictEqual(h.upload.byLayer.main, { writes: 1, bytes: 268 * 240 * 4 });
+        assert.deepStrictEqual(h.upload.byLayer.banner, { writes: 0, bytes: 0 });
+        assert.strictEqual(h.upload.lastMode, 'full');
+        assert.strictEqual(h.upload.lastReason, 'need_full');
+        assert.strictEqual(h.maneuverPlan.displayLabel, '直行');
+        assert.strictEqual(h.maneuverPlan.actionLabel, '左转');
+        assert.strictEqual(h.maneuverPlan.roadNameValid, '东平大道');
+        assert.strictEqual(h.maneuverPlan.hintText, '随后 左转 东平大道');
         assert.deepStrictEqual(ctx.claim(), { held: true, at: now });
         assert.ok(h.renderedKey.length > 10);
         assert.strictEqual(hasEtaField(h), '');
@@ -277,13 +293,15 @@ async function main() {
         refreshLanes();
         advance(120);
         refreshNav();
+        const framesBeforeL1 = cr.pxCalls.length;
         controller.step(now);
         h = hud();
         assert.strictEqual(h.layout, 'L1');
         assert.strictEqual(h.nav.lanesValid, true);
         assert.strictEqual(h.displayReason, 'nav_lane');
         const framesAfterL1 = cr.pxCalls.length;
-        assert.ok(framesAfterL1 >= 4, 'full frame for layer after lane sig change');
+        assert.strictEqual(framesAfterL1, framesBeforeL1 + 1, 'one full main frame after lane sig change');
+        assert.strictEqual(cr.pxCalls[cr.pxCalls.length - 1].rects, null, 'lane sig change -> full');
         // E. distance-only change -> partial upload with exact dirty rects
         advance(120);
         refreshNav({ distanceToManeuverMeters: 1500 });
@@ -292,16 +310,39 @@ async function main() {
         controller.step(now);
         assert.strictEqual(cr.pxCalls.length, framesBeforePartial + 1, 'one dirty-rect upload for main layer only');
         const lastPx = cr.pxCalls[cr.pxCalls.length - 1];
-        assert.deepStrictEqual(lastPx.rects, [{ x: 120, y: 4, w: 144, h: 84 }, { x: 130, y: 110, w: 132, h: 12 }]);
-        assert.strictEqual(lastPx.bytes, (144 * 84 + 132 * 12) * 4, 'packed dirty rect bytes');
+        assert.deepStrictEqual(lastPx.rects, [{ x: 120, y: 12, w: 144, h: 79 }, { x: 130, y: 110, w: 128, h: 12 }]);
+        assert.strictEqual(lastPx.bytes, (144 * 79 + 128 * 12) * 4, 'packed dirty rect bytes');
         h = hud();
         assert.strictEqual(h.upload.lastFrameBytes, lastPx.bytes);
+        assert.strictEqual(h.upload.lastMode, 'partial');
+        assert.strictEqual(h.upload.lastReason, 'partial');
+        assert.strictEqual(h.upload.partial, 1);
+        assert.strictEqual(h.upload.full, 2, 'initial + lane-sig full; no extra full resend for partial');
+        assert.strictEqual(h.upload.partialFailed, 0);
+        assert.deepStrictEqual(h.upload.byLayer.main, { writes: 3, bytes: 2 * 268 * 240 * 4 + lastPx.bytes });
+        assert.deepStrictEqual(h.upload.byLayer.banner, { writes: 0, bytes: 0 });
         assert.strictEqual(h.maneuverPlan.stage, 'approach');
-        // F. no change -> zero redraw
+        // E2. second consecutive distance-only change -> partial again, no full
+        advance(120);
+        refreshNav({ distanceToManeuverMeters: 1200 });
+        refreshLanes();
+        const framesBeforePartial2 = cr.pxCalls.length;
+        controller.step(now);
+        assert.strictEqual(cr.pxCalls.length, framesBeforePartial2 + 1, 'second distance change stays partial');
+        const lastPx2 = cr.pxCalls[cr.pxCalls.length - 1];
+        assert.deepStrictEqual(lastPx2.rects, lastPx.rects, 'same small dirty rects on the second partial');
+        assert.strictEqual(lastPx2.bytes, lastPx.bytes, 'second frame is not a full layer resend');
+        h = hud();
+        assert.strictEqual(h.upload.partial, 2);
+        assert.strictEqual(h.upload.full, 2);
+        // F. no change -> zero redraw (counted as none)
         const framesNoop = cr.pxCalls.length;
         advance(120);
         controller.step(now);
         assert.strictEqual(cr.pxCalls.length, framesNoop, 'visualKey unchanged -> no upload');
+        h = hud();
+        assert.strictEqual(h.upload.none, 1);
+        assert.strictEqual(h.upload.lastMode, 'none');
         // G. lanes invalid -> L2 full
         refreshLanes({ displayable: false });
         advance(120);
@@ -311,7 +352,10 @@ async function main() {
         assert.strictEqual(h.layout, 'L2');
         assert.strictEqual(h.nav.lanesValid, false);
         assert.strictEqual(h.nav.lanesReason, 'not_displayable');
-        assert.ok(cr.pxCalls.length >= framesNoop + 2, 'layout change full layer upload');
+        assert.strictEqual(cr.pxCalls.length, framesNoop + 1, 'layout change full layer upload');
+        assert.strictEqual(cr.pxCalls[cr.pxCalls.length - 1].rects, null);
+        h = hud();
+        assert.strictEqual(h.upload.full, 3);
 
         // H. yield: status stock guidance -> hidden + release claim; recover -> show
         writeText(files.status, 'slot 0x323 state 1 content 0x01000201 map 2\n');
@@ -349,6 +393,41 @@ async function main() {
         assert.strictEqual(h.yieldReason, '');
         assert.strictEqual(h.status.guidance, false);
         for (const l of cr.layers.values()) assert.strictEqual(l.visible, true);
+        // H1b. hide -> show: first frame of the re-shown layout (lanes valid ->
+        // L1) is a complete layer upload; subsequent distance-only changes
+        // return to the small partial path without a full resend.
+        advance(120);
+        refreshNav();
+        refreshLanes();
+        controller.step(now);
+        h = hud();
+        assert.strictEqual(h.layout, 'L1');
+        assert.strictEqual(h.upload.lastMode, 'full', 'first frame after hide->show is full');
+        const afterShowCalls = cr.pxCalls.length;
+        const partialBeforeShow = h.upload.partial;
+        const fullBeforeShow = h.upload.full;
+        advance(120);
+        refreshNav({ distanceToManeuverMeters: 1800 });
+        refreshLanes();
+        controller.step(now);
+        assert.strictEqual(cr.pxCalls.length, afterShowCalls + 1, 'post-show distance change is partial only');
+        const postShowPx = cr.pxCalls[cr.pxCalls.length - 1];
+        assert.deepStrictEqual(postShowPx.rects, [{ x: 120, y: 12, w: 144, h: 79 }, { x: 130, y: 110, w: 128, h: 12 }]);
+        h = hud();
+        assert.strictEqual(h.upload.partial, partialBeforeShow + 1);
+        assert.strictEqual(h.upload.full, fullBeforeShow, 'no full resend on post-show partial');
+        assert.strictEqual(h.upload.lastMode, 'partial');
+        // second distance-only change after re-show: still partial, no full resend
+        const fullBeforeSecond = h.upload.full;
+        advance(120);
+        refreshNav({ distanceToManeuverMeters: 1600 });
+        refreshLanes();
+        controller.step(now);
+        h = hud();
+        assert.strictEqual(h.upload.partial, partialBeforeShow + 2);
+        assert.strictEqual(h.upload.full, fullBeforeSecond);
+        refreshNav();
+        refreshLanes();
         // H2. false-positive status lines must NOT hide the HUD (real status.txt case)
         writeText(files.status, 'scene list: 0x01000200 parked\npanel_fallback_scene_id=0x01000400\ncontent 0x01000200 map 0 state 0\n');
         advance(120);
@@ -515,7 +594,7 @@ async function main() {
         assert.strictEqual(halfLayer.w, 208);
         assert.strictEqual(halfLayer.h, 170);
         assert.strictEqual(halfLayer.visible, true);
-        assert.ok(cr.pxCalls.length >= framesBeforeHalf + 1);
+        assert.strictEqual(cr.pxCalls.length, framesBeforeHalf + 1);
         assert.strictEqual(cr.pxCalls[cr.pxCalls.length - 1].rects, null, 'full frame after profile switch');
         // half distance-only change -> half dirty rects
         advance(120);
@@ -523,7 +602,7 @@ async function main() {
         refreshLanes({ state: 'S3', layout: 'split' });
         controller.step(now);
         const halfPx = cr.pxCalls[cr.pxCalls.length - 1];
-        assert.deepStrictEqual(halfPx.rects, [{ x: 92, y: 4, w: 116, h: 66 }, { x: 92, y: 92, w: 112, h: 12 }]);
+        assert.deepStrictEqual(halfPx.rects, [{ x: 64, y: 10, w: 144, h: 69 }, { x: 92, y: 92, w: 108, h: 12 }]);
         // half lanes invalid -> L2h
         refreshLanes({ displayable: false, state: 'S3', layout: 'split' });
         advance(120);
@@ -602,8 +681,11 @@ async function main() {
         refreshNav();
         refreshLanes();
         controller.step(now);
-        assert.ok(cr.pxCalls.length >= framesBeforeReady + 2, 'ready resends full frames');
+        assert.strictEqual(cr.pxCalls.length, framesBeforeReady + 1, 'ready resends the full main frame');
         assert.strictEqual(cr.pxCalls[cr.pxCalls.length - 1].rects, null);
+        h = hud();
+        assert.strictEqual(h.upload.lastMode, 'full');
+        assert.strictEqual(h.upload.lastReason, 'need_full');
 
         // O. quarantine -> hidden quarantine
         cr.emit('quarantine', 'loss_guard');
@@ -941,6 +1023,136 @@ async function main() {
             try { fs.rmSync(ctxY.tmp, { recursive: true, force: true }); } catch (e) {}
         }
 
+        // V. cr.pixels partial failures: multi-rect refusal retried per single
+        // rect; when even a single rect fails the layer falls back to full.
+        const ctxV = setup();
+        try {
+            const cV = ctxV.controller;
+            let nV = ctxV.clock.now;
+            writeJson(ctxV.files.display, { hud: true, hudProfile: 'auto', hudShowLanes: true, hudGoalHint: true });
+            writeText(ctxV.files.status, 'target hud state=shown\n');
+            const stepV = function (over) {
+                nV += 120;
+                writeJson(ctxV.files.nav, navOk(nV - 300, over));
+                writeJson(ctxV.files.vehicle, { speedKmh: 60, updatedAt: nV - 100 });
+                writeJson(ctxV.files.lanes, validLanes(nV - 100));
+                cV.step(nV);
+                return ctxV.hud();
+            };
+            let hV = stepV();
+            hV = stepV({ distanceToManeuverMeters: 1800 });
+            assert.strictEqual(hV.layout, 'L1');
+            assert.ok(hV.upload.full >= 1);
+            const origPixels = ctxV.cr.pixels;
+            let modeV = 'multi';
+            ctxV.cr.pixels = function (ref, rects, buf) {
+                const ok = origPixels(ref, rects, buf);
+                if (rects && rects.length > 1 && modeV === 'multi') return false; // refuse multi-rect
+                if (rects && rects.length >= 1 && modeV === 'allrect') return false; // refuse every rect
+                return ok;
+            };
+            // V1. multi-rect refused -> retried as two single-rect uploads
+            const beforeV1 = ctxV.cr.pxCalls.length;
+            hV = stepV({ distanceToManeuverMeters: 1500 });
+            const callsV1 = ctxV.cr.pxCalls.slice(beforeV1);
+            assert.strictEqual(callsV1.length, 3, 'multi-rect call + two single-rect retries');
+            assert.strictEqual(callsV1[0].rects.length, 2, 'first call is the packed 2-rect upload');
+            assert.strictEqual(callsV1[1].rects.length, 1);
+            assert.strictEqual(callsV1[2].rects.length, 1);
+            assert.strictEqual(callsV1[1].rects[0].x, 120);
+            assert.strictEqual(callsV1[2].rects[0].x, 130);
+            assert.strictEqual(hV.upload.partialFailed, 1, 'one failed multi-rect attempt counted');
+            assert.strictEqual(hV.upload.partial, 1, 'split-rect retry still counts as partial');
+            assert.strictEqual(hV.upload.lastMode, 'partial');
+            assert.strictEqual(hV.upload.lastReason, 'partial_split_rects');
+            assert.strictEqual(hV.upload.lastFrameBytes, (144 * 79 + 128 * 12) * 4, 'packed bytes counted once');
+            // V2. even single rects refused -> complete layer resend, counted
+            modeV = 'allrect';
+            const fullBeforeV2 = hV.upload.full;
+            const writesBeforeV2 = hV.upload.byLayer.main.writes;
+            hV = stepV({ distanceToManeuverMeters: 1200 });
+            assert.strictEqual(hV.upload.partialFailed, 2, 'fallback attempt counted once');
+            assert.strictEqual(hV.upload.full, fullBeforeV2 + 1, 'fell back to a full layer resend');
+            assert.strictEqual(hV.upload.byLayer.main.writes, writesBeforeV2 + 1);
+            assert.strictEqual(hV.upload.lastMode, 'full');
+            assert.strictEqual(hV.upload.lastReason, 'partial_fallback_full');
+            assert.strictEqual(hV.upload.lastFrameBytes, 268 * 240 * 4);
+            // V3. renderer healthy again -> next distance change is partial again
+            modeV = 'ok';
+            const partialBeforeV3 = hV.upload.partial;
+            hV = stepV({ distanceToManeuverMeters: 1000 });
+            assert.strictEqual(hV.upload.partial, partialBeforeV3 + 1);
+            assert.strictEqual(hV.upload.lastMode, 'partial');
+            cV.close();
+        } finally {
+            try { fs.rmSync(ctxV.tmp, { recursive: true, force: true }); } catch (e) {}
+        }
+
+        // W2. road placeholders and unknown action: "无名道路" is not a road
+        // name; unknown action still selects L2 with 前方路口 fallback and
+        // banner stays false in hud.json.
+        const ctxR = setup();
+        try {
+            const cR = ctxR.controller;
+            let nR = ctxR.clock.now;
+            writeJson(ctxR.files.display, { hud: true, hudProfile: 'auto', hudShowLanes: true, hudGoalHint: true });
+            writeText(ctxR.files.status, 'target hud state=shown\n');
+            const roadNav = function (dist) {
+                return navOk(nR - 200, {
+                    roadName: '无名道路', segmentTotalMeters: 3700,
+                    maneuver: { actionCode: 2, modifierCode: 3, roundaboutExit: 0 },
+                    distanceToManeuverMeters: dist,
+                });
+            };
+            writeJson(ctxR.files.nav, roadNav(200));
+            writeJson(ctxR.files.vehicle, { speedKmh: 0, updatedAt: nR - 100 });
+            cR.step(nR); cR.step(nR + 120);
+            const hr = ctxR.hud();
+            assert.strictEqual(hr.mode, 'nav');
+            assert.strictEqual(hr.layout, 'L2', 'unknown action + no valid road still L2 (前方路口 fallback)');
+            assert.strictEqual(hr.maneuverPlan.kind, 'unknown');
+            assert.strictEqual(hr.maneuverPlan.stage, 'action');
+            assert.strictEqual(hr.maneuverPlan.roadNameValid, '');
+            assert.strictEqual(hr.maneuverPlan.displayLabel, '前方路口');
+            assert.strictEqual(hr.maneuverPlan.actionLabel, '前方路口');
+            assert.strictEqual(hr.maneuverPlan.hintSource, '');
+            assert.strictEqual(hr.maneuverPlan.hintText, '');
+            assert.strictEqual(hr.layers.banner, false);
+            // known action (modifier 5 left) with placeholder road and no hint -> L3
+            nR += 120;
+            writeJson(ctxR.files.nav, navOk(nR - 200, {
+                roadName: '目的地', segmentTotalMeters: 3701,
+                maneuver: { actionCode: 2, modifierCode: 5, roundaboutExit: 0 },
+                distanceToManeuverMeters: 100,
+            }));
+            cR.step(nR);
+            const h3 = ctxR.hud();
+            assert.strictEqual(h3.layout, 'L3', 'known action + placeholder road -> L3');
+            assert.strictEqual(h3.maneuverPlan.roadNameValid, '');
+            assert.strictEqual(h3.maneuverPlan.displayLabel, '左转');
+            assert.strictEqual(h3.maneuverPlan.actionLabel, '左转');
+            assert.strictEqual(h3.maneuverPlan.hintSource, '');
+            assert.strictEqual(h3.layers.banner, false);
+            assert.strictEqual(h3.maneuverPlan.goalHint, null);
+            // known action with a valid road -> L2, road name is the hint
+            nR += 120;
+            writeJson(ctxR.files.nav, navOk(nR - 200, {
+                roadName: '湖畔北路', segmentTotalMeters: 3702,
+                maneuver: { actionCode: 2, modifierCode: 5, roundaboutExit: 0 },
+                distanceToManeuverMeters: 100,
+            }));
+            cR.step(nR);
+            const h4 = ctxR.hud();
+            assert.strictEqual(h4.layout, 'L2', 'known action + valid road -> L2');
+            assert.strictEqual(h4.maneuverPlan.roadNameValid, '湖畔北路');
+            assert.strictEqual(h4.maneuverPlan.displayLabel, '左转');
+            assert.strictEqual(h4.maneuverPlan.hintSource, 'roadName');
+            assert.strictEqual(h4.maneuverPlan.hintText, '湖畔北路');
+            cR.close();
+        } finally {
+            try { fs.rmSync(ctxR.tmp, { recursive: true, force: true }); } catch (e) {}
+        }
+
         // U. real cluster-render socket smoke test: hud_nav creates layers on target hud
         await smokeSocketTest();
         console.log('PASS: hud-service (priority chain, nav confirm, layouts L1-L3/L1h-L3h, lanes validity, yield/claims, target WAIT, profile switch, icon L0, socket smoke)');
@@ -1048,13 +1260,14 @@ async function smokeSocketTest() {
             '--socket', socketPath, '--status', statusPath, '--claims', claims, '--runtime-dir', runtime,
         ], { stdio: ['ignore', 'ignore', 'pipe'] });
         await waitFor(function () {
-            return layers.size >= 2 && Array.from(layers.keys()).every(function (r) { return (frameCounts.get(r) || 0) >= 1; }) &&
+            return layers.size >= 1 && Array.from(layers.keys()).every(function (r) { return (frameCounts.get(r) || 0) >= 1; }) &&
                 Array.from(layers.keys()).every(function (r) { return visible.get(r) === true; });
         }, 8000, 'hud layers, frames and visible');
         assert.strictEqual(badFrame, null, String(badFrame));
         const hudTargetLayers = Array.from(layers.values());
         assert.ok(hudTargetLayers.every(function (l) { return l.target === 'hud' && l.class === 'overlay' && l.contend === 0; }));
-        assert.ok(hudTargetLayers.some(function (l) { return l.z === 20 && l.w === 544 && l.h === 38; }));
+        // v0.11.4: no banner layer; only main (z=21, 268x240)
+        assert.ok(!hudTargetLayers.some(function (l) { return l.z === 20; }), 'no banner layer on the wire');
         assert.ok(hudTargetLayers.some(function (l) { return l.z === 21 && l.w === 268 && l.h === 240; }));
         // hud.json written and no ETA fields
         await waitFor(function () { return fs.existsSync(path.join(runtime, 'hud.json')); }, 3000, 'hud.json');

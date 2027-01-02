@@ -12,8 +12,10 @@ const WORLD_W = 800;
 const WORLD_H = 480;
 const SAFE_BOX = { x: 132, y: 100, w: 544, h: 280 };
 
+// v0.11.4: the full-width road-name banner layer (z=20, 544x38) is removed;
+// road name is shown as the unknown-action main copy / 闅忓悗 sub copy instead.
+// `then` stays defined (not rendered in this release).
 const FULL_LAYERS = {
-    banner: { x: 132, y: 100, w: 544, h: 38, z: 20 },
     main: { x: 408, y: 140, w: 268, h: 240, z: 21 },
     then: { x: 132, y: 140, w: 272, h: 60, z: 22 },
 };
@@ -34,7 +36,7 @@ const LANE_HALF = {
 
 const SPECS = {
     'full:L1': {
-        profile: 'full', layout: 'L1', layer: 'main', banner: true, then: true, lanes: LANE_FULL,
+        profile: 'full', layout: 'L1', layer: 'main', then: true, lanes: LANE_FULL,
         main: { x: 4, y: 4, size: 96 },
         sub: { x: 4, y: 102, size: 48 },
         distance: { x: 260, baseline: 72, size: 52, unitSize: 20, right: 260 },
@@ -43,7 +45,7 @@ const SPECS = {
         subCopy: { x: 60, baseline: 146, maxRight: 228 },
     },
     'full:L2': {
-        profile: 'full', layout: 'L2', layer: 'main', banner: true, then: true, lanes: null,
+        profile: 'full', layout: 'L2', layer: 'main', then: true, lanes: null,
         main: { x: 4, y: 42, size: 104 },
         sub: { x: 4, y: 150, size: 52 },
         distance: { x: 260, baseline: 122, size: 60, unitSize: 22, right: 260 },
@@ -52,7 +54,7 @@ const SPECS = {
         subCopy: { x: 64, baseline: 218, maxRight: 240 },
     },
     'full:L3': {
-        profile: 'full', layout: 'L3', layer: 'main', banner: false, then: false, lanes: null,
+        profile: 'full', layout: 'L3', layer: 'main', then: false, lanes: null,
         main: { x: 4, y: 52, size: 128 },
         sub: null,
         distance: { x: 260, baseline: 118, size: 64, unitSize: 24, right: 260 },
@@ -61,7 +63,7 @@ const SPECS = {
         subCopy: null,
     },
     'half:L1h': {
-        profile: 'half', layout: 'L1h', layer: 'main_h', banner: false, then: false, lanes: LANE_HALF,
+        profile: 'half', layout: 'L1h', layer: 'main_h', then: false, lanes: LANE_HALF,
         header: { x: 4, baseline: 16, size: 16 },
         main: { x: 4, y: 20, size: 84 },
         sub: null,
@@ -71,7 +73,7 @@ const SPECS = {
         subCopy: null,
     },
     'half:L2h': {
-        profile: 'half', layout: 'L2h', layer: 'main_h', banner: false, then: false, lanes: null,
+        profile: 'half', layout: 'L2h', layer: 'main_h', then: false, lanes: null,
         header: { x: 4, baseline: 16, size: 16 },
         main: { x: 8, y: 34, size: 92 },
         sub: null,
@@ -81,7 +83,7 @@ const SPECS = {
         subCopy: null,
     },
     'half:L3h': {
-        profile: 'half', layout: 'L3h', layer: 'main_h', banner: false, then: false, lanes: null,
+        profile: 'half', layout: 'L3h', layer: 'main_h', then: false, lanes: null,
         header: null,
         main: { x: 8, y: 40, size: 96 },
         sub: null,

@@ -143,9 +143,12 @@ assert.strictEqual(stageMod.computeThreshold(100, stageMod.DEFAULT_TUNING).thres
     assert.strictEqual(st.stageReason, 'unknown_split_init_approach');
     assert.deepStrictEqual(st.goalHint, {
         kind: 'unknown', l0: true, actionCode: 2, modifierCode: 3, text: '前往', distanceMeters: 2000,
+        roadName: '东平大道',
     });
     assert.strictEqual(st.hintSource, 'goalHint');
-    assert.strictEqual(st.hintText, '随后 前往 2.0 km');
+    assert.strictEqual(st.hintText, '随后 前往 东平大道', '随后 副文案显示路名（不显示距离）');
+    assert.strictEqual(st.displayLabel, '直行', 'approach display label');
+    assert.strictEqual(st.roadNameValid, '东平大道');
     // threshold switch -> action keeps unknown kind and label 前方路口
     st = stageMod.stepStage(st, { nav: navOf({ timestamp: 2000, maneuver: { actionCode: 2, modifierCode: 3 }, distanceToManeuverMeters: 300 }), vehicle: veh(60, 1950), map: baseMap }, 2000);
     assert.strictEqual(st.stage, 'action');
@@ -153,6 +156,7 @@ assert.strictEqual(stageMod.computeThreshold(100, stageMod.DEFAULT_TUNING).thres
     assert.strictEqual(st.kind, 'unknown');
     assert.strictEqual(st.displayKind, 'unknown');
     assert.strictEqual(st.label, '前方路口');
+    assert.strictEqual(st.displayLabel, '东平大道', 'unknown action shows valid road name');
     assert.strictEqual(st.goalHint, null);
     assert.strictEqual(st.hintSource, 'roadName');
     assert.strictEqual(st.stageReason, 'approach_to_action');
@@ -171,7 +175,7 @@ assert.strictEqual(stageMod.computeThreshold(100, stageMod.DEFAULT_TUNING).thres
     // configurable unknown approach text
     st = stageMod.stepStage(stageMod.createStageState(), { nav: navOf({ timestamp: 1000, maneuver: { actionCode: 2, modifierCode: 3 }, distanceToManeuverMeters: 2000 }), vehicle: veh(60, 950), map: baseMap, tuning: { unknownApproachText: '直行' } }, 1000);
     assert.strictEqual(st.goalHint.text, '直行');
-    assert.strictEqual(st.hintText, '随后 直行 2.0 km');
+    assert.strictEqual(st.hintText, '随后 直行 东平大道');
 }
 
 /* ---------- split kind: approach -> action latch -> hysteresis revert ---------- */
@@ -186,9 +190,10 @@ assert.strictEqual(stageMod.computeThreshold(100, stageMod.DEFAULT_TUNING).thres
     assert.strictEqual(st.displayKind, 'straight', 'approach always previews straight');
     assert.strictEqual(st.distanceText, '2.0');
     assert.strictEqual(st.distanceUnit, 'km');
-    assert.deepStrictEqual(st.goalHint, { kind: 'left', l0: false, actionCode: 2, modifierCode: 5, text: '左转', distanceMeters: 2000 });
+    assert.deepStrictEqual(st.goalHint, { kind: 'left', l0: false, actionCode: 2, modifierCode: 5, text: '左转', distanceMeters: 2000, roadName: '东平大道' });
     assert.strictEqual(st.hintSource, 'goalHint');
-    assert.strictEqual(st.hintText, '随后 左转 2.0 km');
+    assert.strictEqual(st.hintText, '随后 左转 东平大道');
+    assert.strictEqual(st.displayLabel, '直行');
     assert.strictEqual(st.thresholdM, 300);
     assert.strictEqual(st.progressQ, 35); // 2000/3700*64 = 34.59 -> 35
     assert.strictEqual(st.speedSource, 'vehicle');
@@ -200,6 +205,7 @@ assert.strictEqual(stageMod.computeThreshold(100, stageMod.DEFAULT_TUNING).thres
     assert.strictEqual(st.displayKind, 'left');
     assert.strictEqual(st.variant, 'action');
     assert.strictEqual(st.label, '左转');
+    assert.strictEqual(st.displayLabel, '左转', 'known action display label is the kind label');
     assert.strictEqual(st.goalHint, null);
     assert.strictEqual(st.hintSource, 'roadName');
     assert.strictEqual(st.hintText, '东平大道');
@@ -273,7 +279,8 @@ assert.strictEqual(stageMod.computeThreshold(100, stageMod.DEFAULT_TUNING).thres
     assert.strictEqual(st.distanceMeters, null);
     assert.strictEqual(st.distanceInfo, null);
     assert.strictEqual(st.goalHint.distanceMeters, null);
-    assert.strictEqual(st.hintText, '随后 左转');
+    assert.strictEqual(st.goalHint.roadName, '东平大道');
+    assert.strictEqual(st.hintText, '随后 左转 东平大道');
     assert.strictEqual(st.progressQ, 0);
     // null distance in action stays action
     st = stageMod.stepStage(st, { nav: navOf({ timestamp: 2000, distanceToManeuverMeters: 200 }), vehicle: veh(60, 1950), map: map }, 2000);
@@ -307,7 +314,7 @@ assert.strictEqual(stageMod.computeThreshold(100, stageMod.DEFAULT_TUNING).thres
     assert.strictEqual(st.kind, 'right');
     assert.strictEqual(st.stage, 'approach');
     assert.strictEqual(st.goalHint.kind, 'right');
-    assert.strictEqual(st.hintText, '随后 右转 2.0 km');
+    assert.strictEqual(st.hintText, '随后 右转 东平大道');
     // closer sample latches right to action
     st = stageMod.stepStage(st, { nav: navOf({ timestamp: 2500, maneuver: { actionCode: 2, modifierCode: 6 }, distanceToManeuverMeters: 100 }), vehicle: veh(60, 2450), map: map }, 2500);
     assert.strictEqual(st.stage, 'action');
@@ -467,7 +474,96 @@ assert.strictEqual(stageMod.computeThreshold(100, stageMod.DEFAULT_TUNING).thres
     assert.strictEqual(st.variant, 'approach');
     assert.strictEqual(st.goalHint.kind, 'roundabout');
     assert.strictEqual(st.label, '环岛');
-    assert.strictEqual(st.hintText, '随后 环岛 2.0 km');
+    assert.strictEqual(st.hintText, '随后 环岛 东平大道');
 }
 
-console.log('PASS: hud-stage (map/tuning validation, thresholds, approach/action latch + hysteresis + dwell, speed cache/fallback, goalHint, reset)');
+/* ---------- v0.11.4: validRoadName / displayLabel / road placeholders ---------- */
+{
+    // validRoadName helper
+    assert.deepStrictEqual(stageMod.ROAD_PLACEHOLDERS, ['无名道路', '目的地']);
+    assert.strictEqual(stageMod.validRoadName(''), '');
+    assert.strictEqual(stageMod.validRoadName(null), '');
+    assert.strictEqual(stageMod.validRoadName(undefined), '');
+    assert.strictEqual(stageMod.validRoadName(123), '');
+    assert.strictEqual(stageMod.validRoadName('   '), '');
+    assert.strictEqual(stageMod.validRoadName('无名道路'), '');
+    assert.strictEqual(stageMod.validRoadName(' 无名道路 '), '');
+    assert.strictEqual(stageMod.validRoadName('目的地'), '');
+    assert.strictEqual(stageMod.validRoadName(' 湖畔北路 '), '湖畔北路');
+    assert.strictEqual(stageMod.validRoadName('东平大道'), '东平大道');
+    // > 16 chars truncated to 16
+    const longName = '湖畔北路东路南路西路北路东路南路东路西路';
+    assert.strictEqual(longName.length > 16, true);
+    assert.strictEqual(stageMod.validRoadName(longName), longName.slice(0, 16));
+    assert.strictEqual(Array.from(stageMod.validRoadName(longName)).length, 16);
+
+    // first sample raw valid road name is usable immediately (unknown action)
+    let st = stageMod.stepStage(stageMod.createStageState(), {
+        nav: navOf({ timestamp: 1000, maneuver: { actionCode: 2, modifierCode: 3 }, distanceToManeuverMeters: 200, roadName: '湖畔北路' }),
+        vehicle: veh(0, 950), map: baseMap,
+    }, 1000);
+    assert.strictEqual(st.kind, 'unknown');
+    assert.strictEqual(st.stage, 'action');
+    assert.strictEqual(st.roadNameValid, '湖畔北路');
+    assert.strictEqual(st.displayLabel, '湖畔北路', 'unknown action main copy = road name');
+    assert.strictEqual(st.hintSource, 'roadName');
+    assert.strictEqual(st.hintText, '湖畔北路');
+    assert.strictEqual(st.goalHint, null);
+    // jitter raw 无名道路 does not overwrite the display label or hint
+    st = stageMod.stepStage(st, {
+        nav: navOf({ timestamp: 2000, maneuver: { actionCode: 2, modifierCode: 3 }, distanceToManeuverMeters: 180, roadName: '无名道路' }),
+        vehicle: veh(0, 1950), map: baseMap,
+    }, 2000);
+    assert.strictEqual(st.roadNameEffective, '湖畔北路');
+    assert.strictEqual(st.roadNameValid, '湖畔北路');
+    assert.strictEqual(st.displayLabel, '湖畔北路');
+    assert.strictEqual(st.hintText, '湖畔北路');
+
+    // placeholder-only road: unknown action falls back to 前方路口, no road hint
+    st = stageMod.stepStage(stageMod.createStageState(), {
+        nav: navOf({ timestamp: 1000, maneuver: { actionCode: 2, modifierCode: 3 }, distanceToManeuverMeters: 200, roadName: '目的地' }),
+        vehicle: veh(0, 950), map: baseMap,
+    }, 1000);
+    assert.strictEqual(st.roadNameValid, '');
+    assert.strictEqual(st.displayLabel, '前方路口', 'unknown action without valid road -> 前方路口');
+    assert.strictEqual(st.hintSource, '');
+    assert.strictEqual(st.hintText, '');
+    assert.strictEqual(st.goalHint, null);
+
+    // unknown split approach with placeholder road: 随后 copy falls back to distance
+    st = stageMod.stepStage(stageMod.createStageState(), {
+        nav: navOf({ timestamp: 1000, maneuver: { actionCode: 2, modifierCode: 3 }, distanceToManeuverMeters: 2000, roadName: '无名道路' }),
+        vehicle: veh(60, 950), map: baseMap,
+    }, 1000);
+    assert.strictEqual(st.stage, 'approach');
+    assert.strictEqual(st.goalHint.roadName, '');
+    assert.strictEqual(st.hintText, '随后 前往 2.0 km', 'invalid road name keeps distance fallback');
+    assert.strictEqual(st.roadNameValid, '');
+
+    // known split approach with placeholder road: distance fallback (no distance -> no tail)
+    st = stageMod.stepStage(stageMod.createStageState(), {
+        nav: navOf({ timestamp: 1000, maneuver: { actionCode: 2, modifierCode: 5 }, distanceToManeuverMeters: null, roadName: '目的地' }),
+        vehicle: veh(60, 950), map: map,
+    }, 1000);
+    assert.strictEqual(st.goalHint.roadName, '');
+    assert.strictEqual(st.hintText, '随后 左转');
+    // known split approach with valid road: 随后 左转 湖畔北路 (no distance)
+    st = stageMod.stepStage(stageMod.createStageState(), {
+        nav: navOf({ timestamp: 1000, maneuver: { actionCode: 2, modifierCode: 5 }, distanceToManeuverMeters: 2000, roadName: '湖畔北路' }),
+        vehicle: veh(60, 950), map: map,
+    }, 1000);
+    assert.strictEqual(st.goalHint.roadName, '湖畔北路');
+    assert.strictEqual(st.hintText, '随后 左转 湖畔北路');
+    assert.strictEqual(st.displayLabel, '直行');
+    // known action after switch: displayLabel = kind label, road name hint
+    st = stageMod.stepStage(st, {
+        nav: navOf({ timestamp: 2000, maneuver: { actionCode: 2, modifierCode: 5 }, distanceToManeuverMeters: 100, roadName: '湖畔北路' }),
+        vehicle: veh(60, 1950), map: map,
+    }, 2000);
+    assert.strictEqual(st.stage, 'action');
+    assert.strictEqual(st.displayLabel, '左转');
+    assert.strictEqual(st.roadNameValid, '湖畔北路');
+    assert.strictEqual(st.hintText, '湖畔北路');
+}
+
+console.log('PASS: hud-stage (map/tuning validation, thresholds, approach/action latch + hysteresis + dwell, speed cache/fallback, goalHint, validRoadName/displayLabel, reset)');

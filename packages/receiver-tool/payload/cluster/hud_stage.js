@@ -239,6 +239,22 @@ function resolveSpeed(state, vehicle, now, tuning) {
     return { speedKmh: null, source: 'fallback' };
 }
 
+// Road-name placeholders emitted by the navigation source that must never be
+// shown as a real road name (v0.11.4: 主文案改为有效路名，“无名道路/目的地”不显示).
+const ROAD_PLACEHOLDERS = ['无名道路', '目的地'];
+const ROAD_NAME_MAX_CHARS = 16;
+
+/* Return the displayable road name, or '' when empty / placeholder; >16 chars truncated. */
+function validRoadName(name) {
+    if (typeof name !== 'string') return '';
+    const trimmed = name.trim();
+    if (!trimmed) return '';
+    if (ROAD_PLACEHOLDERS.indexOf(trimmed) >= 0) return '';
+    const chars = Array.from(trimmed);
+    if (chars.length > ROAD_NAME_MAX_CHARS) return chars.slice(0, ROAD_NAME_MAX_CHARS).join('');
+    return trimmed;
+}
+
 function createStageState() {
     return {
         initialized: false,
@@ -248,6 +264,8 @@ function createStageState() {
         kind: 'unknown',
         split: false,
         label: '前方路口',
+        displayLabel: '',
+        roadNameValid: '',
         latched: false,
         aboveCount: 0,
         lastStageChangeAt: 0,
@@ -281,7 +299,9 @@ function createStageState() {
 }
 
 function isBlankRoadName(name) {
-    return !name || name === '无名道路';
+    if (!name) return true;
+    const trimmed = typeof name === 'string' ? name.trim() : '';
+    return !trimmed || ROAD_PLACEHOLDERS.indexOf(trimmed) >= 0;
 }
 
 function validMeters(v) {
@@ -391,6 +411,10 @@ function stepStage(prevState, input, nowMs) {
         }
     }
     st.roadNameEffective = effectiveRoad;
+    // stabilized value wins; raw value only as fallback when the stabilized one
+    // is empty/invalid (first sample already flows through effectiveRoad).
+    const roadNameValid = validRoadName(effectiveRoad) || validRoadName(rawRoadName);
+    st.roadNameValid = roadNameValid;
     st.effectiveTotal = effectiveTotal;
     st.keyBase = baseKey;
     const maneuverKey = (actionCode === 1)
@@ -508,6 +532,15 @@ function stepStage(prevState, input, nowMs) {
     st.displayKind = st.stage === 'approach' ? 'straight' : st.kind;
     st.variant = st.stage === 'approach' ? 'approach' : 'action';
     st.then = null;
+    // v0.11.4 display label: approach -> 直行; known action -> kind label;
+    // unknown action -> valid road name, else fallback 前方路口.
+    if (st.stage === 'approach') {
+        st.displayLabel = labelForKind('straight', map);
+    } else if (st.kind !== 'unknown') {
+        st.displayLabel = st.label || '';
+    } else {
+        st.displayLabel = roadNameValid || labelForKind('unknown', map);
+    }
     if (st.stage === 'approach' && hudGoalHint && (st.kind !== 'unknown' || st.unknownSplit)) {
         const hintLabel = st.kind === 'unknown' ? tuning.unknownApproachText : st.label;
         st.goalHint = {
@@ -517,6 +550,7 @@ function stepStage(prevState, input, nowMs) {
             modifierCode: modifierCode,
             text: hintLabel,
             distanceMeters: distanceMeters,
+            roadName: roadNameValid || '',
         };
     } else {
         st.goalHint = null;
@@ -526,11 +560,17 @@ function stepStage(prevState, input, nowMs) {
         st.hintText = st.then.text || '';
     } else if (st.goalHint) {
         st.hintSource = 'goalHint';
-        const distText = st.distanceInfo ? st.distanceInfo.text : '';
-        st.hintText = ('随后 ' + st.goalHint.text + (distText ? ' ' + distText : '')).trim();
-    } else if (st.roadNameEffective) {
+        // 随后 副文案优先显示路名（不显示距离）；路名无效才回退原距离逻辑。
+        const goalRoad = validRoadName(st.goalHint.roadName);
+        if (goalRoad) {
+            st.hintText = ('随后 ' + st.goalHint.text + ' ' + goalRoad).trim();
+        } else {
+            const distText = st.distanceInfo ? st.distanceInfo.text : '';
+            st.hintText = ('随后 ' + st.goalHint.text + (distText ? ' ' + distText : '')).trim();
+        }
+    } else if (st.roadNameValid) {
         st.hintSource = 'roadName';
-        st.hintText = st.roadNameEffective;
+        st.hintText = st.roadNameValid;
     } else {
         st.hintSource = '';
         st.hintText = '';
@@ -547,6 +587,9 @@ module.exports = {
     DEFAULT_TUNING: DEFAULT_TUNING,
     KIND_WHITELIST: KIND_WHITELIST,
     DEFAULT_KINDS: DEFAULT_KINDS,
+    ROAD_PLACEHOLDERS: ROAD_PLACEHOLDERS,
+    ROAD_NAME_MAX_CHARS: ROAD_NAME_MAX_CHARS,
+    validRoadName: validRoadName,
     normalizeMap: normalizeMap,
     mergeManeuverMap: mergeManeuverMap,
     normalizeTuning: normalizeTuning,

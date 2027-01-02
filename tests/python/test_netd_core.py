@@ -295,7 +295,7 @@ class DiagSchedulerTests(unittest.TestCase):
         from netd import netd as netd_mod
         self.assertEqual(netd_mod.DIAG_INTERVAL_DEFAULT, 300)
         self.assertEqual(netd_mod.DIAG_DELAY_DEFAULT, 60)
-        self.assertEqual(netd_mod.HEARTBEAT_INTERVAL_DEFAULT, 60)
+        self.assertEqual(netd_mod.HEARTBEAT_INTERVAL_DEFAULT, 300)
         self.assertEqual(netd_mod.diag_schedule(),
                          {"enabled": True, "firstDelay": 60, "interval": 300})
         self.assertEqual(netd_mod.diag_schedule(120, 0),
@@ -304,7 +304,7 @@ class DiagSchedulerTests(unittest.TestCase):
                          {"enabled": True, "firstDelay": 0, "interval": 300})
         self.assertFalse(netd_mod.diag_schedule(0, 60)["enabled"])
         self.assertFalse(netd_mod.diag_schedule(-1, 60)["enabled"])
-        self.assertEqual(netd_mod.heartbeat_schedule(), {"enabled": True, "interval": 60})
+        self.assertEqual(netd_mod.heartbeat_schedule(), {"enabled": True, "interval": 300})
         self.assertFalse(netd_mod.heartbeat_schedule(0)["enabled"])
 
     def test_autocollect_loop_delays_first_run_then_uses_interval(self):
@@ -375,6 +375,66 @@ class DiagSchedulerTests(unittest.TestCase):
                                   logger=lambda msg: logs.append(msg))
         self.assertTrue(any("diagnostics collection failed" in line and "diag boom" in line
                             for line in logs))
+
+    def test_autocollect_readonly_fs_backoff_and_single_log(self):
+        import errno
+        import threading
+        from netd import netd as netd_mod
+        from diag import collect_diag
+        self.assertTrue(collect_diag.is_readonly_fs_error(OSError(errno.EROFS, "Read-only file system")))
+        self.assertTrue(collect_diag.is_readonly_fs_error(OSError(errno.EACCES, "Permission denied")))
+        self.assertFalse(collect_diag.is_readonly_fs_error(OSError(errno.ENOENT, "missing")))
+        self.assertFalse(collect_diag.is_readonly_fs_error(RuntimeError("x")))
+        logs = []
+        waits = []
+        stop = threading.Event()
+
+        def wait(seconds):
+            waits.append(seconds)
+            return len(waits) >= 6
+
+        def readonly_collect():
+            raise OSError(errno.EROFS, "Read-only file system")
+
+        netd_mod.autocollect_loop(stop, interval=300, delay=0, collect=readonly_collect,
+                                  wait=wait, logger=lambda msg: logs.append(msg))
+        # exponential backoff 300 -> 600 -> 1200 -> 2400 -> 3600 (capped)
+        self.assertEqual(waits, [300, 600, 1200, 2400, 3600, 3600])
+        self.assertEqual(len(logs), 1, "read-only failure is logged once, not every cycle")
+        self.assertIn("diagnostics collection skipped", logs[0])
+        self.assertIn("read-only", logs[0])
+        self.assertFalse(any("collection failed" in line for line in logs))
+        # capped at backoff_max and reset to interval after a success
+        waits.clear()
+        logs.clear()
+        states = [OSError(errno.EROFS, "ro")] * 2 + [None, None, None]
+
+        def flaky_collect():
+            item = states.pop(0) if states else None
+            if item is not None:
+                raise item
+
+        def wait5(seconds):
+            waits.append(seconds)
+            return len(waits) >= 5
+
+        netd_mod.autocollect_loop(stop, interval=300, delay=0, collect=flaky_collect,
+                                  wait=wait5, logger=lambda msg: logs.append(msg))
+        self.assertEqual(waits, [300, 600, 300, 300, 300],
+                         "backoff resets to the normal interval after success")
+        self.assertEqual(len(logs), 1, "still logged only once for the failure burst")
+        # a very long failure run plateaus at 3600 s
+        waits.clear()
+        logs.clear()
+
+        def wait_many(seconds):
+            waits.append(seconds)
+            return len(waits) >= 10
+
+        netd_mod.autocollect_loop(stop, interval=300, delay=0, collect=readonly_collect,
+                                  wait=wait_many, logger=lambda msg: logs.append(msg))
+        self.assertEqual(waits, [300, 600, 1200, 2400, 3600, 3600, 3600, 3600, 3600, 3600])
+        self.assertEqual(len(logs), 1)
 
     def test_heartbeat_loop_records_and_archives_on_boot_change(self):
         import threading

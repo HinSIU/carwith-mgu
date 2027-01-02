@@ -362,6 +362,59 @@ def build_colored_card_frame(seq=1):
                             kinds=["straight", "straight"], colors=["white", "white"], seq=seq)
 
 
+# ---------- screen-gate fixtures (mock CarWith / wrong screens, no screenshots) ----------
+
+def build_carwith_like_frame(seq=1):
+    """Dark-blue mock of a CarWith map screen: bright left dock + colourful map."""
+    b = FrameBuilder(_W, _H, "bgra32", (40, 120, 190))
+    b.fill_rect(0, 0, 82, _H, (150, 190, 230))
+    for y in range(40, _H - 20, 90):
+        b.fill_rect(20, y, 62, y + 50, (200, 220, 240))
+    for y in range(0, _H, 60):
+        for x in range(90, _W, 120):
+            mod = (x // 120 + y // 60) % 3
+            col = (60, 160, 70) if mod == 0 else ((40, 90, 190) if mod == 1 else (200, 150, 40))
+            b.fill_rect(x, y, x + 100, y + 50, col)
+    return b.frame(seq=seq)
+
+
+def build_wrong_applist_frame(seq=1):
+    """Near-greyscale app-list UI (wrong screen, like the 041852 calib dump)."""
+    b = FrameBuilder(_W, _H, "bgra32", (14, 14, 16))
+    b.fill_rect(0, 0, 96, _H, (24, 24, 26))
+    for row in range(4):
+        for col in range(6):
+            x = 220 + col * 250
+            y = 140 + row * 140
+            b.fill_rect(x, y, x + 120, y + 80, (70, 70, 72))
+            b.fill_rect(x + 20, y + 20, x + 80, y + 60, (150, 150, 152))
+    return b.frame(seq=seq)
+
+
+def build_wrong_parking_frame(seq=1):
+    """Low-saturation camera / 360 parking UI (wrong screen, like 043940)."""
+    b = FrameBuilder(_W, _H, "bgra32", (88, 94, 84))
+    b.fill_rect(0, 0, 90, _H, (30, 30, 32))
+    for y in range(0, _H, 120):
+        b.fill_rect(300, y, 1500, y + 80, (120, 110, 80))
+    b.fill_rect(700, 200, 1100, 500, (140, 132, 100))
+    return b.frame(seq=seq)
+
+
+def build_speckle_eta_frame(seq=1):
+    """Correct-screen dark frame whose ETA ROI holds speckle noise (not text)."""
+    import random
+    b = FrameBuilder(_W, _H, "bgra32", (18, 22, 28))
+    roi = eta_roi_px("F-full")
+    b.fill_rect(roi["x"], roi["y"], roi["x"] + roi["w"], roi["y"] + roi["h"], (26, 28, 34))
+    rnd = random.Random(7)
+    for y in range(roi["y"], roi["y"] + roi["h"], 2):
+        for x in range(roi["x"], roi["x"] + roi["w"], 2):
+            v = rnd.choice([30, 40, 230, 250, 20])
+            b.fill_rect(x, y, x + 2, y + 2, (v, v, v))
+    return b.frame(seq=seq)
+
+
 # ---------- ETA fixtures (rendered from the bundled templates) ----------
 
 ETA_TEMPLATES_PATH = VISION_DIR / "eta_templates.json"

@@ -6,7 +6,9 @@ Why: on the head unit the journal is volatile/rotated and often only keeps the
 current boot, so ``journalctl -b -1`` has no data after an unexpected reboot.
 The netd daemon writes a tiny heartbeat (uptime, load, memory, OOM count,
 thermal max, kernel tail) to ``/var/opt/carwith/diagnostics/bootstate`` every
-60 s. When ``/proc/sys/kernel/random/boot_id`` changes, the previous heartbeat
+300 s (heartbeat granularity coarser than the old 60 s; the kernel tail
+prefers ``dmesg`` with a 60 s cache and falls back to ``journalctl``).
+When ``/proc/sys/kernel/random/boot_id`` changes, the previous heartbeat
 state and its kernel tail are archived to
 ``/var/opt/carwith/diagnostics/boots/<oldBootId>/`` (kept: newest 3 archives,
 total <= 1 MiB) and a fresh current state is written.
@@ -37,6 +39,10 @@ ARCHIVE_TAIL_FILE = "kernel-tail.txt"
 MAX_KERNEL_TAIL_BYTES = 128 * 1024
 MAX_ARCHIVES = 3
 MAX_ARCHIVE_BYTES = 1024 * 1024
+# read_kernel_tail result cache: heartbeats/other callers within this window
+# reuse the last command output instead of re-running dmesg/journalctl.
+KERNEL_TAIL_CACHE_S = 60.0
+_KERNEL_TAIL_CACHE = {"key": None, "at": 0.0, "text": ""}
 
 STATE_DIR_MODE = 0o750
 ARCHIVE_DIR_MODE = 0o750
@@ -187,23 +193,41 @@ def _run_tail_command(args, max_lines, timeout=3.0):
     return _tail_lines(text, max_lines)
 
 
-def read_kernel_tail(max_lines=120):
+def clear_kernel_tail_cache():
+    """Reset the read_kernel_tail cache (tests / boot change diagnostics)."""
+    _KERNEL_TAIL_CACHE.update({"key": None, "at": 0.0, "text": ""})
+
+
+def read_kernel_tail(max_lines=120, prefer_dmesg=True, now_s=None, use_cache=True):
     """Recent kernel log tail for the current boot.
 
-    Prefers ``journalctl -b 0 -k`` (works even when dmesg is restricted);
-    falls back to ``dmesg``; returns "" when both are unavailable.
+    Prefers ``dmesg`` (cheap, no journal round-trip) and falls back to
+    ``journalctl -b 0 -k`` when dmesg is restricted/unavailable; returns ""
+    when both fail. Results are cached for KERNEL_TAIL_CACHE_S seconds per
+    (limit, prefer_dmesg) so repeated heartbeats within a minute reuse the
+    previous text instead of re-running the command.
     """
     try:
         limit = max(1, int(max_lines))
     except (TypeError, ValueError):
         limit = 120
-    text = _run_tail_command(
-        ["journalctl", "-b", "0", "-k", "--no-pager", "-n", str(limit), "-o", "short-iso"],
-        limit,
-    )
-    if text:
-        return text
-    return _run_tail_command(["dmesg"], limit)
+    key = (limit, bool(prefer_dmesg))
+    now = time.time() if now_s is None else float(now_s)
+    if use_cache:
+        cached = _KERNEL_TAIL_CACHE
+        if cached.get("key") == key and 0.0 <= now - float(cached.get("at", 0.0)) < KERNEL_TAIL_CACHE_S:
+            return str(cached.get("text") or "")
+    text = ""
+    if prefer_dmesg:
+        text = _run_tail_command(["dmesg"], limit)
+    if not text:
+        text = _run_tail_command(
+            ["journalctl", "-b", "0", "-k", "--no-pager", "-n", str(limit), "-o", "short-iso"],
+            limit,
+        )
+    if use_cache:
+        _KERNEL_TAIL_CACHE.update({"key": key, "at": now, "text": text})
+    return text
 
 
 # ---------------------------------------------------------------------------
@@ -660,6 +684,8 @@ __all__ = [
     "read_oom_kill",
     "read_thermal_max",
     "read_kernel_tail",
+    "clear_kernel_tail_cache",
+    "KERNEL_TAIL_CACHE_S",
     "snapshot",
     "record_heartbeat",
     "load_previous_boot",

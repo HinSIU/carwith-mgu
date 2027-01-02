@@ -1018,7 +1018,7 @@ class DebugApiTests(unittest.TestCase):
             runtime.mkdir()
             config.mkdir()
             service = UiService(runtime, config, uplink=FakeUplink("172.20.10.2"), transport=FakeTransport(),
-                                debug=FakeDebug(), version="0.11.3")
+                                debug=FakeDebug(), version="0.11.4")
             with mock.patch("ui.ui_service.log") as log_fn:
                 res = service.handle({"cmd": "display-set", "key": "hud", "on": True})
                 self.assertTrue(res["ok"])
@@ -1474,7 +1474,7 @@ class DebugApiCalibTests(unittest.TestCase):
         self.calib.mkdir()
         self.uplink = FakeUplink("127.0.0.1", "wlan1")
         self.firewall = FakeFirewall()
-        self.status = lambda: {"version": "0.11.3-dev", "uplink": self.uplink.snapshot(),
+        self.status = lambda: {"version": "0.11.4-dev", "uplink": self.uplink.snapshot(),
                                "debug": self.api.snapshot()}
         self.api = DebugApi(self.runtime, self.config, self.uplink, self.status,
                             log_provider=lambda lines: ["log"],

@@ -277,6 +277,48 @@ class BootStateTests(unittest.TestCase):
             self.assertTrue(result["error"])
             self.assertIsInstance(result["previousBootLastState"], (dict, type(None)))
 
+    def test_read_kernel_tail_prefers_dmesg_falls_back_and_caches(self):
+        from unittest import mock
+        calls = []
+
+        def runner(args, max_lines, timeout=3.0):
+            calls.append(list(args))
+            if args == ["dmesg"]:
+                return "dmesg tail line\n"
+            return "journal tail line\n"
+
+        boot_state.clear_kernel_tail_cache()
+        with mock.patch.object(boot_state, "_run_tail_command", side_effect=runner):
+            text = boot_state.read_kernel_tail(100, now_s=1000.0)
+            self.assertEqual(text, "dmesg tail line\n")
+            self.assertEqual(calls, [["dmesg"]], "dmesg preferred, journalctl not invoked")
+            # cached within KERNEL_TAIL_CACHE_S: no new command run
+            text2 = boot_state.read_kernel_tail(100, now_s=1030.0)
+            self.assertEqual(text2, "dmesg tail line\n")
+            self.assertEqual(len(calls), 1, "cached result reused inside 60 s")
+            # after the cache window the command runs again
+            boot_state.read_kernel_tail(100, now_s=1061.0)
+            self.assertEqual(len(calls), 2)
+            # different limit -> separate cache key
+            boot_state.read_kernel_tail(50, now_s=1061.0)
+            self.assertEqual(len(calls), 3)
+            # dmesg restricted (empty output) -> journalctl fallback
+            calls.clear()
+            boot_state.clear_kernel_tail_cache()
+
+            def restricted(args, max_lines, timeout=3.0):
+                calls.append(list(args))
+                if args == ["dmesg"]:
+                    return ""
+                return "journal failed fallback\n"
+
+            with mock.patch.object(boot_state, "_run_tail_command", side_effect=restricted):
+                text3 = boot_state.read_kernel_tail(120, now_s=2000.0)
+                self.assertEqual(text3, "journal failed fallback\n")
+                self.assertEqual([c[0] for c in calls], ["dmesg", "journalctl"])
+                self.assertIn("-k", calls[1])
+        boot_state.clear_kernel_tail_cache()
+
     def test_unreadable_proc_helpers_return_empty(self):
         # On non-Linux hosts these paths do not exist; helpers must not raise.
         self.assertIsInstance(boot_state.boot_id(), str)

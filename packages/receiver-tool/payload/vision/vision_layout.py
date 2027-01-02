@@ -88,6 +88,19 @@ class LayoutDetector:
         self.last_config = {"seam": seam}
         return vote
 
+    def invalidate(self):
+        """Screen gate rejected the frame: drop pending votes / seam / layout.
+
+        Called instead of update() so a wrong screen never votes a seam and
+        stale votes before/after it cannot combine into a confirmed layout.
+        """
+        self.layout = LAYOUT_UNKNOWN
+        self.last_decided_at = None
+        self.pending_vote = None
+        self.pending_count = 0
+        self.last_seam = None
+        self.last_config = {}
+
     def update(self, frame, now_ms):
         vote = self.observe_vote(frame, now_ms)
         now_ms = int(now_ms)

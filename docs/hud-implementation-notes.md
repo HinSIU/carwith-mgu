@@ -98,7 +98,7 @@ node packages/receiver-tool/payload/cluster/cluster_eta.js --dump-dir /tmp/eta -
 ## 7. 实现中的约定/降级说明
 
 - 距离数字与单位视为一组右对齐到布局给定 x（如 F-C x=260，`单位` 紧邻数字后 4 px），避免单位溢出层矩形被裁剪。
-- 距离/进度单独变化走任务给定的小脏矩形；`hintSig` 不含动态距离，因此 approach 副文案/半屏 header 中的距离文字会在下一次整帧重绘时刷新（不扩大脏矩形）。
+- 距离/进度单独变化走小脏矩形（v0.11.4 按 `SPECS` 计算：距离区 + 进度条；动作文案变化仍走整层）；`hintSig` 不含动态距离。v0.11.4 起：路名有效时副文案/header 不显示距离（无需扩大脏矩形）；**路名无效时距离仍显示在副文案/半屏 header 中**，此时 `partialRects` 追加副文案区/header 区，保证距离变化时该文字同步刷新。（v0.11.0–v0.11.3 旧行为为“不扩大脏矩形，等下次整帧刷新”，已由 v0.11.4 修正。）
 - 未知图标 L0 的新鲜度判断：`nav.junctionImage` 存在且 `nav-icon.png|jpg` 的 mtime 不早于 `nav.timestamp - 1500ms`、解码尺寸 ≥64×64；否则回退 L1 白 `?`。
 - 视觉抓帧失败时 `eta.json` 的 `rejectReason` 枚举不含 `capture_failed/grabber_missing`，映射为 `stale`（无新鲜帧）；模板缺失/损坏分别为 `templates_missing` / `templates_invalid`。
 - 车道识别在无分隔线的宽 ROI（`laneSplitTopWide`）要求至少 2 个等宽 span，避免把路面喷涂箭头误当车道；彩色卡分类函数已实现但 S1/S3 导航不展示彩色卡车道。
@@ -153,3 +153,15 @@ node packages/receiver-tool/payload/cluster/cluster_eta.js --dump-dir /tmp/eta -
 - **图标归档**：navd 按 `(modifier, sha1)` 归档 `/var/opt/carwith/nav-icons/<modifier>-<hash8>.<ext>` + `index.json`（≤64 文件/4 MB LRU），不含路名、不写映射。
 
 - **重启诊断（A+B+C，v0.11.3-dev 生效）**：新增 `payload/diag/boot_state.py`（60 s 心跳/上一 boot 归档，保留 3 个/≤1 MiB）与 `payload/diag/system_diag.py`（pstore/watchdog/thermal/power/journalStorage/previousBoot* 等重启证据，`system.json` 与 `collect_diag` 共用）；自动诊断包改为 300 s/首轮延迟 60 s/light 模式；`/api/bundle` 保持完整并新增 `system.json` 重启证据字段；详见 [reboot-diagnostics.md](reboot-diagnostics.md)。
+
+## 10. v0.11.4-dev 修复与优化（20270102 两调试包后，随 v0.11.4-dev 预发布生效）
+
+详见 [v0.11.4-changes.md](v0.11.4-changes.md)。要点：
+
+- **vision 前台门控**：新增 `vision_gate.py`（64×36 下采样特征 `meanSat/hiSatRatio/meanLuma/lumaStd/dockLuma/leftEdgeStrength/...` + 整帧 hash；阈值来自 20261231 参考图与 20270102 错屏 calib 离线统计：8/8 参考图 `carwith_screen`、2/2 错屏 `not_nav_screen`、合成帧 `unknown` 放行）。`carwith_vision.py` tick：门控失败不 vote seam/不跑 lane+ETA/不计 badStreak/不触发 autoCalib，首败保留有效结果、连续 2 败清空 `rejectReason:"not_nav_screen", rejectStage:"gate"`；相同帧 hash 且结果稳定走重复帧快路径（只刷新 lanes/eta 时间戳）；`CAPTURE_INTERVAL_MS` 默认 2500、慢 tick（>1500 ms）×2 上限 6000/快 tick 减半；ETA 每 `eta.everyFrames`（默认 2，1..4）帧 OCR；**held 期间不抓帧/不识别**（lanes/eta 按年龄自然过期）。`vision.json` 增 `screenGate/gateFails/framesRepeated/etaSkips/eta.lastStage/procHistogram/etaEveryFrames/baseCaptureIntervalMs`；`lanes.attempts[].roiPx` 保留裁剪前值（`roiPxFinal` 裁剪后）。
+- **早退护栏**：`eta_ocr` 新增 ROI 文本护栏（maskRatio>0.25 或 maxCompRatio>0.20 → `rejectReason:"roi_not_text", stage:"guard"`，diagnostics 增 `maskRatio/maxCompRatio/guard`）；`vision_lanes` flood fill 后 `fgRatio>0.45` → `geometry_reject`（`rejectStage:"fg_guard"`）。
+- **autoCalib 默认关**：`calib.autoDump=false`、`includeFullThumb=false`（`--calib-dir` 手动路径保留缩略图）；PNG zlib 级别 1；`roi_not_text`/门控失败不计数不触发。
+- **HUD**：移除 `banner` 层（`hud_layout/hud_render/hud_nav`，`hud.json.layers.banner` 恒 false）；`upload` 增 `full/partial/partialFailed/none/byLayer/lastMode/lastReason`，per-layer `needFull` 首帧整层后才 partial、`hideAllLayers` 仅隐藏曾可见层、多矩形被拒时逐小矩形重试再回退整层；`undef→L2/L3` 规则：unknown action 恒 L2（无有效路名回退“前方路口”），known action 无路名无 hint→L3。
+- **文案**：`hud_stage.validRoadName`（`ROAD_PLACEHOLDERS=['无名道路','目的地']`、>16 字截断）与 `displayLabel/roadNameValid`：approach=`直行`、known action=动作名、unknown action=有效路名或“前方路口”；`goalHint` 增 `roadName`，“随后”副文案/半屏 header 路名有效时显示 `随后 {动作} {路名}`（不显示距离），无效回退距离；`drawAction` maxWidth 按 profile（half 208 / full 268）；`hintSig` 含路名；`partialRects` 在路名无效时覆盖副文案/header。
+- **降载**：`netd` 心跳默认 300 s、自动诊断包遇 `EROFS/EACCES/EPERM/ENOSPC` 单条日志+指数退避 300→3600 s；`boot_state.read_kernel_tail` 优先 `dmesg` 回退 `journalctl` 并缓存 60 s；`navd` 不再记录每帧 `observe/tick/status` 命令日志。
+- 预览图：`docs/hud-v0.11.4-preview-board.png`（总览板）与 `docs/hud-v0.11.4-*.png`（无 banner；含 `road-fallback`、`road-long`）；fixtures 新增 `tests/fixtures/hud/road-{fallback,long}.json`。离线用法 `node packages/receiver-tool/payload/cluster/hud_nav.js --dump-dir <dir> --fixture tests/fixtures/hud/<name>.json`。

@@ -54,12 +54,37 @@ MAX_ARRIVAL_DELTA_S = 120
 MINUTE_DOWN_MAX = 2
 MINUTE_UP_MAX = 1
 CROSS_TOLERANCE_MIN = 2
+# Early ROI guard after _read_alpha: a real ETA card mask is ~3-4% of the ROI
+# (synthetic 13分钟 8.6公里/下午1:02到达 frames: maskRatio 0.03, maxCompRatio 0.003).
+# Speckle/photo content exceeds these limits -> reject as roi_not_text before
+# line bands / grouping / template matching.
+GUARD_MASK_RATIO_MAX = 0.25
+GUARD_MAX_COMP_RATIO_MAX = 0.20
 
 REJECT_ENUM = (
     "ocr_missing", "format", "range", "continuity", "cross",
     "templates_missing", "templates_invalid", "low_confidence",
-    "nav_inactive", "disabled", "stale",
+    "nav_inactive", "disabled", "stale", "roi_not_text", "not_nav_screen",
 )
+
+
+def text_guard_metrics(mask_pixels, components, area_px):
+    """Cheap ROI guard metrics after _read_alpha (pure helper, unit-testable)."""
+    area = max(1, int(area_px))
+    max_comp = 0
+    for comp in (components or []):
+        if isinstance(comp, dict):
+            size = int(comp.get("size", 0) or 0)
+            if size > max_comp:
+                max_comp = size
+    mask_ratio = float(mask_pixels) / float(area)
+    max_comp_ratio = float(max_comp) / float(area)
+    tripped = (mask_ratio > GUARD_MASK_RATIO_MAX) or (max_comp_ratio > GUARD_MAX_COMP_RATIO_MAX)
+    return {
+        "maskRatio": round(mask_ratio, 4),
+        "maxCompRatio": round(max_comp_ratio, 4),
+        "guard": bool(tripped),
+    }
 
 
 def circular_minute_diff(a, b):
@@ -422,6 +447,9 @@ class EtaProcessor:
             "thr": None,
             "bright": None,
             "maskPixels": 0,
+            "maskRatio": 0.0,
+            "maxCompRatio": 0.0,
+            "guard": False,
             "componentsKept": 0,
             "glyphMatches": [],
             "templatesLoaded": bool(getattr(self, "templates_loaded", False)),
@@ -1367,6 +1395,18 @@ class EtaProcessor:
                 for c in (self._last_components or [])[:MAX_KEPT_COMPONENTS]
             ],
         })
+        # cheap guard before line bands / grouping / template work: reject a ROI
+        # whose text mask is clearly not a two-line ETA card.
+        area_px = max(1, int(w) * int(h))
+        guard = text_guard_metrics(int(meta.get("maskPixels", 0)), self._last_components, area_px)
+        self._diag["maskRatio"] = guard["maskRatio"]
+        self._diag["maxCompRatio"] = guard["maxCompRatio"]
+        if guard["guard"]:
+            detail = "roi_not_text: mask ratio %.3f (max %.2f) max comp %.3f (max %.2f)" % (
+                guard["maskRatio"], GUARD_MASK_RATIO_MAX, guard["maxCompRatio"], GUARD_MAX_COMP_RATIO_MAX)
+            self._diag["guard"] = True
+            return self._fail_doc(now_ms, layout, "roi_not_text", self._checks_false(), roi_json,
+                                  detail, "guard", self._diag_snapshot("guard", detail))
         lines = self._line_spans(mask, alpha, w, h)
         band_meta = self._last_band_meta or {}
         self._diag["droppedBands"] = int(band_meta.get("droppedBands", 0))

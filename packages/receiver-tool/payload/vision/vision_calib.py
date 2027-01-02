@@ -58,8 +58,10 @@ def png_encode_rgb(w, h, rgb_bytes):
                 struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff))
 
     ihdr = struct.pack(">IIBBBBB", int(w), int(h), 8, 2, 0, 0, 0)
+    # zlib level 1: much faster encoding for local-only calibration crops; the
+    # size increase is acceptable for manual / rare diagnostic dumps.
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) +
-            chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b""))
+            chunk(b"IDAT", zlib.compress(bytes(raw), 1)) + chunk(b"IEND", b""))
 
 
 def crop_rgb(frame, x, y, w, h):

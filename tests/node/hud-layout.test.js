@@ -13,7 +13,9 @@ const layout = require(path.join(CLUSTER, 'hud_layout.js'));
 assert.strictEqual(layout.WORLD_W, 800);
 assert.strictEqual(layout.WORLD_H, 480);
 assert.deepStrictEqual(layout.SAFE_BOX, { x: 132, y: 100, w: 544, h: 280 });
-assert.deepStrictEqual(layout.FULL_LAYERS.banner, { x: 132, y: 100, w: 544, h: 38, z: 20 });
+// v0.11.4: banner layer removed; main/then/half rects unchanged
+assert.strictEqual(layout.FULL_LAYERS.banner, undefined, 'banner layer removed');
+assert.deepStrictEqual(Object.keys(layout.FULL_LAYERS).sort(), ['main', 'then']);
 assert.deepStrictEqual(layout.FULL_LAYERS.main, { x: 408, y: 140, w: 268, h: 240, z: 21 });
 assert.deepStrictEqual(layout.FULL_LAYERS.then, { x: 132, y: 140, w: 272, h: 60, z: 22 });
 assert.deepStrictEqual(layout.HALF_LAYERS.main_h, { x: 440, y: 212, w: 208, h: 170, z: 21 });
@@ -39,7 +41,8 @@ assert.strictEqual(layout.selectLayout('half', false, false), 'L3h');
 // F-C (full L1) local coordinates
 const L1 = layout.specFor('full', 'L1');
 assert.strictEqual(L1.layer, 'main');
-assert.ok(L1.banner && L1.lanes);
+assert.strictEqual(L1.banner, undefined, 'no banner spec');
+assert.ok(L1.lanes);
 assert.deepStrictEqual(L1.main, { x: 4, y: 4, size: 96 });
 assert.deepStrictEqual(L1.sub, { x: 4, y: 102, size: 48 });
 assert.strictEqual(L1.distance.x, 260);
@@ -71,7 +74,8 @@ assert.strictEqual(L2.action.size, 24);
 assert.deepStrictEqual(L2.progress, { x: 134, y: 170, w: 126, h: 4 });
 assert.strictEqual(L2.subCopy.baseline, 218);
 assert.strictEqual(L2.lanes, null);
-assert.ok(L2.banner && L2.then);
+assert.strictEqual(L2.banner, undefined);
+assert.ok(L2.then);
 
 // L3: icon 128@(4,52), distance 64 right 260 baseline 118; nothing else
 const L3 = layout.specFor('full', 'L3');
@@ -84,7 +88,7 @@ assert.strictEqual(L3.action, null);
 assert.strictEqual(L3.progress, null);
 assert.strictEqual(L3.subCopy, null);
 assert.strictEqual(L3.lanes, null);
-assert.strictEqual(L3.banner, false);
+assert.strictEqual(L3.banner, undefined);
 assert.strictEqual(L3.then, false);
 
 // S-B (half L1h)
@@ -106,7 +110,7 @@ assert.deepStrictEqual(L1h.lanes, {
 });
 assert.strictEqual(L1h.sub, null);
 assert.strictEqual(L1h.subCopy, null);
-assert.strictEqual(L1h.banner, false);
+assert.strictEqual(L1h.banner, undefined);
 
 // L2h / L3h
 const L2h = layout.specFor('half', 'L2h');

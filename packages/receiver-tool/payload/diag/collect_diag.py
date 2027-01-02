@@ -6,6 +6,7 @@ the collector itself never raises because one source failed.
 
 import argparse
 from datetime import datetime, timezone
+import errno
 import gzip
 import hashlib
 import io
@@ -43,6 +44,16 @@ JOURNAL_FALLBACK_LINES = "600"
 JOURNAL_SINCE_FALLBACK_LINES = "600"
 PREVIOUS_BOOT_TAIL_MAX_BYTES = 16 * 1024
 P2P_PROBE = [sys.executable, str(Path(__file__).resolve().parents[1] / "direct" / "p2p_probe.py")]
+
+# Writing the diagnostics bundle under /var/opt/carwith can hit a read-only
+# filesystem (EROFS) or denied access; callers (netd autocollect) use this to
+# back off instead of retrying + logging every cycle.
+READONLY_FS_ERRNOS = (errno.EROFS, errno.EACCES, errno.EPERM, errno.ENOSPC)
+
+
+def is_readonly_fs_error(exc):
+    """True for OSError caused by a read-only / unwritable diagnostics target."""
+    return isinstance(exc, OSError) and getattr(exc, "errno", None) in READONLY_FS_ERRNOS
 
 # Light (automatic, every ~5 min) bundles skip captures/images/config dumps
 # and the heavier commands; manual/web bundles keep the full set.

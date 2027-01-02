@@ -2077,3 +2077,14 @@ vehicle.json (speedKmh) ──────────────────�
 - **§5.6 新配置键**：`vision-config.json`：`lane.{rimMode,dualBg,clipToSeam,rimWidthFrac,rimRowRejectFrac,rimExtremeFrac}`、`eta.{segmentMode,charGapMergePx,valleyRatio,multiThreshold}`、`eta.textAreas[].layout/pane`、`eta.exclude[].pane`、`calib.{autoDump,outDir,minIntervalMs,maxEntries,maxTotalBytes,includeFullThumb,includeFullHd,includeMasks}`；`hud-tuning.json`：`navHardMaxAgeMs`、`lanesMaxAgeMs`、`splitUnknown`、`unknownApproachText`、`speedCacheMs`、`statusFormat`。
 - **§3.4/§5.8 标定材料**：自动 calib 默认开、本地轮转；`/api/calib` 只读下载；`/api/bundle` 默认不含 calib，显式 `?calib=1|<entry>` 才附带并在 README 顶部加隐私警告；calib/原始帧不入仓库与默认诊断包。
 - **§1.6 图标归档**：navd 按 `(modifier, sha1)` 归档 nav-icon 到 `/var/opt/carwith/nav-icons/`（≤64 文件/4 MB LRU + index.json，不含路名）；映射仍由人工通过 `hud-maneuver-map.json` 覆盖，不预置、不自动生成。
+
+## 11. v0.11.4 增量设计决策（针对 20270102 两调试包；v0.11.4-dev 生效）
+
+- **§3.3.1 / §5.4 banner 移除**：`FULL_LAYERS.banner`（`(132,100,544,38)`，z=20）与 `SPECS.*.banner` 删除；`hud_render.renderBannerLayer` 移除；full 仅 `main`（`(408,140,268,240)`，z=21），`then` 保留定义不渲染；`hud.json.layers.banner` 恒 false（兼容键）。主层/半屏/安全盒坐标不变。路名改由主文案（unknown action）或“随后”副文案承载，不再有顶部独立路名条。
+- **§3.3.6 主文案与路名占位符**：`ROAD_PLACEHOLDERS=['无名道路','目的地']`、`validRoadName()`（trim、空/占位→''、>16 字截断）；`displayLabel`：approach=`直行`；known action=kind label（左转/右转…）；unknown action=`roadNameValid || 前方路口`；`actionText` 同此并受层宽约束（full 268 / half 208）。稳定化值优先，首帧 raw 有效路名立即可用，抖动 `无名道路` 不覆盖；`目的地` 不再作为路名显示。
+- **§3.3.4 / L2 选择条件**：`hasRoadOrHint = !!(hintSource || hintText || validRoadName || (stage==='action' && kind==='unknown'))`；unknown action 即使无有效路名也选 L2 显示回退“前方路口”；known action 无路名且无 hint 才 L3（仅图标+距离）；known action 有路名 → L2（路名作 hintText）。
+- **§3.3.3 “随后”副文案/半屏 header**：路名有效 → `随后 {动作} {路名}`（不显示距离；如 `随后 左转 湖畔北路`、`随后 前往 湖畔北路`）；路名无效 → 保留原距离回退（`随后 前往 2.0 km`，超宽先去距离）。副文案宽度：随后 18px + 动作 22px 优先，路名 18px 超宽先降 16px 再省略号；半屏 header 超宽降 14px 再省略。`goalHint` 增 `roadName`；`hintSig`/`goalHintSig` 纳入路名，距离仍不入 signature。
+- **§5.4 partial 脏矩形**：按 `SPECS` 计算：距离区（L1 y12..91 / L2 y54..142 / L1h y10..79 / L2h y20..94，x 右侧对齐区）+ 进度条（`progress±4`）；`actionText` 变化仍走整层；路名无效且 `hintSource='goalHint'` 时距离在副文案/header 中 → 追加副文案区（full `subCopy` 附近）或半屏 header 区 `{0,0,208,24}`。每层 `needFull` 首帧完整、之后才允许 partial；多矩形被渲染器拒绝时逐小矩形重试，仍失败才整层。
+- **§5.4 层拆分**：本期不做（仅修 partial + 去 banner）。
+- **§1.6/§3.4 视觉门控与降频**：CarWith 前台门控（`vision_gate.py` 64×36 下采样特征）在车道/ETA 之前；错屏不 vote seam、不跑识别、不触发 autoCalib；连续 2 帧失败清空为 `rejectReason:"not_nav_screen", rejectStage:"gate"`；相同帧指纹且结果稳定时只刷新时间戳；抓帧默认 2.5 s（慢 tick 自适应至 6 s）；ETA 默认每 2 帧 OCR；held 期间不抓帧/不识别（结果按 8 s/15 s 年龄自然过期）；autoCalib 默认关、`includeFullThumb` 默认 false。
+

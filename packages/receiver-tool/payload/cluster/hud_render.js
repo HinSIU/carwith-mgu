@@ -7,6 +7,7 @@
 
 const util = require('./hud_util.js');
 const layout = require('./hud_layout.js');
+const stageMod = require('./hud_stage.js');
 const icons = require('./hud_icons_simple.js');
 
 const C_WHITE = [242, 246, 251, 255];
@@ -35,17 +36,19 @@ function goalHintSigOf(state) {
     const g = state.goalHint;
     if (!g) return '';
     // Distance is tracked by distanceText/progressQ; excluding it from hintSig
-    // keeps distance-only updates on the small dirty-rect path.
-    return [g.kind || '', g.l0 ? 'L0' : '', g.text || ''].join(':');
+    // keeps distance-only updates on the small dirty-rect path. roadName is
+    // part of the 随后 copy (v0.11.4), so a road-name change forces a full redraw.
+    return [g.kind || '', g.l0 ? 'L0' : '', g.text || '', g.roadName || ''].join(':');
 }
 
 function hintSigOf(state) {
     const src = state.hintSource || '';
     if (src === 'goalHint' && state.goalHint) {
-        // The goal-hint copy embeds the formatted distance; keep that out of
-        // hintSig so distance-only changes stay on the small dirty-rect path.
+        // The goal-hint copy embeds the road name (or the formatted distance as
+        // fallback); keep the distance out of hintSig so distance-only changes
+        // stay on the small dirty-rect path.
         return 'goalHint|' + (state.goalHint.kind || '') + '|' + (state.goalHint.l0 ? 'L0' : '') +
-            '|' + (state.goalHint.text || '');
+            '|' + (state.goalHint.text || '') + '|' + (state.goalHint.roadName || '');
     }
     return src + '|' + (state.hintText || '') + '|' + goalHintSigOf(state);
 }
@@ -75,6 +78,54 @@ function buildVisualKey(state) {
     ].join('|');
 }
 
+/**
+ * Dirty rects for a distance/progress-only change, computed from the layout
+ * spec of the current layout (v0.11.4: covers L1/L2 distance at their real
+ * baselines + progress bar; when the goalHint road name is invalid the
+ * distance is also part of the 随后 sub copy / half header, so that copy
+ * region is included too). Action-text changes stay on the full-layer path
+ * (sameExceptDistance compares actionText/label).
+ */
+function partialRects(state) {
+    const s = state || {};
+    const profile = s.profile === 'half' ? 'half' : 'full';
+    const layoutName = s.layout || (profile === 'half' ? 'L1h' : 'L1');
+    const spec = layout.specFor(profile, layoutName);
+    if (!spec) return [];
+    const layerRect = profile === 'half' ? layout.HALF_LAYERS.main_h : layout.FULL_LAYERS.main;
+    const layerW = layerRect.w;
+    const layerH = layerRect.h;
+    const rects = [];
+    if (spec.distance) {
+        const d = spec.distance;
+        const x0 = Math.max(0, Math.round(d.x - 140));
+        const x1 = Math.min(layerW, d.x + 4);
+        const y0 = Math.max(0, Math.round(d.baseline - d.size - 8));
+        const y1 = Math.min(layerH, Math.round(d.baseline + Math.ceil(d.size / 5) + 8));
+        if (x1 > x0 && y1 > y0) rects.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+    }
+    if (spec.progress) {
+        const p = spec.progress;
+        rects.push({ x: p.x - 4, y: p.y - 4, w: p.w + 8, h: p.h + 8 });
+    }
+    const g = s.goalHint;
+    const roadValid = !!(g && stageMod.validRoadName(g.roadName || ''));
+    if (g && s.hintSource === 'goalHint' && !roadValid) {
+        if (spec.subCopy) {
+            const sc = spec.subCopy;
+            const x0 = Math.max(0, Math.round(sc.x - 8));
+            const x1 = Math.min(layerW, Math.round(sc.maxRight + 10));
+            const y0 = Math.max(0, Math.round(sc.baseline - 30));
+            const y1 = Math.min(layerH, Math.round(sc.baseline + 10));
+            if (x1 > x0 && y1 > y0) rects.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+        }
+        if (spec.header) {
+            rects.push({ x: 0, y: 0, w: layerW, h: 24 });
+        }
+    }
+    return rects;
+}
+
 function diffMode(prev, next) {
     if (!prev) return { mode: 'full', rects: [] };
     if (buildVisualKey(prev) === buildVisualKey(next)) return { mode: 'none', rects: [] };
@@ -93,11 +144,9 @@ function diffMode(prev, next) {
         (next.roundaboutExit === undefined ? '' : String(next.roundaboutExit));
     if (sameExceptDistance) {
         const key = (prev.profile || 'full') + ':' + (prev.layout || '');
-        if (key === 'full:L1' || key === 'full:L2') {
-            return { mode: 'partial', rects: [{ x: 120, y: 4, w: 144, h: 84 }, { x: 130, y: 110, w: 132, h: 12 }] };
-        }
-        if (key === 'half:L1h' || key === 'half:L2h') {
-            return { mode: 'partial', rects: [{ x: 92, y: 4, w: 116, h: 66 }, { x: 92, y: 92, w: 112, h: 12 }] };
+        if (key === 'full:L1' || key === 'full:L2' || key === 'half:L1h' || key === 'half:L2h') {
+            const rects = partialRects(next);
+            if (rects.length) return { mode: 'partial', rects: rects };
         }
     }
     return { mode: 'full', rects: [] };
@@ -127,7 +176,10 @@ function drawAction(cv, font, spec, state) {
     if (!spec.action) return;
     const text = state.actionText || state.label || '';
     if (!text) return;
-    const maxWidth = Math.max(40, 268 - spec.action.x - 2);
+    // v0.11.4: unknown action may show the road name here; clamp to the real
+    // layer width (half layer is 208 wide, full layer 268).
+    const layerW = spec.profile === 'half' ? 208 : 268;
+    const maxWidth = Math.max(40, layerW - spec.action.x - 2);
     drawOutlinedText(cv, font, text, spec.action.x, spec.action.baseline, maxWidth, spec.action.size, C_WHITE, 'left', true);
 }
 
@@ -156,14 +208,35 @@ function drawSubCopy(cv, font, spec, state) {
     const maxRight = spec.subCopy.maxRight;
     const pre = '随后';
     const action = g.text || '';
-    const distInfo = goalDistanceInfo(state);
-    const preSize = 18, actionSize = 22, distSize = 18;
+    const preSize = 18, actionSize = 22;
     const preW = util.textWidth(font, pre, preSize);
+    const avail = maxRight - x0;
+    let pen = x0;
+    const road = stageMod.validRoadName(g.roadName || '');
+    if (road) {
+        // v0.11.4: valid road name replaces the distance: 随后 + action + road.
+        // Keep 随后 + action first; road name drops 18 -> 16 px, then ellipsis.
+        const actionMax = Math.max(10, avail - preW - 6);
+        const actionText = util.fitText(font, action, actionMax, actionSize);
+        const actionW = util.textWidth(font, actionText, actionSize);
+        drawOutlinedText(cv, font, pre, pen, baseline, 0, preSize, C_UNIT, 'left', false);
+        pen += preW + 6;
+        drawOutlinedText(cv, font, actionText, pen, baseline, actionMax, actionSize, C_WHITE, 'left', true);
+        pen += actionW + 6;
+        const roadMax = maxRight - pen;
+        if (roadMax <= 0) return;
+        let roadSize = 18;
+        if (util.textWidth(font, road, roadSize) > roadMax) roadSize = 16;
+        // drawOutlinedText fits/ellipsizes with '…' when maxWidth is exceeded
+        drawOutlinedText(cv, font, road, pen, baseline, roadMax, roadSize, C_UNIT, 'left', false);
+        return;
+    }
+    const distInfo = goalDistanceInfo(state);
+    const distSize = 18;
     const actionW = util.textWidth(font, action, actionSize);
     const distW = distInfo ? util.textWidth(font, distInfo.text, distSize) : 0;
-    let pen = x0;
-    let includeDist = distInfo !== null && (preW + 6 + actionW + 6 + distW) <= (maxRight - x0);
-    let actionMax = Math.max(10, maxRight - x0 - preW - 6 - (includeDist ? distW + 6 : 0));
+    let includeDist = distInfo !== null && (preW + 6 + actionW + 6 + distW) <= avail;
+    let actionMax = Math.max(10, avail - preW - 6 - (includeDist ? distW + 6 : 0));
     drawOutlinedText(cv, font, pre, pen, baseline, 0, preSize, C_UNIT, 'left', false);
     pen += preW + 6;
     drawOutlinedText(cv, font, action, pen, baseline, actionMax, actionSize, C_WHITE, 'left', true);
@@ -217,15 +290,25 @@ function drawHeader(cv, font, spec, state) {
     const maxWidth = 208 - 8;
     const baseSize = spec.header.size;
     let size = baseSize;
-    if (state.hintSource === 'goalHint' && state.goalHint) {
-        // Prefer dropping the distance before shrinking/ellipsis.
+    const goalHint = (state.hintSource === 'goalHint' && state.goalHint) ? state.goalHint : null;
+    const road = goalHint ? stageMod.validRoadName(goalHint.roadName || '') : '';
+    if (goalHint && road) {
+        // v0.11.4: valid road name -> 随后 + action + road (no distance);
+        // shrink to 14 px first, then ellipsis via drawOutlinedText maxWidth.
+        text = '随后 ' + (goalHint.text || '') + ' ' + road;
+        if (util.textWidth(font, text, size) > maxWidth) size = 14;
+    } else if (goalHint) {
+        // invalid road name: keep the distance copy; prefer dropping the
+        // distance before shrinking/ellipsis (existing behaviour).
         if (util.textWidth(font, text, size) > maxWidth) {
-            const noDist = '随后 ' + (state.goalHint.text || '');
+            const noDist = '随后 ' + (goalHint.text || '');
             if (util.textWidth(font, noDist, size) <= maxWidth) text = noDist;
             else if (util.textWidth(font, noDist, 14) <= maxWidth) { text = noDist; size = 14; }
         }
-    }
-    if (util.textWidth(font, text, size) > maxWidth && size > 14) {
+        if (util.textWidth(font, text, size) > maxWidth && size > 14) {
+            size = 14;
+        }
+    } else if (util.textWidth(font, text, size) > maxWidth && size > 14) {
         size = 14;
     }
     drawOutlinedText(cv, font, text, spec.header.x, spec.header.baseline, maxWidth, size, C_WHITE, 'left', true);
@@ -314,15 +397,6 @@ function drawLaneArrow(cv, item, ax, ay, size, mainColor, headColor, auxColor) {
 
 /* ---------- layer renderers ---------- */
 
-function renderBannerLayer(state, font, rect) {
-    const cv = new util.HudCanvas(rect.w, rect.h);
-    const text = state.roadName || '';
-    if (text && font) {
-        drawOutlinedText(cv, font, text, 16, 26, rect.w - 32, 22, C_WHITE, 'left', true);
-    }
-    return cv;
-}
-
 function renderMainLayer(state, font, spec, rect) {
     const cv = new util.HudCanvas(rect.w, rect.h);
     const subCopyAllowed = !!(spec.subCopy && state.goalHint && state.hintSource === 'goalHint');
@@ -367,7 +441,6 @@ function renderState(state, font) {
         return layer;
     }
     if (profile === 'full') {
-        if (spec.banner) addLayer('banner', layout.FULL_LAYERS.banner, renderBannerLayer(s, font, layout.FULL_LAYERS.banner));
         addLayer('main', layout.FULL_LAYERS.main, renderMainLayer(s, font, spec, layout.FULL_LAYERS.main));
     } else {
         addLayer('main_h', layout.HALF_LAYERS.main_h, renderHalfLayer(s, font, spec, layout.HALF_LAYERS.main_h));
@@ -387,7 +460,9 @@ module.exports = {
     C_SEP: C_SEP,
     lanesSigOf: lanesSigOf,
     hintSigOf: hintSigOf,
+    goalHintSigOf: goalHintSigOf,
     buildVisualKey: buildVisualKey,
+    partialRects: partialRects,
     diffMode: diffMode,
     renderState: renderState,
     drawLaneStrip: drawLaneStrip,

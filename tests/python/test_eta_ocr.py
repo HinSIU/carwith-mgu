@@ -707,6 +707,51 @@ class EtaSegmentationDiagTests(unittest.TestCase):
         self.assertTrue(doc_ok["active"], doc_ok.get("rejectReason"))
         self.assertIsNone(doc_ok["diagnostics"]["altThreshold"])
 
+    def test_roi_not_text_guard_and_diagnostics(self):
+        proc = self.make_proc()
+        now = local_ms(2026, 12, 31, 12, 49)
+        # speckle noise in the ETA ROI: mask ratio ~0.38 > 0.25 -> guard, no OCR
+        doc = proc.process(F.build_speckle_eta_frame(), now, True, "full", 0.9, {}, nav_doc())
+        self.assertFalse(doc["active"])
+        self.assertEqual(doc["rejectReason"], "roi_not_text")
+        self.assertIn("roi_not_text", eta_ocr.REJECT_ENUM)
+        diag = doc["diagnostics"]
+        self.assertEqual(diag["stage"], "guard")
+        self.assertTrue(diag["guard"])
+        self.assertGreater(diag["maskRatio"], eta_ocr.GUARD_MASK_RATIO_MAX)
+        self.assertGreater(diag["maskRatio"], 0.25)
+        self.assertIn("maxCompRatio", diag)
+        self.assertIn("mask ratio", doc["detail"])
+        self.assertIn("max comp", doc["detail"])
+        self.assertEqual(diag["glyphMatches"], [])
+        self.assertEqual(diag["lines"], [])
+        # positive: normal frame never trips the guard and reports the ratios
+        proc2 = self.make_proc()
+        ok = proc2.process(F.build_eta_full_frame(), now, True, "full", 0.9, {}, nav_doc())
+        self.assertTrue(ok["active"], ok.get("rejectReason"))
+        od = ok["diagnostics"]
+        self.assertFalse(od["guard"])
+        self.assertLess(od["maskRatio"], eta_ocr.GUARD_MASK_RATIO_MAX)
+        self.assertLess(od["maxCompRatio"], eta_ocr.GUARD_MAX_COMP_RATIO_MAX)
+        self.assertEqual(od["stage"], "ok")
+        # pure guard metrics: max-component branch (mask ratio <= 25%, one
+        # component > 20% of the ROI area) and non-tripped text-like values
+        g_comp = eta_ocr.text_guard_metrics(22000, [{"size": 22000}], 100000)
+        self.assertEqual(g_comp["maskRatio"], 0.22)
+        self.assertEqual(g_comp["maxCompRatio"], 0.22)
+        self.assertTrue(g_comp["guard"])
+        g_text = eta_ocr.text_guard_metrics(2789, [{"size": 252}, {"size": 240}], 93704)
+        self.assertFalse(g_text["guard"])
+        self.assertLess(g_text["maskRatio"], 0.05)
+        self.assertLess(g_text["maxCompRatio"], 0.01)
+        g_many = eta_ocr.text_guard_metrics(30000, [{"size": 100}] * 300, 100000)
+        self.assertEqual(g_many["maskRatio"], 0.3)
+        self.assertEqual(g_many["maxCompRatio"], 0.001)
+        self.assertTrue(g_many["guard"], "many small components still trip the mask-ratio guard")
+        # exactly at the limits is not tripped (strict >)
+        g_edge = eta_ocr.text_guard_metrics(25000, [{"size": 20000}], 100000)
+        self.assertFalse(g_edge["guard"])
+
     def test_text_areas_layout_and_pane_and_exclude_pane(self):
         now = local_ms(2026, 12, 31, 12, 49)
         proc = self.make_custom()({

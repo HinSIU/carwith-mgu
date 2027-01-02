@@ -29,6 +29,9 @@ BORDER_TOP2_MIN = 0.80
 FLOOD_TOL = 48.0
 FG_RATIO_MIN = 0.004
 FG_RATIO_MAX = 0.35
+# early guard right after flood fill: a foreground this large is never a lane
+# strip (busy photo / whole-screen content); reject before rim/bright/column work.
+FG_GUARD_MAX = 0.45
 RIM_WIDTH_FRAC = 0.32
 RIM_ROW_REJECT_FRAC = 0.30
 RIM_EXTREME_FRAC = 0.85
@@ -648,6 +651,13 @@ def analyze_roi(frame, roi_px, opts=None):
         return rej("no_lanes", "flood", "no foreground pixels after flood fill",
                    quality=rq)
     fg_ratio = fg_count / float(n)
+    if fg_ratio > FG_GUARD_MAX:
+        return rej("geometry_reject", "fg_guard",
+                   "fg guard: fgRatio=%.4f > %.2f (foreground too large for a lane strip)" % (
+                       fg_ratio, FG_GUARD_MAX),
+                   fgRatio=round(fg_ratio, 4),
+                   quality={"geometryOk": False, "fgRatio": round(fg_ratio, 4),
+                            "perimeterMatch": round(perimeter, 3)})
     minx, maxx = w, -1
     miny, maxy = h, -1
     colored = 0
@@ -1150,6 +1160,9 @@ class LaneRecognizer:
         for roi in candidates:
             px_roi = rois_mod.pct_rect_to_px(roi, frame.w, frame.h, seam_x=seam_x)
             pane = px_roi.get("pane") or ""
+            # keep the pre-clip rectangle as attempts[].roiPx; roiPxFinal is the
+            # rectangle actually analyzed after clipToSeam.
+            roi_pre = {"x": px_roi["x"], "y": px_roi["y"], "w": px_roi["w"], "h": px_roi["h"]}
             px_roi, clipped = self._clip_to_seam(px_roi, layout, seam_x, clip_enabled)
             cand = analyze_roi(frame, px_roi, self.analyze_opts)
             extra = {
@@ -1160,7 +1173,7 @@ class LaneRecognizer:
             }
             if pane:
                 extra["paneApplied"] = bool(px_roi.get("paneApplied", False))
-            attempts.append(self._attempt_entry(roi["name"], px_roi, cand, extra=extra))
+            attempts.append(self._attempt_entry(roi["name"], roi_pre, cand, extra=extra))
             if cand.get("ok"):
                 self.last_attempts = attempts
                 self.last_reject = None

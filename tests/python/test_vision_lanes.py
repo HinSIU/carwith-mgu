@@ -247,6 +247,27 @@ class BackgroundAndAnalysisTests(unittest.TestCase):
             self.assertEqual(doc["lanes"], [])
             self.assertIn(doc["rejectReason"], ("no_lanes", "geometry_reject", "low_confidence"))
 
+    def test_fg_guard_rejects_oversized_foreground(self):
+        # busy bright block pattern filling most of the lane ROI: no long rim rows
+        # (blocks are smaller than the rim threshold) but foreground > 45% -> fg_guard
+        b = F.FrameBuilder(1920, 720, "bgra32", (18, 22, 28))
+        roi = F.roi_px("laneFullCard")
+        b.fill_rect(roi["x"], roi["y"], roi["x"] + roi["w"], roi["y"] + roi["h"], (26, 30, 38))
+        for y in range(roi["y"] + 8, roi["y"] + roi["h"] - 8 - 22, 24):
+            for x in range(roi["x"] + 12, roi["x"] + roi["w"] - 12 - 24, 26):
+                col = (240, 240, 240) if ((x // 26 + y // 24) % 2 == 0) else (142, 166, 191)
+                b.fill_rect(x, y, x + 24, y + 22, col)
+        cand = vision_lanes.analyze_roi(b.frame(), roi)
+        self.assertFalse(cand.get("ok"), cand)
+        self.assertEqual(cand.get("reject"), "geometry_reject")
+        self.assertEqual(cand.get("stage"), "fg_guard")
+        self.assertIn("fg guard", cand.get("detail", ""))
+        self.assertGreater(cand.get("quality", {}).get("fgRatio", 0), vision_lanes.FG_GUARD_MAX)
+        # regular lane fixtures are unaffected (keep their normal stage flow)
+        ok = vision_lanes.analyze_roi(F.build_lane_frame(), roi)
+        self.assertTrue(ok.get("ok"), ok)
+        self.assertLess(ok["quality"]["fgRatio"], vision_lanes.FG_GUARD_MAX)
+
     def test_cover_menu_limit_light_negatives(self):
         for fr in (F.build_cover_menu_frame(), F.build_limit_circle_frame(),
                    F.build_light_card_frame(), F.build_colored_card_frame()):
@@ -644,6 +665,11 @@ class RimDualBgSeamPaneTests(unittest.TestCase):
         self.assertEqual(att["roiName"], "laneSplitTopCenter")
         self.assertTrue(att["clipped"])
         self.assertEqual(att["seamX"], 1000)
+        # attempts[].roiPx keeps the pre-clip rectangle; roiPxFinal is the clipped one
+        pre = F.roi_px("laneSplitTopCenter")
+        self.assertEqual((att["roiPx"]["x"], att["roiPx"]["w"]), (pre["x"], pre["w"]),
+                         "roiPx keeps the pre-clip rectangle")
+        self.assertGreater(att["roiPx"]["w"], att["roiPxFinal"]["w"])
         self.assertEqual(att["roiPxFinal"]["x"] + att["roiPxFinal"]["w"], 992, "x2 clipped to seam-8")
         self.assertTrue(att["roiPxFinal"]["w"] > 24)
         self.assertLessEqual(d1["attempts"][0]["roiPxFinal"]["w"], 992 - att["roiPxFinal"]["x"])

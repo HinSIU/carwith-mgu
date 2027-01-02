@@ -1,6 +1,6 @@
 # Receiver Tool
 
-MGU 工具 ID：`carwith-receiver`，当前版本：`0.11.3`。
+MGU 工具 ID：`carwith-receiver`，当前版本：`0.11.4`。
 
 ## 运行服务
 
@@ -78,7 +78,7 @@ payload/
 
 ```sh
 python tools/run-checks.py
-python tools/build-release.py --out dist --tag v0.11.3-dev --repo HinSIU/carwith-mgu
+python tools/build-release.py --out dist --tag v0.11.4-dev --repo HinSIU/carwith-mgu
 ```
 
 当前测试覆盖协议帧、配置、状态机、nft 规则、发现解析、诊断收集、WLAN Direct 配置/辅助脚本/调度、媒体/歌词解析、仪表盘卡片渲染、`navd`、显示桥接记录、CarLife 会话转发、安装钩子/drop-in 还原以及媒体源选择。

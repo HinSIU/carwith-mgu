@@ -57,7 +57,11 @@ DEFAULT_BOOTSTATE_DIR = Path("/var/opt/carwith/diagnostics/bootstate")
 BOOTSTATE_DIR = DEFAULT_BOOTSTATE_DIR
 DIAG_INTERVAL_DEFAULT = 300
 DIAG_DELAY_DEFAULT = 60
-HEARTBEAT_INTERVAL_DEFAULT = 60
+# 5 min bootstate heartbeat (was 60 s): boot archive/evidence granularity is
+# coarser, but the journal/kernel-tail command cost drops 5x.
+HEARTBEAT_INTERVAL_DEFAULT = 300
+DIAG_BACKOFF_BASE = 300
+DIAG_BACKOFF_MAX = 3600
 MIN_INTERVAL = 5
 
 
@@ -91,8 +95,14 @@ def heartbeat_schedule(interval=HEARTBEAT_INTERVAL_DEFAULT):
 
 
 def autocollect_loop(stop, interval=DIAG_INTERVAL_DEFAULT, delay=DIAG_DELAY_DEFAULT,
-                     collect=None, wait=None, logger=None):
+                     collect=None, wait=None, logger=None,
+                     backoff_base=DIAG_BACKOFF_BASE, backoff_max=DIAG_BACKOFF_MAX):
     """Collect light diagnostics: first after ``delay`` seconds, then every ``interval``.
+
+    Read-only filesystem errors (EROFS/EACCES/EPERM/ENOSPC, e.g. the config
+    partition remounted read-only) are logged once and retried with an
+    exponential backoff (300 -> 600 -> 1200 -> ... capped at 3600 s) instead
+    of failing and logging every cycle; a successful collection resets it.
 
     ``wait(seconds)`` returns True when the loop should stop (defaults to
     ``stop.wait``); injectable for deterministic tests.
@@ -106,9 +116,15 @@ def autocollect_loop(stop, interval=DIAG_INTERVAL_DEFAULT, delay=DIAG_DELAY_DEFA
         def collect():
             from diag.collect_diag import collect_bundle
             collect_bundle(quiet=True, light=True)
+    from diag.collect_diag import is_readonly_fs_error
     first = True
+    backoff = 0
+    logged_readonly = False
     while not stop.is_set():
-        timeout = schedule["firstDelay"] if first else schedule["interval"]
+        if first:
+            timeout = schedule["firstDelay"]
+        else:
+            timeout = backoff if backoff > 0 else schedule["interval"]
         first = False
         if timeout > 0 and wait(timeout):
             return
@@ -116,6 +132,20 @@ def autocollect_loop(stop, interval=DIAG_INTERVAL_DEFAULT, delay=DIAG_DELAY_DEFA
             return
         try:
             collect()
+            backoff = 0
+            logged_readonly = False
+        except OSError as exc:
+            if is_readonly_fs_error(exc):
+                if backoff <= 0:
+                    backoff = max(1, int(backoff_base))
+                else:
+                    backoff = min(int(backoff_max), backoff * 2)
+                if not logged_readonly and logger:
+                    logger("diagnostics collection skipped: read-only filesystem (%s); backing off %ds"
+                           % (exc, backoff))
+                    logged_readonly = True
+            elif logger:
+                logger("diagnostics collection failed: " + str(exc))
         except Exception as exc:
             if logger:
                 logger("diagnostics collection failed: " + str(exc))

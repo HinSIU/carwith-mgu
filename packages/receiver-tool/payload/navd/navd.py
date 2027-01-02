@@ -41,6 +41,17 @@ def log(message):
     print("carwith-navd: " + str(message), file=sys.stderr, flush=True)
 
 
+# Per-frame control commands are intentionally not logged to journal: the
+# transport sends "observe" for every navigation frame (several per second) and
+# the "tick"/"status" polls are equally chatty. Only state-changing commands
+# (connect/disconnect/clear/...) are logged; error responses stay in-band.
+_UNLOGGED_COMMANDS = ("status", "observe", "tick")
+
+
+def should_log_command(command):
+    return str(command) not in _UNLOGGED_COMMANDS
+
+
 def _json_default(value):
     if isinstance(value, (bytes, bytearray)):
         return {"bytes": len(value)}
@@ -365,7 +376,7 @@ def serve_unix(service, socket_path):
                     except Exception:
                         response = {"ok": False, "error": "INVALID_JSON"}
                     else:
-                        if isinstance(request, dict) and request.get("cmd") != "status":
+                        if isinstance(request, dict) and should_log_command(request.get("cmd")):
                             log("command " + str(request.get("cmd")))
                         response = self.server.service.handle(request)
                 self.wfile.write((json.dumps(response, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8"))
